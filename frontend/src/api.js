@@ -305,6 +305,14 @@ export const api = {
   getBuilderSession: (id) => request('GET', `/session-builder/sessions/${id}`),
   saveBuilderSession: (id, session, audience) => request('PUT', `/session-builder/sessions/${id}`, audience === undefined ? { session } : { session, audience }),
   copyBuilderSessionToNextWeek: (id) => request('POST', `/session-builder/sessions/${id}/copy-next-week`),
+  // Written sessions, and moving a plan to another session
+  getWrittenSessions: (range = {}) => {
+    const qs = new URLSearchParams(range).toString()
+    return request('GET', `/session-moves${qs ? '?' + qs : ''}`)
+  },
+  getMoveDay: (on) => request('GET', `/session-moves/day?on=${on}`),
+  reviewSessionMoves: (moves) => request('POST', '/session-moves/review', { moves }),
+  applySessionMoves: (moves, reviewed) => request('POST', '/session-moves', { moves, reviewed }),
   getBuilderSwimmers: (id) => request('GET', `/session-builder/sessions/${id}/swimmers`),
   saveBuilderGroupSwimmers: (id, session) => request('PUT', `/session-builder/sessions/${id}/group-swimmers`, { session }),
   setBuilderAudience: (id, audience) => request('PUT', `/session-builder/sessions/${id}/audience`, audience),

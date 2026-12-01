@@ -475,6 +475,11 @@ function Hub({ id }) {
                     Not ready after all
                   </button>
                 )}
+                {written && (
+                  <Link to={`/plan/written?move=${id}`} className="rounded-lg bg-pool-800 border border-pool-700 px-3 py-2 text-xs text-pool-300">
+                    Move the plan to another session
+                  </Link>
+                )}
                 <button type="button" onClick={() => setCancelling(true)} className="rounded-lg bg-red-900/25 border border-red-800/60 px-3 py-2 text-xs font-semibold text-red-300">
                   Cancel this session
                 </button>

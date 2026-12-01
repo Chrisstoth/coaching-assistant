@@ -115,6 +115,8 @@ export default function Sessions() {
         </Link>
       </div>
 
+      <Link to="/plan/written" className="block text-xs text-accent-400">Written on the wrong session? Move it ›</Link>
+
       {loading ? (
         <p className="text-pool-400 text-sm">Loading...</p>
       ) : sessionLog.length === 0 ? (

@@ -18,6 +18,7 @@ from backend.services import session_notes
 from backend.services.availability import availability_on_date
 from backend.services.openai_service import parse_whiteboard_photo
 from backend.services.cycle_codes import cycle_context, link_session
+from backend.services.session_builder import swum_volume
 from backend.services.terminology import coach_terminology_context
 from backend.services.ai_operations import enqueue_operation, operation_out
 
@@ -978,24 +979,8 @@ def submit_register(
         if not group:
             continue
 
-        # Resolve volume: prefer sub-group breakdown, fall back to group-level breakdown
-        volume = None
-        sub_label = None
-        if group.sub_groups:
-            if entry_data.sub_group_done:
-                sub = next((sg for sg in group.sub_groups if sg.label == entry_data.sub_group_done), None)
-            else:
-                sub = next(
-                    (sg for sg in group.sub_groups if entry_data.swimmer_id in (sg.swimmer_ids or [])),
-                    group.sub_groups[0] if group.sub_groups else None,
-                )
-            if sub and sub.volume_breakdown:
-                volume = sub.volume_breakdown
-                sub_label = sub.label
-
-        if not volume and group.volume_breakdown:
-            volume = group.volume_breakdown
-
+        volume, sub_label = swum_volume(session.groups, entry_data.swimmer_id,
+                                        entry_data.group_done, entry_data.sub_group_done)
         if not volume:
             continue
 

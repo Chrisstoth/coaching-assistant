@@ -262,6 +262,12 @@ function Builder({ id }) {
     else navigate(`/sessions/${id}`, { replace: true })
   }
 
+  // Save what's written first, so the plan that moves is the one on screen.
+  const moveIt = async () => {
+    try { await builderRef.current?.flush() } catch { /* it stays on screen, marked as not saved */ }
+    navigate(`/plan/written?move=${id}`)
+  }
+
   const toggleReady = async () => {
     if (ready && !window.confirm('Mark this session as not ready yet?')) return
     setReadyBusy(true)
@@ -469,6 +475,7 @@ function Builder({ id }) {
           {groupCount > 0 && (
             <button onClick={() => (who === null ? openWho('') : setWho(null))} className="rounded border border-pool-700 bg-pool-800 px-3 py-1.5 font-semibold text-pool-100">Who swims each group</button>
           )}
+          <button type="button" onClick={moveIt} title="Put this plan on a different timetable session" className="rounded border border-pool-700 bg-pool-800 px-3 py-1.5 font-semibold text-pool-100">Move</button>
           <label className="flex items-center gap-1.5 text-pool-400 ml-auto">
             <input type="checkbox" checked={live} onChange={toggleLive} /> Comment as I write
           </label>

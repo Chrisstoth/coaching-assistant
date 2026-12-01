@@ -19,6 +19,7 @@ import CoachingContext from './pages/CoachingContext'
 import Workbooks from './pages/Workbooks'
 import HistoryImport from './pages/HistoryImport'
 import PlanHub from './pages/PlanHub'
+import WrittenSessions from './pages/WrittenSessions'
 import CoachAI from './pages/CoachAI'
 import Settings from './pages/Settings'
 import SeasonPlan from './pages/SeasonPlan'
@@ -298,6 +299,7 @@ export default function App() {
           <Route path="/coach-checkins/:id" element={<CoachCheckIn />} />
           <Route path="/ai" element={<CoachAI />} />
           <Route path="/plan" element={<PlanHub />} />
+          <Route path="/plan/written" element={<WrittenSessions />} />
           <Route path="/session-planner" element={<Navigate to="/builder/new" replace />} />
           <Route path="/session-planner/staff" element={<Navigate to="/builder/new" replace />} />
           <Route path="/workbooks" element={<Workbooks />} />

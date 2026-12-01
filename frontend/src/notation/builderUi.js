@@ -1131,7 +1131,9 @@ window.addEventListener('pagehide', flushNow);
       if (opts.onSaved) opts.onSaved(res)
     } catch (e) {
       dirty = true
-      if (retries < 3) { retries++; setStatus('unsaved', 'Retrying…'); saveTimer = setTimeout(flush, 1500 + Math.random() * 800) }
+      // refused (cancelled, or the plan was moved elsewhere): trying again won't help, so say why
+      if (e && e.status === 409) { setStatus('error', 'Not saved'); toast(e.message) }
+      else if (retries < 3) { retries++; setStatus('unsaved', 'Retrying…'); saveTimer = setTimeout(flush, 1500 + Math.random() * 800) }
       else { setStatus('error', 'Not saved'); toast('Saving failed. Your changes are still here; edit again to try again.'); retries = 0 }
     } finally { saving = false }
   }

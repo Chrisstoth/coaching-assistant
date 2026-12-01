@@ -301,8 +301,38 @@ def zone_volume(zones: dict) -> dict:
     return {k: N.js_round(v["dist"]) for k, v in zones.items() if v["dist"]}
 
 
+def swum_volume(groups: list, swimmer_id: int, group_done: Optional[int], sub_group_done: Optional[str] = None) -> tuple:
+    """What a swimmer who swam a group did: (metres per zone, the sub group's label).
+
+    A sub group's own metres win over the group's."""
+    group = next((g for g in groups if g.group_number == group_done), None) if group_done else None
+    if not group:
+        return None, None
+    subs = list(group.sub_groups or [])
+    if sub_group_done:
+        sub = next((sg for sg in subs if sg.label == sub_group_done), None)
+    else:
+        sub = next((sg for sg in subs if swimmer_id in (sg.swimmer_ids or [])), subs[0] if subs else None)
+    if sub and sub.volume_breakdown:
+        return sub.volume_breakdown, sub.label
+    return group.volume_breakdown or None, None
+
+
+def is_stale(session: models.Session, builder: dict) -> bool:
+    """A plan was moved to or from this session after this copy of it was opened: saving it would undo the move."""
+    return (session.builder or {}).get("planKey") != (builder or {}).get("planKey")
+
+
 def apply_builder(db: DBSession, session: models.Session, builder: dict) -> dict:
     """Store a builder session and work out everything the app reads from it."""
+    result = write_builder(db, session, builder)
+    db.commit()
+    db.refresh(session)
+    return result
+
+
+def write_builder(db: DBSession, session: models.Session, builder: dict) -> dict:
+    """apply_builder without the commit, for a change made of several parts."""
     b = N.normalize_session(copy.deepcopy(builder))
     session.builder = b
     if b.get("date"):
@@ -340,8 +370,7 @@ def apply_builder(db: DBSession, session: models.Session, builder: dict) -> dict
                         "zones": volume})
     session.planned_content = planned
     session.register_group_count = len(summary)
-    db.commit()
-    db.refresh(session)
+    db.flush()
     return {"groups": summary}
 
 
@@ -509,6 +538,7 @@ def copy_to_next_week(db: DBSession, session: models.Session) -> models.Session:
     link_session(new, db)
     b["blocks"] = [N.clone_with_new_ids(x) for x in b["blocks"]]
     b["date"] = nxt.isoformat()
+    b.pop("planKey", None)
     b["weekKey"] = week_key(new, db)
     if b.get("title"):
         b["title"] = b["title"] + " (copy)"

@@ -113,6 +113,11 @@ export default function PlanHub() {
         ))}
       </div>
 
+      <Link to="/plan/written" className="flex items-center justify-between text-sm text-pool-300 px-1">
+        <span>Written sessions: see them all, or move one to the right session</span>
+        <span className="text-pool-500">›</span>
+      </Link>
+
       <Link to="/coach-checkins" className="flex items-center justify-between text-sm text-pool-300 px-1">
         <span>Coach check-in: talk through a thought or a change</span>
         <span className="text-pool-500">›</span>

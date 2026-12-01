@@ -58,6 +58,11 @@ def _get(db: DBSession, session_id: int) -> models.Session:
     return s
 
 
+def _check_current(s: models.Session, session: dict) -> None:
+    if B.is_stale(s, session):
+        raise HTTPException(status_code=409, detail="A plan was moved to or from this session since you opened it. Reload the page.")
+
+
 def _settings_out(db: DBSession) -> dict:
     sc = B.load_scales(db)
     return {"effort_scale": B.usual_scale(db), "scales": B.scale_choices(db),
@@ -120,6 +125,7 @@ def save_session(session_id: int, body: SaveSession, db: DBSession = Depends(get
     s = _get(db, session_id)
     if s.status == "cancelled":
         raise HTTPException(status_code=409, detail="A cancelled session can't be edited.")
+    _check_current(s, body.session)
     if body.audience is not None:
         B.set_audience(db, s, body.audience)
     result = B.apply_builder(db, s, body.session)
@@ -152,6 +158,7 @@ def save_group_swimmers(session_id: int, body: SessionIn, db: DBSession = Depend
     s = _get(db, session_id)
     if s.status == "cancelled":
         raise HTTPException(status_code=409, detail="A cancelled session can't be edited.")
+    _check_current(s, body.session)
     try:
         return B.set_group_swimmers(db, s, body.session)
     except ValueError as e:

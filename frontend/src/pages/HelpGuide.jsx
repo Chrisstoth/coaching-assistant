@@ -142,6 +142,13 @@ export default function HelpGuide() {
         <p><b>Who swims each group</b>: tap the swimmer count on a group (or the button at the top) and tap a group for each swimmer, or fill a group from one of the plan's training groups. If the register is already taken, this is who swam what, and saving moves each swimmer who came into their group on the register too. <b>For…</b> at the very top is who the whole session is for: the squad, one training group, a camp, or swimmers you pick (one or several, e.g. the few who still wanted a session when the pool shut). Picked swimmers make it an <b>extra session</b>: they're marked in on its register straight away, and missing it never counts against anyone's attendance.</p>
       </Section>
 
+      <Section id="moving" title="Moving a plan to another session">
+        <p><b>Written sessions</b> (on the Plan page) lists every session you've written. If a plan is on the wrong session, tap <b>Edit</b> and pick the date and session it should be on. Move as many as you like at once.</p>
+        <p>Changing the date or time inside a plan doesn't move it to another timetable session. Plans whose date or time doesn't fit the session they're on are pointed out, and the app can pick the right one for you.</p>
+        <p><b>Review</b> shows exactly what will happen before anything moves. If the other session already has a plan, the two swap. If a register, notes or a debrief have been done, you choose whether they go with the plan or stay. The staff's comments, target sets and Ready mark always go with it.</p>
+        <Link to="/plan/written" className="text-xs text-accent-400">Open written sessions ›</Link>
+      </Section>
+
       <Section id="workbooks" title="Workbooks: what the staff write down">
         <p>Each workbook is a set of pages: one per swimmer, the squad, their own area, a watch list and a journal. Every note says how sure they are: a <b>hypothesis</b>, <b>seen once</b>, or a <b>pattern</b>.</p>
         <p>You can read and edit any page. Your edits win: if a member of staff and you change the same page, yours stands. You can <b>lock</b> a section so they can't change it, compare any two versions, restore an old one, or undo everything one update did.</p>
