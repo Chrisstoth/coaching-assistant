@@ -17,6 +17,7 @@ from backend.services.event_normalizer import (
 )
 from backend.services.importer import SquadMatcher, parse_time_to_seconds
 from backend.services.lanewatch import pair_races_quietly
+from backend.services.qualification_service import recalculate_standard_set
 from backend.services.meet_links import tie_named_swims, untied_swims_near
 from backend.services import relays as relay_svc
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
@@ -912,6 +913,7 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
         "meet": _meet_summary(meet, db),
         "rows": rows,
         "recorded_count": sum(1 for row in rows if row["recorded_time"]),
+        "pasted_count": sum(1 for row in recorded if row.source == "results_page"),
     }
 
 
@@ -1182,6 +1184,34 @@ def import_pasted_results(meet_id: int, body: ResultsPasteIn, background: Backgr
         "swimrankings_ids_linked": len(matcher.ids_to_link),
         **get_meet_results(meet_id, db),
     }
+
+
+@router.delete("/{meet_id}/results/pasted")
+def remove_pasted_results(meet_id: int, db: DBSession = Depends(get_db)):
+    """
+    Take off this gala every swim that a pasted results page added, for when
+    the page was pasted into the wrong gala. Times typed in, or from a results
+    file, stay.
+    """
+    meet = _get_or_404(meet_id, db)
+    pasted = db.query(models.SwimTime).filter(
+        models.SwimTime.meet_id == meet.id,
+        models.SwimTime.source == "results_page",
+    ).all()
+    ids = [row.id for row in pasted]
+    if ids:
+        # A qualification check may name one of these as its best time.
+        db.query(models.QualificationAssessment).filter(
+            models.QualificationAssessment.best_time_id.in_(ids),
+        ).update({models.QualificationAssessment.best_time_id: None}, synchronize_session=False)
+        for row in pasted:
+            db.delete(row)
+        db.commit()
+        for standard_set in db.query(models.QualificationStandardSet).filter(
+            models.QualificationStandardSet.status == "confirmed",
+        ).all():
+            recalculate_standard_set(standard_set.id, db)
+    return {"removed": len(ids), **get_meet_results(meet_id, db)}
 
 
 @router.post("/{meet_id}/dismiss-results-prompt")

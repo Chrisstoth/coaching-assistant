@@ -403,7 +403,10 @@ function MeetResultsPanel({ meetId, meet }) {
   const rowKey = (row) => `${row.swimmer_id}::${row.canonical_event}::${row.round || ''}`
 
   const showResults = (result) => {
-    setData({ meet: result.meet, rows: result.rows, recorded_count: result.recorded_count })
+    setData({
+      meet: result.meet, rows: result.rows,
+      recorded_count: result.recorded_count, pasted_count: result.pasted_count || 0,
+    })
     setTimes(Object.fromEntries(result.rows.map(row => [rowKey(row), row.recorded_time || ''])))
   }
 
@@ -431,6 +434,24 @@ function MeetResultsPanel({ meetId, meet }) {
       showResults(result)
     } catch (e) {
       alert('Could not read the results: ' + e.message)
+    }
+    setReadingPaste(false)
+  }
+
+  // For a results page pasted into the wrong gala: take its swims off so they
+  // can be pasted into the right one.
+  const removePasted = async () => {
+    const count = data.pasted_count
+    if (!window.confirm(
+      `Take off the ${count} time${count === 1 ? '' : 's'} pasted from swimmingresults.org? ` +
+      'Times typed in or from a results file stay.'
+    )) return
+    setReadingPaste(true)
+    try {
+      showResults(await api.removePastedResults(meetId))
+      setPasteSummary(null)
+    } catch (e) {
+      alert('Could not take the pasted times off: ' + e.message)
     }
     setReadingPaste(false)
   }
@@ -596,6 +617,12 @@ function MeetResultsPanel({ meetId, meet }) {
                 <p className="text-[11px] text-pool-500">No time: {pasteSummary.not_timed.join('; ')}</p>
               )}
             </div>
+          )}
+          {data.pasted_count > 0 && !readingPaste && (
+            <button onClick={removePasted} className="w-full text-left text-[11px] text-red-300">
+              Pasted into the wrong gala? Take off the {data.pasted_count} pasted
+              time{data.pasted_count === 1 ? '' : 's'}, then paste them into the right one.
+            </button>
           )}
         </div>
       )}

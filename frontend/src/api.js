@@ -532,6 +532,7 @@ export const api = {
     request('POST', `/meets/${meetId}/results/tie`, { results_names: resultsNames }),
   importPastedResults: (meetId, pages, course) =>
     request('POST', `/meets/${meetId}/results/paste`, { pages, course: course || null }),
+  removePastedResults: (meetId) => request('DELETE', `/meets/${meetId}/results/pasted`),
   dismissMeetResultsPrompt: (meetId) => request('POST', `/meets/${meetId}/dismiss-results-prompt`),
 
   // Qualification standards and deterministic comparisons

@@ -2662,6 +2662,16 @@ class CoreFlowTests(unittest.TestCase):
         nothing = paste([{"text": "Results of Meet by Club"}])
         self.assertEqual(nothing.status_code, 400, nothing.text)
 
+        # Pasted into the wrong gala: the pasted swims come off, the results-file swim stays.
+        self.assertEqual(self.client.get(f"/meets/{meet_id}/results", headers=self.headers).json()["pasted_count"], 4)
+        removed = self.client.delete(f"/meets/{meet_id}/results/pasted", headers=self.headers)
+        self.assertEqual(removed.status_code, 200, removed.text)
+        self.assertEqual((removed.json()["removed"], removed.json()["pasted_count"]), (4, 0))
+        with SessionLocal() as db:
+            left = db.query(models.SwimTime).filter(models.SwimTime.meet_id == meet_id).all()
+            self.assertEqual([(row.swimmer_id, row.source) for row in left], [(jacob, "club_results")])
+        self.assertEqual(paste([{"text": page_one}, {"text": page_two}]).json()["times_added"], 4)
+
     def test_gala_organiser_entries_page_reads_squad_entries_and_timetable(self):
         page = """<html><body><div class='container'><h2>Test Qualifier 2026</h2>
         <ul><li>Session 1 (28/11/2026 02:15 PM) - Warm Up at 01:30 PM</li>
