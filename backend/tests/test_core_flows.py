@@ -2437,8 +2437,9 @@ class CoreFlowTests(unittest.TestCase):
         })
         self.assertEqual(swimmer.status_code, 201, swimmer.text)
         day = date.today() - timedelta(days=10)
+        # A name nothing in the file's name for it gives away.
         meet_id = self.client.post("/meets", headers=self.headers, json={
-            "name": "BUCS", "date": day.isoformat(), "course": "SCM",
+            "name": "Student Nationals", "date": day.isoformat(), "course": "SCM",
         }).json()["id"]
         when = lambda d: d.strftime("%d/%m/%Y")  # noqa: E731
 
@@ -2478,6 +2479,57 @@ class CoreFlowTests(unittest.TestCase):
         # The gala remembers the file's name for it: a later import joins it by itself.
         later = import_rows(f"2:07.40,{when(day + timedelta(days=1))},Uni Tietest,7500001,200 Freestyle,S,{bucs}\n")
         self.assertEqual(later["swims_linked_to_galas"], 1)
+
+    def test_a_results_file_name_that_is_plainly_the_gala_joins_it(self):
+        from backend.services.meet_links import names_match
+        self.assertTrue(names_match("BUCS SC", "BUCS Short Course Championships 2026-27 - NE262738"))
+        self.assertTrue(names_match("County Champs", "Essex County Championships 2026"))
+        self.assertTrue(names_match("Winter Open", "Winter Open Meet 2026 - 1ER261111"))
+        self.assertFalse(names_match("BUCS SC", "BUCS Long Course Championships 2027"))
+        self.assertFalse(names_match("Open Meet", "Basildon Open Meet"), "Only kind-of-gala words in common.")
+        self.assertFalse(names_match("Winter Open", "WO 2026 - 1ER261111"))
+        self.assertFalse(names_match("Sprint Meet", "Distance Meet"))
+
+        swimmer = self.client.post("/swimmers", headers=self.headers, json={
+            "name": "Name Linktest", "gender": "M", "swimrankings_id": "7500101",
+        })
+        self.assertEqual(swimmer.status_code, 201, swimmer.text)
+        day = date.today() - timedelta(days=20)
+        # Nobody entered for it in the app: only the name says which gala it was.
+        meet_id = self.client.post("/meets", headers=self.headers, json={
+            "name": "BUCS SC", "date": day.isoformat(), "date_to": (day + timedelta(days=1)).isoformat(),
+        }).json()["id"]
+        when = lambda d: d.strftime("%d/%m/%Y")  # noqa: E731
+        bucs = "BUCS Short Course Championships 2026-27 - NE262738"
+        payload = (
+            "Time,Date,Name,ID,Stroke,Course,Meet\n"
+            f"23.41,{when(day)},Name Linktest,7500101,50 Freestyle,S,{bucs}\n"
+            # The gala's dates in the app are a day short.
+            f"51.08,{when(day + timedelta(days=2))},Name Linktest,7500101,100 Freestyle,S,{bucs}\n"
+            f"52.00,{when(day)},Name Linktest,7500101,100 Freestyle,S,County Open\n"
+            # The same name a month later is another year's gala.
+            f"23.20,{when(day + timedelta(days=30))},Name Linktest,7500101,50 Freestyle,S,{bucs}\n"
+        ).encode()
+        imported = self.client.post(
+            "/times/import/combined", headers=self.headers, data={"mode": "club"},
+            files={"file": ("club.csv", payload, "text/csv")},
+        )
+        self.assertEqual(imported.status_code, 200, imported.text)
+        self.assertEqual(imported.json()["swims_linked_to_galas"], 2)
+        results = self.client.get(f"/meets/{meet_id}/results", headers=self.headers).json()
+        self.assertEqual(sorted(row["recorded_time"] for row in results["rows"] if row["recorded_time"]),
+                         ["23.41", "51.08"])
+
+        # Two galas in the app around then that the name could both be: neither takes it.
+        self.client.post("/meets", headers=self.headers, json={
+            "name": "BUCS", "date": (day + timedelta(days=29)).isoformat(),
+        })
+        self.client.post("/meets", headers=self.headers, json={
+            "name": "BUCS Short Course", "date": (day + timedelta(days=30)).isoformat(),
+        })
+        with SessionLocal() as db:
+            from backend.services.meet_links import link_swims_to_meets
+            self.assertEqual(link_swims_to_meets(db), 0)
 
     def test_relay_swims_are_kept_apart_and_never_count_as_individual_swims(self):
         ids = []

@@ -5,12 +5,15 @@ against "BUCS" in the app), so swims that arrive by import aren't tied to the
 gala, and the gala keeps asking for its results. A swim belongs to a gala
 when the swimmer was entered at it (an entry or a target), the swim is on one
 of the gala's days, the course matches when the gala says which, and, when
-the swimmer's events at the gala are known, it is one of them. The gala name
-in the file doesn't matter.
+the swimmer's events at the gala are known, it is one of them. A swim also
+belongs to a gala when the file's name for it is plainly the gala's name
+("BUCS Short Course Championships 2026-27" for "BUCS SC") and it was swum
+within a few days of the gala's dates, whether or not anyone was entered.
 
 Only swims not yet tied to a gala are touched; a link made any other way is
 never moved.
 """
+import re
 from datetime import date, timedelta
 from typing import Optional
 
@@ -30,11 +33,78 @@ def _course_of(swim: models.SwimTime) -> Optional[str]:
     return "LCM" if "LCM" in event else "SCM" if "SCM" in event else None
 
 
+# Short forms galas go by, spelt out so "BUCS SC" and "BUCS Short Course
+# Championships 2026-27 - NE262738" read the same.
+_SPELT_OUT = {
+    "sc": "short course", "scm": "short course", "lc": "long course", "lcm": "long course",
+    "champs": "championships", "champ": "championships", "chs": "championships",
+    "c'ships": "championships", "cships": "championships", "ch'ships": "championships",
+    "nat": "national", "nats": "national", "natl": "national", "nationals": "national",
+    "reg": "regional", "regionals": "regional", "uni": "university",
+}
+# Words that say what kind of gala it is, not which one: a gala called just
+# "Open" or "Championships" is not recognised by its name.
+_GENERIC = {
+    "short", "course", "long", "championships", "championship", "open", "meet", "gala",
+    "the", "of", "and", "swimming", "swim", "club", "competition", "level", "series",
+}
+
+
+def _name_words(name: str) -> set:
+    words = set()
+    for word in re.split(r"[^a-z0-9']+", (name or "").lower()):
+        word = word.strip("'")
+        # Years ("2026", "26"), licence codes ("ne262738") and other numbers name no gala.
+        if not word or any(ch.isdigit() for ch in word):
+            continue
+        words.update(_SPELT_OUT.get(word, word).split())
+    return words
+
+
+def names_match(gala_name: str, results_name: str) -> bool:
+    """Whether a results file's name for a gala is plainly the gala in the app:
+    every word of the shorter name is in the longer one, and at least one of
+    them says which gala it is (not just "Open" or "Championships")."""
+    gala, results = _name_words(gala_name), _name_words(results_name)
+    if not gala or not results:
+        return False
+    shorter, longer = (gala, results) if len(gala) <= len(results) else (results, gala)
+    return shorter <= longer and bool(shorter - _GENERIC)
+
+
+def _link_by_name(db: DBSession, meets: list, swimmer_ids: Optional[set]) -> int:
+    """Tie untied swims whose results-file gala name is plainly one gala in the
+    app swum around then. A swim two galas could both claim is left alone."""
+    claims: dict[int, list] = {}
+    swims_by_id = {}
+    for meet in meets:
+        first, last = _window(meet)
+        query = db.query(models.SwimTime).filter(
+            models.SwimTime.meet_id.is_(None),
+            models.SwimTime.meet.isnot(None),
+            models.SwimTime.date.between(first, last),
+        )
+        if swimmer_ids is not None:
+            query = query.filter(models.SwimTime.swimmer_id.in_(list(swimmer_ids)))
+        for swim in query.all():
+            if meet.course and _course_of(swim) not in (None, meet.course):
+                continue
+            if names_match(meet.name, swim.meet):
+                claims.setdefault(swim.id, []).append(meet)
+                swims_by_id[swim.id] = swim
+    linked = 0
+    for swim_id, claimants in claims.items():
+        if len(claimants) == 1:
+            swims_by_id[swim_id].meet_id = claimants[0].id
+            linked += 1
+    return linked
+
+
 def link_swims_to_meets(db: DBSession, swimmer_ids: Optional[set] = None, today: Optional[date] = None) -> int:
     """Tie untied swims to the galas they were swum at. Returns how many."""
     today = today or date.today()
     meets = db.query(models.Meet).filter(models.Meet.date.isnot(None), models.Meet.date <= today).all()
-    linked = 0
+    linked = _link_by_name(db, meets, swimmer_ids)
     for meet in meets:
         last_day = meet.date_to or meet.date
         # A name results files use for this gala, learnt from the coach.
