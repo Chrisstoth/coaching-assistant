@@ -43,9 +43,15 @@ function ActionPreview({ note, onChanged, onActed }) {
     <div className={`rounded-xl px-3 py-2 space-y-1.5 border ${
       status === 'applied' ? 'border-green-700/60 bg-green-950/30'
         : status === 'failed' ? 'border-red-700/60 bg-red-950/30'
-        : status === 'declined' ? 'border-pool-700 bg-pool-900/40 opacity-70'
+        : status === 'declined' || status === 'superseded' ? 'border-pool-700 bg-pool-900/40 opacity-70'
         : 'border-accent-700/60 bg-accent-900/25'
     }`}>
+      {status === 'applied' && (
+        <p className="text-xs font-semibold text-green-300">✓ Done. You approved this and it is saved.</p>
+      )}
+      {status === 'superseded' && (
+        <p className="text-xs font-semibold text-pool-400">Replaced by a newer card. Nothing was saved from this one.</p>
+      )}
       <ul className="space-y-0.5">
         {(action.summary || []).map((line, i) => (
           <li key={i} className={`text-xs leading-relaxed ${i === 0 ? 'text-pool-100 font-medium' : 'text-pool-300'}`}>
@@ -54,6 +60,9 @@ function ActionPreview({ note, onChanged, onActed }) {
         ))}
       </ul>
 
+      {status === 'proposed' && (
+        <p className="text-[11px] text-pool-400">Not saved yet. Nothing changes until you tap {action.label || 'Do it'}.</p>
+      )}
       {status === 'proposed' && (
         <div className="flex gap-2 pt-0.5">
           <button onClick={approve} disabled={busy}
@@ -66,9 +75,9 @@ function ActionPreview({ note, onChanged, onActed }) {
           </button>
         </div>
       )}
-      {status === 'applied' && <p className="text-xs text-green-300">Done - {note.action_result}</p>}
+      {status === 'applied' && note.action_result && <p className="text-xs text-green-300">{note.action_result}</p>}
       {status === 'failed' && <p className="text-xs text-red-300">Couldn't do it: {note.action_result}</p>}
-      {status === 'declined' && <p className="text-xs text-pool-500">You said not now.</p>}
+      {status === 'declined' && <p className="text-xs text-pool-500">You said not now. Nothing was saved.</p>}
     </div>
   )
 }

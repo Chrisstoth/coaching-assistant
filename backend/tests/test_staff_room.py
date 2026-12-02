@@ -212,6 +212,44 @@ class MeetingTests(unittest.TestCase):
                 self.assertEqual(answer.role, "physiologist")
                 self.assertEqual(answer.parent_id, first.id)
 
+    def test_a_reply_knows_what_became_of_the_card_and_what_is_logged(self):
+        prompts = {}
+
+        class _Recording(_ScriptedClient):
+            def create(self, **kwargs):
+                prompts[kwargs.get("operation")] = kwargs["messages"][0]["content"]
+                return super().create(**kwargs)
+
+        client = _Recording({
+            "staff_physiologist_reply": {"speak": True, "message": "Noted - already on her record."},
+        })
+        with SessionLocal() as db:
+            # Logged for next week: the training figures don't show it yet, the briefing must.
+            db.add(models.SwimmerLoadEvent(swimmer_id=self.ruby_id, event_type="injury",
+                                           date_from=date(2030, 1, 6), severity=2, resolved=False,
+                                           description="Sore knee"))
+            note = models.StaffNote(
+                role="physiologist", message="Logging Ruby's knee.", swimmer_ids=[self.ruby_id],
+                status="open", action_status="applied", action_result="Logged on Ruby's record.",
+                proposed_action={"type": "log_load_event", "label": "Log this",
+                                 "summary": ["Ruby: injury (moderate) from 06 Jan 2030"],
+                                 "payload": {"swimmer_id": self.ruby_id}})
+            waiting = models.StaffNote(
+                role="manager", message="Mark her injured?", swimmer_ids=[self.ruby_id],
+                status="open", action_status="proposed",
+                proposed_action={"type": "set_status", "label": "Change status",
+                                 "summary": ["Ruby: active → injury"], "payload": {"swimmer_id": self.ruby_id}})
+            db.add_all([note, waiting])
+            db.commit()
+            with patch.object(staff_room, "get_client", return_value=client):
+                reply_to_note(db, note.id, "It's the left knee, started Tuesday.")
+        prompt = prompts["staff_physiologist_reply"]
+        self.assertIn("Your card offered: Ruby: injury (moderate) from 06 Jan 2030 - the coach approved it", prompt)
+        self.assertIn("ON THEIR RECORD", prompt)
+        self.assertIn("Sore knee", prompt, "A log dated ahead still counts as logged.")
+        self.assertIn("WAITING FOR THE COACH TO APPROVE", prompt)
+        self.assertIn("Ruby: active → injury", prompt)
+
     def test_open_points_reach_the_lead_assistant(self):
         with SessionLocal() as db:
             db.add(models.StaffNote(role="analyst", message="Ruby is 1.2s off the regional time.",

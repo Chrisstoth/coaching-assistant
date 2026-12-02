@@ -475,6 +475,10 @@ def briefing(db: DBSession, subject: Subject, thread_id: Optional[int] = None) -
     if swimmers:
         lines.append("SWIMMERS IN QUESTION:")
         lines += [f"  {_swimmer_line(s)}" for s in swimmers]
+        try:
+            lines += record_lines(db, swimmers)
+        except Exception:
+            pass
     try:
         lines += decision_lines(db, subject, thread_id)
     except Exception:
@@ -968,6 +972,7 @@ def _store(db: DBSession, c: Contribution, subject: Subject, *, topic: str, trig
         if prepared and not prepared.get("invalid"):
             note.proposed_action = prepared
             note.action_status = "proposed"
+            _supersede(db, prepared)
         elif prepared and prepared.get("invalid"):
             # Say why it could not be offered rather than dropping it silently.
             note.message = f"{note.message}\n(I wanted to {prepared['type'].replace('_', ' ')}, " \
@@ -975,6 +980,70 @@ def _store(db: DBSession, c: Contribution, subject: Subject, *, topic: str, trig
     db.add(note)
     db.flush()
     return note
+
+
+def _open_proposals(db: DBSession, limit: int = 200) -> list:
+    return db.query(models.StaffNote).filter(models.StaffNote.action_status == "proposed") \
+        .order_by(models.StaffNote.id.desc()).limit(limit).all()
+
+
+def _supersede(db: DBSession, prepared: dict) -> None:
+    """A newer card for the same thing replaces any older one still waiting, so
+    the coach never has two "Log this" buttons for one injury."""
+    from backend.services.staff_actions import proposal_key
+    key = proposal_key(prepared)
+    if key is None:
+        return
+    for older in _open_proposals(db):
+        if proposal_key(older.proposed_action) == key:
+            older.action_status = "superseded"
+
+
+def record_lines(db: DBSession, swimmers: list) -> list:
+    """What is already logged for these swimmers, and what is waiting for the
+    coach to approve - so nobody offers the same thing twice."""
+    if not swimmers:
+        return []
+    from backend.services.staff_actions import _event_line
+    ids = [s.id for s in swimmers]
+    names = {s.id: s.name for s in swimmers}
+    lines = []
+    recent = date.today() - timedelta(weeks=6)
+    events = db.query(models.SwimmerLoadEvent).filter(models.SwimmerLoadEvent.swimmer_id.in_(ids)) \
+        .order_by(models.SwimmerLoadEvent.date_from.desc()).all()
+    events = [e for e in events if not e.resolved or (e.date_to or e.date_from) >= recent][:15]
+    if events:
+        lines.append("ON THEIR RECORD (logs; ongoing ones and anything from the last six weeks):")
+        lines += [f"  {names[e.swimmer_id]}: {e.event_type.replace('_', ' ')}, severity {e.severity}, "
+                  f"{_event_line(e)}" for e in events]
+    waiting = []
+    wanted = set(ids)
+    for note in _open_proposals(db, 100):
+        payload = (note.proposed_action or {}).get("payload") or {}
+        if payload.get("swimmer_id") in wanted:
+            summary = ((note.proposed_action or {}).get("summary") or [""])[0]
+            who = ROSTER[note.role].label if note.role in ROSTER else note.role
+            waiting.append(f"  {who} offered: {summary}")
+    if waiting:
+        lines.append("WAITING FOR THE COACH TO APPROVE (already offered; do not offer it again unchanged):")
+        lines += waiting[:8]
+    return lines
+
+
+def _card_line(note: models.StaffNote) -> str:
+    """What became of a specialist's own card, for when the coach replies."""
+    action = note.proposed_action or {}
+    if not action:
+        return ""
+    summary = "; ".join(action.get("summary") or []) or action.get("type", "")
+    state = {
+        "proposed": "still waiting for the coach to approve it",
+        "applied": f"the coach approved it and it is done ({note.action_result or 'saved'})",
+        "declined": "the coach said not now",
+        "superseded": "replaced by a later card",
+        "failed": f"it could not be done ({note.action_result or 'error'})",
+    }.get(note.action_status or "", note.action_status or "")
+    return f"\nYour card offered: {summary} - {state}."
 
 
 def _note_subject(note: models.StaffNote) -> Subject:
@@ -1297,7 +1366,10 @@ _REPLY_SUFFIX = """
 
 The head coach has replied to something you raised. Respond briefly: accept it,
 push back with evidence from your data, or ask one follow-up. You were addressed
-directly, so do speak - but keep it to two sentences."""
+directly, so do speak - but keep it to two sentences.
+If you already offered a card, offer it again only when the reply changes what it
+should say. Once it is done, never do it a second time: change what is on the
+record instead."""
 
 
 def reply_to_note(db: DBSession, note_id: int, text: str) -> Optional[models.StaffNote]:
@@ -1309,6 +1381,7 @@ def reply_to_note(db: DBSession, note_id: int, text: str) -> Optional[models.Sta
     subject = _note_subject(note)
     brief = briefing(db, subject, note.thread_id)
     discussion = f"You said: {note.message}"
+    discussion += _card_line(note)
     if note.question:
         discussion += f"\nYou asked the coach: {note.question}"
     discussion += f"\nThe coach replied: {note.coach_reply}"

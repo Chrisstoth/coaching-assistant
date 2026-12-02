@@ -289,6 +289,110 @@ class ActionTests(unittest.TestCase):
             self.assertEqual(note.action_status, "declined")
             self.assertEqual(db.query(models.Swimmer).get(self.ids["ruby"]).status, "active")
 
+    # --- one injury, one log ---------------------------------------------------
+    def _log(self, **fields):
+        with SessionLocal() as db:
+            values = dict(swimmer_id=self.ids["ruby"], event_type="injury", date_from=date(2026, 11, 24),
+                          severity=2, resolved=False, description="Sore knee")
+            ev = models.SwimmerLoadEvent(**{**values, **fields})
+            db.add(ev)
+            db.commit()
+            return ev.id
+
+    def _knee(self, **extra):
+        return {"type": "log_load_event", "swimmer_id": self.ids["ruby"], "event_type": "injury",
+                "date_from": "2026-11-25", "severity": 2, "description": "Left knee", **extra}
+
+    def test_an_injury_already_logged_is_not_offered_again(self):
+        first = self._log()
+        with SessionLocal() as db:
+            again = prepare("physiologist", self._knee(), db)
+            self.assertIn("already has this injury logged", again["invalid"])
+            self.assertIn(f"log {first}", again["invalid"], "It says which log to update instead.")
+            illness = prepare("physiologist", self._knee(event_type="illness"), db)
+            self.assertNotIn("invalid", illness, "A different kind of log is a different thing.")
+
+    def test_an_injury_over_and_done_with_does_not_block_a_new_one(self):
+        self._log(date_to=date(2026, 10, 1), resolved=True)
+        with SessionLocal() as db:
+            self.assertNotIn("invalid", prepare("physiologist", self._knee(), db))
+
+    def test_an_old_card_tapped_after_it_was_logged_does_not_log_it_twice(self):
+        with SessionLocal() as db:
+            proposals = [prepare("physiologist", self._knee(), db), prepare("manager", self._knee(), db)]
+            notes = [models.StaffNote(role=role, message="Log it", status="open", action_status="proposed",
+                                      proposed_action=p) for role, p in zip(("physiologist", "manager"), proposals)]
+            db.add_all(notes)
+            db.commit()
+            ids = [n.id for n in notes]
+        with patch.object(staff_room, "convene", return_value=[]):
+            with SessionLocal() as db:
+                self.assertEqual(apply_action(db, ids[0])[0].action_status, "applied")
+                second, _ = apply_action(db, ids[1])
+                self.assertEqual(second.action_status, "failed")
+                self.assertIn("update that log instead", second.action_result)
+                self.assertEqual(db.query(models.SwimmerLoadEvent).count(), 1)
+
+    def test_duplicates_are_merged_into_one_log(self):
+        keep, extra = self._log(), self._log()
+        prepared, result, handoff = self._do("physiologist", {
+            "type": "update_load_event", "event_id": keep, "description": "Left knee, patella tendon",
+            "severity": "3", "resolved": "false", "date_to": None, "merge_event_ids": [extra, keep]})
+        self.assertIn("Removes 1 duplicate log", " ".join(prepared["summary"]))
+        self.assertIn("removed 1 duplicate", result)
+        self.assertIsNone(handoff, "A correction is not news for a colleague.")
+        with SessionLocal() as db:
+            logs = db.query(models.SwimmerLoadEvent).all()
+            self.assertEqual([e.id for e in logs], [keep])
+            self.assertEqual(logs[0].description, "Left knee, patella tendon")
+            self.assertEqual(logs[0].severity, 3)
+            self.assertFalse(logs[0].resolved)
+
+    def test_marking_an_injury_resolved_tells_the_planner(self):
+        keep = self._log()
+        _, _, handoff = self._do("physiologist", {"type": "update_load_event", "event_id": keep,
+                                                  "resolved": True, "date_to": "2026-12-05"})
+        self.assertEqual(handoff[0], "planner")
+        with SessionLocal() as db:
+            ev = db.query(models.SwimmerLoadEvent).get(keep)
+            self.assertTrue(ev.resolved)
+            self.assertEqual(ev.date_to, date(2026, 12, 5))
+
+    def test_an_update_that_changes_nothing_or_crosses_swimmers_is_refused(self):
+        keep = self._log()
+        with SessionLocal() as db:
+            leo = models.SwimmerLoadEvent(swimmer_id=self.ids["leo"], event_type="injury",
+                                          date_from=date(2026, 11, 24), resolved=False)
+            db.add(leo)
+            db.commit()
+            same = prepare("manager", {"type": "update_load_event", "event_id": keep,
+                                       "description": "Sore knee", "severity": "omit"}, db)
+            self.assertIn("Nothing on that log would change", same["invalid"])
+            crossed = prepare("manager", {"type": "update_load_event", "event_id": keep,
+                                          "merge_event_ids": [leo.id]}, db)
+            self.assertIn("same swimmer", crossed["invalid"])
+            self.assertIsNone(prepare("meets", {"type": "update_load_event", "event_id": keep,
+                                                "severity": 1}, db))
+
+    def test_a_newer_card_replaces_the_one_still_waiting(self):
+        client = _ScriptedClient({
+            "staff_physiologist": {"speak": True, "message": "Logging the knee.",
+                                   "swimmer_ids": [self.ids["ruby"]], "proposed_action": self._knee()},
+            "staff_manager": {"speak": True, "message": "I'll log it too.",
+                              "swimmer_ids": [self.ids["ruby"]], "proposed_action": self._knee()},
+        })
+        with patch.object(staff_room, "get_client", return_value=client), \
+                patch.object(staff_room, "raise_disagreement", return_value=None):
+            with SessionLocal() as db:
+                notes = convene(db, topic="Ruby has hurt her knee", subject=Subject(swimmer_ids=[self.ids["ruby"]]),
+                                roles=["physiologist", "manager"], trigger="coach_question")
+                statuses = sorted(n.action_status for n in notes)
+                self.assertEqual(statuses, ["proposed", "superseded"], "Only one Log this button for one knee.")
+                old = next(n for n in notes if n.action_status == "superseded")
+                note, _ = apply_action(db, old.id)
+                self.assertEqual(note.action_status, "superseded", "A replaced card cannot be approved.")
+                self.assertEqual(db.query(models.SwimmerLoadEvent).count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

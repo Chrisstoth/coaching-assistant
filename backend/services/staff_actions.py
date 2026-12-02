@@ -268,6 +268,45 @@ def _load_event_types():
     return LOAD_EVENT_TYPES
 
 
+SEVERITY = {1: "mild", 2: "moderate", 3: "significant"}
+
+
+def _event_line(ev: models.SwimmerLoadEvent) -> str:
+    """'log 42, from 24 Nov, ongoing: knee pain' - enough to tell two logs apart."""
+    span = f"from {_fmt(ev.date_from)}" + (f" to {_fmt(ev.date_to)}" if ev.date_to else "")
+    state = "ongoing" if not ev.resolved else "resolved"
+    return f"log {ev.id}, {span}, {state}" + (f": {ev.description[:80]}" if ev.description else "")
+
+
+def _same_episode(db: DBSession, swimmer_id: int, event_type: str, start: date,
+                  end: Optional[date], ignore: tuple = ()) -> Optional[models.SwimmerLoadEvent]:
+    """A log already on the record for the same thing: same type, dates that
+    overlap. A log still ongoing overlaps anything from its start onwards."""
+    rows = db.query(models.SwimmerLoadEvent).filter(
+        models.SwimmerLoadEvent.swimmer_id == swimmer_id,
+        models.SwimmerLoadEvent.event_type == event_type,
+    ).all()
+    new_end = end or start
+    for ev in rows:
+        if ev.id in ignore:
+            continue
+        ev_end = None if not ev.resolved else (ev.date_to or ev.date_from)
+        if ev_end is None:
+            if new_end >= ev.date_from:
+                return ev
+        elif ev.date_from <= new_end and start <= ev_end:
+            return ev
+    return None
+
+
+def _load_event(db: DBSession, event_id) -> models.SwimmerLoadEvent:
+    ev = db.query(models.SwimmerLoadEvent).filter(
+        models.SwimmerLoadEvent.id == _int(event_id, "Log")).first()
+    if not ev:
+        raise ActionError("That log is no longer on the record")
+    return ev
+
+
 def _v_log_load_event(p, db):
     swimmer = _swimmer(db, p.get("swimmer_id"))
     event_type = str(p.get("event_type") or "other").lower()
@@ -281,6 +320,12 @@ def _v_log_load_event(p, db):
         severity = max(1, min(3, int(p.get("severity") or 2)))
     except (TypeError, ValueError):
         severity = 2
+    # One episode, one log. Checked on approval too, so an old card tapped
+    # after the same thing was logged another way cannot add it twice.
+    existing = _same_episode(db, swimmer.id, event_type, start, end)
+    if existing:
+        raise ActionError(f"{swimmer.name} already has this {event_type.replace('_', ' ')} logged "
+                          f"({_event_line(existing)}) - update that log instead")
     return {"swimmer_id": swimmer.id, "event_type": event_type,
             "date_from": start.isoformat(), "date_to": end.isoformat() if end else None,
             "severity": severity,
@@ -289,7 +334,7 @@ def _v_log_load_event(p, db):
 
 
 def _d_log_load_event(c, db):
-    sev = {1: "mild", 2: "moderate", 3: "significant"}[c["severity"]]
+    sev = SEVERITY[c["severity"]]
     when = _fmt(date.fromisoformat(c["date_from"])) + (
         f" to {_fmt(date.fromisoformat(c['date_to']))}" if c["date_to"] else "")
     return [f"{_name(db, c['swimmer_id'])}: {c['event_type'].replace('_', ' ')} ({sev}) from {when}",
@@ -310,6 +355,131 @@ def _h_log_load_event(c, proposer, db):
     target = "planner" if proposer == "physiologist" else "physiologist"
     return (target, f"{_name(db, c['swimmer_id'])} now has a {c['event_type']} logged from "
                     f"{c['date_from']}: {c['description']}. What should change in their training?")
+
+
+def _flag(value) -> Optional[bool]:
+    """true/false however it arrives; None for anything else ("omit", null)."""
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "yes", "1"):
+        return True
+    if text in ("false", "no", "0"):
+        return False
+    return None
+
+
+def _v_update_load_event(p, db):
+    # The clean form keeps the same keys as the proposal, so it validates
+    # again on approval against whatever the log says by then.
+    ev = _load_event(db, p.get("event_id"))
+    changes = {}
+    if p.get("event_type"):
+        event_type = str(p["event_type"]).lower()
+        if event_type not in _load_event_types():
+            raise ActionError(f"'{event_type}' is not a kind of log the app keeps")
+        if event_type != ev.event_type:
+            changes["event_type"] = event_type
+    if p.get("date_from") not in (None, "", "null"):
+        start = _date(p["date_from"], "Start date")
+        if start != ev.date_from:
+            changes["date_from"] = start.isoformat()
+    if "date_to" in p:
+        end = _date(p.get("date_to"), "End date", required=False)
+        if end != ev.date_to:
+            changes["date_to"] = end.isoformat() if end else None
+    try:
+        severity = max(1, min(3, int(p.get("severity"))))
+    except (TypeError, ValueError):
+        severity = None
+    if severity is not None and severity != ev.severity:
+        changes["severity"] = severity
+    description = _text(p.get("description"), "Description", required=False, limit=400)
+    if description and description != (ev.description or ""):
+        changes["description"] = description
+    resolved = _flag(p.get("resolved"))
+    if resolved is not None and resolved != bool(ev.resolved):
+        changes["resolved"] = resolved
+
+    start = date.fromisoformat(changes["date_from"]) if "date_from" in changes else ev.date_from
+    end_value = changes["date_to"] if "date_to" in changes else (ev.date_to.isoformat() if ev.date_to else None)
+    if end_value and date.fromisoformat(end_value) < start:
+        raise ActionError("It would end before it starts")
+
+    merge = []
+    for other_id in (p.get("merge_event_ids") or [])[:10]:
+        other = _load_event(db, other_id)
+        if other.swimmer_id != ev.swimmer_id:
+            raise ActionError("Only logs for the same swimmer can be merged")
+        if other.id != ev.id and other.id not in merge:
+            merge.append(other.id)
+
+    if not changes and not merge:
+        raise ActionError("Nothing on that log would change")
+    return {"event_id": ev.id, "swimmer_id": ev.swimmer_id, **changes, "merge_event_ids": merge,
+            "was_type": ev.event_type, "was_from": ev.date_from.isoformat()}
+
+
+_LOG_FIELDS = ("event_type", "date_from", "date_to", "severity", "description", "resolved")
+
+
+def _d_update_load_event(c, db):
+    name = _name(db, c["swimmer_id"])
+    head = (f"{name}: update the {c['was_type'].replace('_', ' ')} log from "
+            f"{_fmt(date.fromisoformat(c['was_from']))}")
+    bits = []
+    if "event_type" in c:
+        bits.append(f"now {c['event_type'].replace('_', ' ')}")
+    if "date_from" in c:
+        bits.append(f"starts {_fmt(date.fromisoformat(c['date_from']))}")
+    if "date_to" in c:
+        bits.append(f"ends {_fmt(date.fromisoformat(c['date_to']))}" if c["date_to"] else "no end date")
+    if "severity" in c:
+        bits.append(SEVERITY[c["severity"]])
+    if "resolved" in c:
+        bits.append("resolved" if c["resolved"] else "ongoing again")
+    lines = [head]
+    if bits:
+        lines.append(", ".join(bits).capitalize())
+    if "description" in c:
+        lines.append(c["description"])
+    if c["merge_event_ids"]:
+        others = db.query(models.SwimmerLoadEvent).filter(
+            models.SwimmerLoadEvent.id.in_(c["merge_event_ids"])).all()
+        count = len(c["merge_event_ids"])
+        lines.append(f"Removes {count} duplicate log{'s' if count != 1 else ''}: "
+                     + "; ".join(_event_line(o) for o in others))
+    return lines
+
+
+def _a_update_load_event(c, db):
+    ev = _load_event(db, c["event_id"])
+    for field in _LOG_FIELDS:
+        if field not in c:
+            continue
+        value = c[field]
+        if field in ("date_from", "date_to"):
+            value = date.fromisoformat(value) if value else None
+        setattr(ev, field, value)
+    removed = 0
+    for other_id in c["merge_event_ids"]:
+        other = db.query(models.SwimmerLoadEvent).filter(models.SwimmerLoadEvent.id == other_id).first()
+        if other and other.swimmer_id == ev.swimmer_id:
+            db.delete(other)
+            removed += 1
+    db.commit()
+    result = f"Updated {_name(db, c['swimmer_id'])}'s log"
+    if removed:
+        result += f" and removed {removed} duplicate{'s' if removed != 1 else ''}"
+    return result + "."
+
+
+def _h_update_load_event(c, proposer, db):
+    if c.get("resolved") is True:
+        target = "planner" if proposer == "physiologist" else "physiologist"
+        return (target, f"{_name(db, c['swimmer_id'])}'s {c.get('event_type', c['was_type'])} is now marked resolved. "
+                        f"How should their return to full training be built?")
+    return None
 
 
 def _v_set_status(p, db):
@@ -769,6 +939,11 @@ ACTIONS = {spec.type: spec for spec in [
                '{"type": "log_load_event", "swimmer_id": 12, "event_type": "illness|injury|travel|camp|extra_load|other", '
                '"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD or null", "severity": 1-3, "description": "...", "resolved": false}',
                _v_log_load_event, _d_log_load_event, _a_log_load_event, _h_log_load_event),
+    ActionSpec("update_load_event", ("physiologist", "manager"), "Update the log",
+               '{"type": "update_load_event", "event_id": 42, "description": "... or omit", "severity": "1-3 or omit", '
+               '"date_from": "YYYY-MM-DD or omit", "date_to": "YYYY-MM-DD, null, or omit", "resolved": "true/false or omit", '
+               '"merge_event_ids": [43]}',
+               _v_update_load_event, _d_update_load_event, _a_update_load_event, _h_update_load_event),
     ActionSpec("adjust_week_load", ("physiologist", "planner"), "Change the load",
                '{"type": "adjust_week_load", "macro_id": 5, "pathway_id": null, "weeks": [{"week_start": "YYYY-MM-DD", "overall": 0-100, "note": "..."}]}',
                _v_adjust_week_load, _d_adjust_week_load, _a_adjust_week_load, _h_adjust_week_load),
@@ -813,6 +988,23 @@ def actions_for(role: str) -> list:
     return [spec for spec in ACTIONS.values() if role in spec.roles]
 
 
+def proposal_key(prepared: Optional[dict]) -> Optional[tuple]:
+    """What a card is about, so a newer card for the same thing replaces the
+    older one instead of standing beside it. None for actions where two cards
+    can both be right (two results, two entries)."""
+    if not isinstance(prepared, dict):
+        return None
+    payload = prepared.get("payload") or {}
+    kind = prepared.get("type")
+    if kind == "log_load_event":
+        return (kind, payload.get("swimmer_id"), payload.get("event_type"))
+    if kind == "update_load_event":
+        return (kind, payload.get("event_id"))
+    if kind == "set_status":
+        return (kind, payload.get("swimmer_id"))
+    return None
+
+
 def prompt_block(role: str) -> str:
     """The actions a specialist may propose, as they are told about them."""
     specs = actions_for(role)
@@ -829,7 +1021,17 @@ def prompt_block(role: str) -> str:
         "When the coach tells you something to record - a result, a date, an illness - propose",
         "recording it straight away. Never ask them to repeat what they already said; ask only",
         "about what is genuinely missing, and still propose what you can.",
+        "Check the briefing first. If it is already ON THEIR RECORD, do not log it again: change",
+        "that log instead. If a card for it is already WAITING FOR THE COACH, propose again only",
+        "when the coach has added something; your new card replaces the old one.",
     ]
+    if "update_load_event" in {spec.type for spec in specs}:
+        lines += [
+            "To correct or add to a log on the record, propose update_load_event with its log id and",
+            "only the fields that change. Where the same thing is logged twice, keep one and put the",
+            "others in merge_event_ids - you cannot merge or tidy logs any other way, so never say",
+            "you will without proposing it.",
+        ]
     example = EXAMPLES.get(role)
     if example:
         lines += ["", "EXAMPLE", example]
