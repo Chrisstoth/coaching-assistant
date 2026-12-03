@@ -390,6 +390,7 @@ function MeetRelaysPanel({ meetId, meet }) {
 function MeetResultsPanel({ meetId, meet }) {
   const [data, setData] = useState(null)
   const [times, setTimes] = useState({})
+  const [days, setDays] = useState({})   // rowKey -> 'YYYY-MM-DD', the day each race was swum
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState([])
@@ -404,10 +405,11 @@ function MeetResultsPanel({ meetId, meet }) {
 
   const showResults = (result) => {
     setData({
-      meet: result.meet, rows: result.rows,
+      meet: result.meet, rows: result.rows, days: result.days || [],
       recorded_count: result.recorded_count, pasted_count: result.pasted_count || 0,
     })
     setTimes(Object.fromEntries(result.rows.map(row => [rowKey(row), row.recorded_time || ''])))
+    setDays(Object.fromEntries(result.rows.map(row => [rowKey(row), row.date || ''])))
   }
 
   const load = async () => showResults(await api.getMeetResults(meetId))
@@ -489,6 +491,7 @@ function MeetResultsPanel({ meetId, meet }) {
         event: row.event,
         round: row.round || null,
         time: times[rowKey(row)] || '',
+        date: days[rowKey(row)] || null,
       })))
       setErrors(result.errors || [])
       showResults(result)
@@ -502,6 +505,16 @@ function MeetResultsPanel({ meetId, meet }) {
     (acc[row.swimmer_name] = acc[row.swimmer_name] || []).push(row)
     return acc
   }, {})
+  // A gala over more than one day: each result says which day it was swum.
+  const multiDay = data.days.length > 1
+  const dayLabel = (iso) => new Date(iso + 'T12:00:00')
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  const offTimetable = data.rows.filter(row =>
+    times[rowKey(row)] && row.timetable_date && days[rowKey(row)] !== row.timetable_date)
+  const useTimetableDays = () => setDays(previous => ({
+    ...previous,
+    ...Object.fromEntries(offTimetable.map(row => [rowKey(row), row.timetable_date])),
+  }))
 
   return (
     <section className="bg-pool-800 rounded-xl p-4 space-y-3">
@@ -632,7 +645,14 @@ function MeetResultsPanel({ meetId, meet }) {
           <p className="text-[11px] text-pool-500">
             Enter times as 1:02.45 or 62.45. Saved times go into each swimmer&apos;s times history.
             Clearing a box removes that result.
+            {multiDay && ' Choose the day each race was swum, then save.'}
           </p>
+          {multiDay && offTimetable.length > 0 && (
+            <button onClick={useTimetableDays}
+              className="w-full bg-pool-700 border border-pool-600 rounded-lg py-2 text-xs font-semibold">
+              Use the timetable&apos;s day for {offTimetable.length} race{offTimetable.length === 1 ? '' : 's'}
+            </button>
+          )}
           {Object.entries(bySwimmer).map(([name, rows]) => (
             <div key={name} className="border border-pool-700/60 rounded-lg p-3 space-y-2">
               <p className="text-xs font-semibold text-pool-300">{name}</p>
@@ -643,6 +663,19 @@ function MeetResultsPanel({ meetId, meet }) {
                     {row.round && <span className="text-pool-500"> · {ROUND_LABELS[row.round] || row.round}</span>}
                     {row.target_time && <span className="text-pool-600"> · target {row.target_time}</span>}
                   </span>
+                  {multiDay && times[rowKey(row)] && (
+                    <select
+                      value={days[rowKey(row)] || ''}
+                      onChange={e => setDays({ ...days, [rowKey(row)]: e.target.value })}
+                      aria-label="Day swum"
+                      className="w-28 shrink-0 bg-pool-700 rounded-lg px-1.5 py-1.5 text-xs border border-pool-600 focus:border-accent-500 focus:outline-none"
+                    >
+                      {!days[rowKey(row)] && <option value="">Day?</option>}
+                      {[...new Set([...data.days, days[rowKey(row)]].filter(Boolean))].sort().map(day => (
+                        <option key={day} value={day}>{dayLabel(day)}</option>
+                      ))}
+                    </select>
+                  )}
                   <input
                     inputMode="decimal"
                     placeholder="—"

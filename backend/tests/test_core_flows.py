@@ -2724,6 +2724,59 @@ class CoreFlowTests(unittest.TestCase):
             self.assertEqual([(row.swimmer_id, row.source) for row in left], [(jacob, "club_results")])
         self.assertEqual(paste([{"text": page_one}, {"text": page_two}]).json()["times_added"], 4)
 
+    def test_gala_results_are_dated_by_the_timetable_and_the_day_can_be_changed(self):
+        swimmer = self.client.post("/swimmers", headers=self.headers, json={
+            "name": "Day Datetest", "gender": "F", "swimrankings_id": "7356999",
+        })
+        self.assertEqual(swimmer.status_code, 201, swimmer.text)
+        swimmer_id = swimmer.json()["id"]
+        meet_id = self.client.post("/meets", headers=self.headers, json={
+            "name": "Three Day SC", "date": "2026-11-13", "date_to": "2026-11-15", "course": "SCM",
+        }).json()["id"]
+        for name, day, events in (
+            ("Friday PM", "2026-11-13", [{"name": "Girls 100 Freestyle", "gender": "Female"},
+                                         {"name": "Boys 50 Backstroke", "gender": "Male"}]),
+            ("Saturday AM", "2026-11-14", [{"name": "Girls 50 Backstroke", "gender": "Female"}]),
+        ):
+            made = self.client.post(f"/meets/{meet_id}/timetable", headers=self.headers,
+                                    json={"name": name, "date": day, "events": events})
+            self.assertEqual(made.status_code, 201, made.text)
+
+        page = "\n".join([
+            "Results of Meet by Club", "Three Day Short Course Meet 2026",
+            "Member\tName\tYoB\tEligibility Category\tClub Swum\tEvent\tRound\tTime\tWA Pts",
+            "7356999\tDay Datetest\t10\tFemale\tTest SC\t100 Freestyle\tH\t1:02.10\t500",
+            "7356999\tDay Datetest\t10\tFemale\tTest SC\t50 Backstroke\tH\t31.20\t480",
+            "7356999\tDay Datetest\t10\tFemale\tTest SC\t200 Freestyle\tH\t2:15.00\t470",
+        ])
+        pasted = self.client.post(f"/meets/{meet_id}/results/paste", headers=self.headers,
+                                  json={"pages": [{"text": page}]})
+        self.assertEqual(pasted.status_code, 200, pasted.text)
+        body = pasted.json()
+        self.assertEqual(body["days"], ["2026-11-13", "2026-11-14", "2026-11-15"])
+        by_event = {row["canonical_event"]: row for row in body["rows"]}
+        # The girls' 50 back is Saturday, not the boys' on Friday; the 200 isn't on the timetable.
+        self.assertEqual(by_event["100 freestyle"]["date"], "2026-11-13")
+        self.assertEqual(by_event["50 backstroke"]["date"], "2026-11-14")
+        self.assertEqual(by_event["200 freestyle"]["date"], "2026-11-13")
+        self.assertIsNone(by_event["200 freestyle"]["timetable_date"])
+
+        def save(rows):
+            response = self.client.post(f"/meets/{meet_id}/results", headers=self.headers, json={"results": rows})
+            self.assertEqual(response.status_code, 200, response.text)
+            return {row["canonical_event"]: row for row in response.json()["rows"]}
+
+        # Saving without a day keeps each result's own day.
+        kept = save([{"swimmer_id": swimmer_id, "event": row["event"], "round": row["round"],
+                      "time": row["recorded_time"]} for row in body["rows"]])
+        self.assertEqual(kept["50 backstroke"]["date"], "2026-11-14")
+        # The coach moves the 200 to Sunday.
+        moved = save([{"swimmer_id": swimmer_id, "event": by_event["200 freestyle"]["event"], "round": "H",
+                       "time": "2:15.00", "date": "2026-11-15"}])
+        self.assertEqual(moved["200 freestyle"]["date"], "2026-11-15")
+        times = self.client.get(f"/swimmers/{swimmer_id}/times", headers=self.headers).json()
+        self.assertIn("2026-11-15", [str(t.get("date")) for t in times])
+
     def test_gala_organiser_entries_page_reads_squad_entries_and_timetable(self):
         page = """<html><body><div class='container'><h2>Test Qualifier 2026</h2>
         <ul><li>Session 1 (28/11/2026 02:15 PM) - Warm Up at 01:30 PM</li>

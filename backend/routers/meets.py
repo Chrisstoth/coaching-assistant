@@ -863,6 +863,15 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
                 "target_time": (target.target_times or {}).get(event),
             })
 
+    timetable = _timetable_days(meet, db)
+
+    def dates(swimmer, canonical, result):
+        day = _timetable_day(timetable, canonical, swimmer.gender, result.round if result else None)
+        return {
+            "date": result.date.isoformat() if result and result.date else None,
+            "timetable_date": day.isoformat() if day else None,
+        }
+
     rows = []
     for (swimmer_id, canonical), row in expected.items():
         swimmer = swimmers.get(swimmer_id)
@@ -885,6 +894,7 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
             "recorded_time_id": result.id if result else None,
             "lanewatch_log_id": _lanewatch_race(result),
             "unexpected": False,
+            **dates(swimmer, canonical, result),
         })
 
     # Results recorded against swims that were never entered — keep them visible
@@ -906,6 +916,7 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
             "recorded_time_id": result.id,
             "lanewatch_log_id": _lanewatch_race(result),
             "unexpected": True,
+            **dates(swimmer, canonical, result),
         })
 
     rows.sort(key=lambda row: (row["swimmer_name"] or "", row["event"] or ""))
@@ -914,6 +925,7 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
         "rows": rows,
         "recorded_count": sum(1 for row in rows if row["recorded_time"]),
         "pasted_count": sum(1 for row in recorded if row.source == "results_page"),
+        "days": _gala_days(meet),
     }
 
 
@@ -921,7 +933,7 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
 def save_meet_results(meet_id: int, body: MeetResultsSubmit, db: DBSession = Depends(get_db)):
     """Record race times against this meet and into each swimmer's times history."""
     meet = _get_or_404(meet_id, db)
-    default_date = meet.date
+    timetable = _timetable_days(meet, db)
     saved, cleared, errors = 0, 0, []
 
     for row in body.results:
@@ -953,7 +965,14 @@ def save_meet_results(meet_id: int, body: MeetResultsSubmit, db: DBSession = Dep
             errors.append(f"{swimmer.name} - {row.event}: could not read the time '{raw_time}'")
             continue
 
-        swim_date = _parse_import_date(row.date) or default_date
+        # A day chosen on the form wins; a saved result otherwise keeps its own
+        # day; a new one takes the timetable's day for the event, else day one.
+        swim_date = (
+            _parse_import_date(row.date)
+            or (existing.date if existing else None)
+            or _timetable_day(timetable, canonical, swimmer.gender, row.round)
+            or meet.date
+        )
         distance, stroke = event_parts(row.event)
         event_base = canonical.title()
         event_label = f"{event_base} {meet.course}" if meet.course else event_base
@@ -1122,6 +1141,7 @@ def import_pasted_results(meet_id: int, body: ResultsPasteIn, background: Backgr
                 and canonicalize_event(row.event) == canonical
                 and (row.course or course) == course)
 
+    timetable = _timetable_days(meet, db)
     added = already = corrected = 0
     for swim, swimmer in matched:
         canonical = canonicalize_event(swim["event"])
@@ -1156,7 +1176,8 @@ def import_pasted_results(meet_id: int, body: ResultsPasteIn, background: Backgr
             distance=distance,
             time_seconds=seconds,
             wa_points=swim["wa_points"],
-            date=meet.date,
+            # The page has no dates: the timetable's day for the event, else day one.
+            date=_timetable_day(timetable, canonical, swimmer.gender, swim["round"]) or meet.date,
             meet=meet.name,
             venue=meet.location,
             level=meet.level,
@@ -1232,6 +1253,46 @@ def _lanewatch_race(result) -> Optional[str]:
     if result is not None and result.lanewatch_paired_by in ("auto", "coach"):
         return result.lanewatch_log_id
     return None
+
+
+def _gender_letter(value) -> Optional[str]:
+    text = (value or "").strip().lower()
+    if text[:1] in ("f", "g", "w"):        # female, girls, women
+        return "F"
+    if text[:1] in ("m", "b"):             # male, boys, men
+        return "M"
+    return None                             # open, mixed, unknown
+
+
+def _timetable_days(meet: models.Meet, db: DBSession) -> list:
+    """(canonical event, gender letter, round letter, day) for every event on
+    the gala's timetable whose session has a date."""
+    rows = db.query(models.MeetEvent, models.MeetSession.date).join(
+        models.MeetSession, models.MeetEvent.meet_session_id == models.MeetSession.id,
+    ).filter(models.MeetEvent.meet_id == meet.id, models.MeetSession.date.isnot(None)).all()
+    return [
+        (event.canonical_event, _gender_letter(event.gender), (event.round or "")[:1].upper(), day)
+        for event, day in rows
+    ]
+
+
+def _timetable_day(days: list, canonical: str, gender: Optional[str], round_name: Optional[str]):
+    """The day the timetable swam this event, when it says so plainly; else None."""
+    found = [(g, r, day) for c, g, r, day in days if c == canonical and (not g or not gender or g == gender)]
+    round_letter = (round_name or "")[:1].upper()
+    if round_letter and any(r for _, r, _ in found):
+        same_round = [item for item in found if item[1] == round_letter]
+        found = same_round or found
+    dates = {day for _, _, day in found}
+    return dates.pop() if len(dates) == 1 else None
+
+
+def _gala_days(meet: models.Meet) -> list:
+    if not meet.date:
+        return []
+    last = meet.date_to if meet.date_to and meet.date_to >= meet.date else meet.date
+    count = min((last - meet.date).days + 1, 14)
+    return [(meet.date + timedelta(days=offset)).isoformat() for offset in range(count)]
 
 
 def _get_or_404(meet_id: int, db: DBSession) -> models.Meet:
