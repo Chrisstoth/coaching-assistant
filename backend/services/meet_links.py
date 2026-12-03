@@ -161,18 +161,22 @@ def link_swims_to_meets(db: DBSession, swimmer_ids: Optional[set] = None, today:
 # coach picks the right group.
 
 SLACK_DAYS = 3
+# How far the coach can look when a results file has the dates wrong.
+FAR_DAYS = 60
 
 
-def _window(meet: models.Meet) -> tuple[date, date]:
-    return meet.date - timedelta(days=SLACK_DAYS), (meet.date_to or meet.date) + timedelta(days=SLACK_DAYS)
+def _window(meet: models.Meet, slack: int = SLACK_DAYS) -> tuple[date, date]:
+    return meet.date - timedelta(days=slack), (meet.date_to or meet.date) + timedelta(days=slack)
 
 
-def untied_swims_near(db: DBSession, meet: models.Meet) -> list[dict]:
+def untied_swims_near(db: DBSession, meet: models.Meet, slack: int = SLACK_DAYS) -> list[dict]:
     """Swims tied to no gala from around this gala's dates, grouped by the
-    gala name the results file used."""
+    gala name the results file used. A wider slack finds swims whose dates
+    are wrong."""
     if not meet.date:
         return []
-    first, last = _window(meet)
+    first, last = _window(meet, slack)
+    near_first, near_last = _window(meet)
     swims = db.query(models.SwimTime).filter(
         models.SwimTime.meet_id.is_(None),
         models.SwimTime.date.between(first, last),
@@ -184,8 +188,10 @@ def untied_swims_near(db: DBSession, meet: models.Meet) -> list[dict]:
         key = swim.meet or ""
         group = groups.setdefault(key, {
             "results_name": swim.meet, "swims": 0, "swimmers": set(), "courses": set(), "dates": set(),
+            "all_dates": [],
         })
         group["swims"] += 1
+        group["all_dates"].append(swim.date)
         group["swimmers"].add(names.get(swim.swimmer_id, "?"))
         if _course_of(swim):
             group["courses"].add(_course_of(swim))
@@ -198,19 +204,30 @@ def untied_swims_near(db: DBSession, meet: models.Meet) -> list[dict]:
         "first_date": min(group["dates"]).isoformat(),
         "last_date": max(group["dates"]).isoformat(),
         "course_matches": not meet.course or not group["courses"] or group["courses"] == {meet.course},
+        # Swum well away from the gala's dates: adding them moves them onto its days.
+        "off_dates": sum(1 for day in group["all_dates"] if not near_first <= day <= near_last),
+        "name_matches": bool(group["results_name"]) and (
+            names_match(meet.name, group["results_name"])
+            or group["results_name"] in (meet.results_names or [])
+        ),
     } for group in groups.values()]
-    out.sort(key=lambda group: (not group["course_matches"], -group["swims"]))
+    out.sort(key=lambda group: (not group["name_matches"], not group["course_matches"],
+                                group["off_dates"] > 0, -group["swims"]))
     return out
 
 
-def tie_named_swims(db: DBSession, meet: models.Meet, results_names: list) -> int:
+def tie_named_swims(db: DBSession, meet: models.Meet, results_names: list,
+                    slack: int = SLACK_DAYS, day_for=None) -> int:
     """Tie the untied swims the results file filed under these names (around
-    this gala's dates) to this gala, and remember the names for next time."""
+    this gala's dates) to this gala, and remember the names for next time.
+    A swim from well away from the gala's dates had its date wrong: it moves
+    to day_for(swim) (the timetable's day) or the gala's first day."""
     if not meet.date:
         raise ValueError("Set the gala's date first.")
     wanted = [name for name in results_names if name]
     want_unnamed = any(not name for name in results_names)
-    first, last = _window(meet)
+    first, last = _window(meet, slack)
+    near_first, near_last = _window(meet)
     swims = db.query(models.SwimTime).filter(
         models.SwimTime.meet_id.is_(None),
         models.SwimTime.date.between(first, last),
@@ -219,6 +236,8 @@ def tie_named_swims(db: DBSession, meet: models.Meet, results_names: list) -> in
     for swim in swims:
         if (swim.meet in wanted) or (want_unnamed and not swim.meet):
             swim.meet_id = meet.id
+            if not near_first <= swim.date <= near_last:
+                swim.date = (day_for(swim) if day_for else None) or meet.date
             tied += 1
     if wanted:
         meet.results_names = sorted(set(meet.results_names or []) | set(wanted))

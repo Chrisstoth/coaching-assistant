@@ -527,9 +527,9 @@ export const api = {
   saveMeetRelay: (meetId, team) => request('POST', `/meets/${meetId}/relays`, team),
   deleteMeetRelay: (meetId, relayGroup) => request('DELETE', `/meets/${meetId}/relays/${relayGroup}`),
   getSwimmerRelays: (swimmerId) => request('GET', `/swimmers/${swimmerId}/relays`),
-  getUntiedSwims: (meetId) => request('GET', `/meets/${meetId}/results/untied`),
-  tieSwimsToMeet: (meetId, resultsNames) =>
-    request('POST', `/meets/${meetId}/results/tie`, { results_names: resultsNames }),
+  getUntiedSwims: (meetId, far = false) => request('GET', `/meets/${meetId}/results/untied${far ? '?far=true' : ''}`),
+  tieSwimsToMeet: (meetId, resultsNames, far = false) =>
+    request('POST', `/meets/${meetId}/results/tie`, { results_names: resultsNames, far }),
   importPastedResults: (meetId, pages, course) =>
     request('POST', `/meets/${meetId}/results/paste`, { pages, course: course || null }),
   removePastedResults: (meetId) => request('DELETE', `/meets/${meetId}/results/pasted`),

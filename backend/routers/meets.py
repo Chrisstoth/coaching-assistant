@@ -18,7 +18,7 @@ from backend.services.event_normalizer import (
 from backend.services.importer import SquadMatcher, parse_time_to_seconds
 from backend.services.lanewatch import pair_races_quietly
 from backend.services.qualification_service import recalculate_standard_set
-from backend.services.meet_links import tie_named_swims, untied_swims_near
+from backend.services.meet_links import FAR_DAYS, SLACK_DAYS, tie_named_swims, untied_swims_near
 from backend.services import relays as relay_svc
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
 from backend.services.entries_page import (
@@ -1051,24 +1051,37 @@ def delete_relay(meet_id: int, relay_group: str, db: DBSession = Depends(get_db)
 class TieSwimsIn(BaseModel):
     # What the results file called the gala; "" for swims it gave no gala name.
     results_names: list[str] = Field(..., min_length=1, max_length=20)
+    far: bool = False                    # looked further away: the swims' dates were wrong
 
 
 @router.get("/{meet_id}/results/untied")
-def untied_swims(meet_id: int, db: DBSession = Depends(get_db)):
+def untied_swims(meet_id: int, far: bool = False, db: DBSession = Depends(get_db)):
     """Swims already in the app from around this gala's dates that aren't tied
-    to any gala, grouped by what the results file called the gala."""
+    to any gala, grouped by what the results file called the gala. far looks
+    two months either side, for a file whose dates are wrong."""
     meet = _get_or_404(meet_id, db)
     if not meet.date:
         raise HTTPException(status_code=400, detail="Set the gala's date first.")
-    return {"groups": untied_swims_near(db, meet)}
+    return {"groups": untied_swims_near(db, meet, FAR_DAYS if far else SLACK_DAYS), "far": far}
 
 
 @router.post("/{meet_id}/results/tie")
 def tie_swims(meet_id: int, body: TieSwimsIn, db: DBSession = Depends(get_db)):
-    """Add the chosen groups of swims to this gala, and remember the names."""
+    """Add the chosen groups of swims to this gala, and remember the names.
+    Swims dated well away from the gala move onto its days."""
     meet = _get_or_404(meet_id, db)
+    timetable = _timetable_days(meet, db)
+    genders = {}
+
+    def day_for(swim):
+        if swim.swimmer_id not in genders:
+            swimmer = db.query(models.Swimmer).filter(models.Swimmer.id == swim.swimmer_id).first()
+            genders[swim.swimmer_id] = swimmer.gender if swimmer else None
+        return _timetable_day(timetable, canonicalize_event(swim.event or ""), genders[swim.swimmer_id], swim.round)
+
     try:
-        tied = tie_named_swims(db, meet, body.results_names)
+        tied = tie_named_swims(db, meet, body.results_names,
+                               FAR_DAYS if body.far else SLACK_DAYS, day_for)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"tied": tied, **get_meet_results(meet_id, db)}

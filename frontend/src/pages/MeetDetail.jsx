@@ -460,10 +460,12 @@ function MeetResultsPanel({ meetId, meet }) {
 
   // Swims already imported from around this gala's dates that aren't tied to
   // any gala, grouped by what the results file called the gala.
-  const findUntied = async () => {
+  const [lookedFar, setLookedFar] = useState(false)
+  const findUntied = async (far = false) => {
     setFinding(true)
     try {
-      setUntied((await api.getUntiedSwims(meetId)).groups)
+      setUntied((await api.getUntiedSwims(meetId, far)).groups)
+      setLookedFar(far)
     } catch (e) {
       alert('Could not look for swims: ' + e.message)
     }
@@ -473,7 +475,7 @@ function MeetResultsPanel({ meetId, meet }) {
   const tieGroup = async (group) => {
     setFinding(true)
     try {
-      const result = await api.tieSwimsToMeet(meetId, [group.results_name || ''])
+      const result = await api.tieSwimsToMeet(meetId, [group.results_name || ''], lookedFar)
       showResults(result)
       setUntied(previous => previous.filter(item => item !== group))
     } catch (e) {
@@ -540,16 +542,25 @@ function MeetResultsPanel({ meetId, meet }) {
             The gala remembers the name the file uses, so later imports join it by themselves.
           </p>
           {untied === null ? (
-            <button onClick={findUntied} disabled={finding}
+            <button onClick={() => findUntied(false)} disabled={finding}
               className="w-full bg-pool-700 border border-pool-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold">
               {finding ? 'Looking…' : 'Find its swims already in the app'}
             </button>
-          ) : untied.length === 0 ? (
-            <p className="text-[11px] text-pool-400">
-              No swims from around these dates are waiting for a gala. Check the gala&apos;s dates, or paste its results below.
-            </p>
           ) : (
             <div className="space-y-2">
+              {untied.length === 0 && (
+                <p className="text-[11px] text-pool-400">
+                  {lookedFar
+                    ? 'No swims from two months either side are waiting for a gala. Paste its results below instead.'
+                    : 'No swims from around these dates are waiting for a gala.'}
+                </p>
+              )}
+              {!lookedFar && (
+                <button onClick={() => findUntied(true)} disabled={finding}
+                  className="w-full text-left text-[11px] text-accent-400 disabled:opacity-40">
+                  {finding ? 'Looking…' : 'Not there? The results may have the wrong dates: look two months either side'}
+                </button>
+              )}
               {untied.map(group => (
                 <div key={group.results_name || '(no gala name)'} className="rounded-lg bg-pool-700/50 p-2.5 space-y-1.5">
                   <p className="text-xs text-pool-100">{group.results_name || 'No gala name in the file'}</p>
@@ -559,6 +570,12 @@ function MeetResultsPanel({ meetId, meet }) {
                     {group.courses.length ? ` · ${group.courses.join(', ')}` : ''}
                     {!group.course_matches && <span className="text-amber-300"> · not this gala&apos;s course</span>}
                   </p>
+                  {group.off_dates > 0 && (
+                    <p className="text-[11px] text-amber-300">
+                      {group.off_dates === group.swims ? 'Not' : `${group.off_dates} not`} on this gala&apos;s dates.
+                      Adding them moves them onto its days; check each race&apos;s day after.
+                    </p>
+                  )}
                   <p className="text-[11px] text-pool-500">{group.swimmers.join(', ')}</p>
                   <button onClick={() => tieGroup(group)} disabled={finding}
                     className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-1.5 text-xs font-semibold">

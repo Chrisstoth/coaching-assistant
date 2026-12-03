@@ -2480,6 +2480,47 @@ class CoreFlowTests(unittest.TestCase):
         later = import_rows(f"2:07.40,{when(day + timedelta(days=1))},Uni Tietest,7500001,200 Freestyle,S,{bucs}\n")
         self.assertEqual(later["swims_linked_to_galas"], 1)
 
+    def test_swims_with_the_wrong_dates_can_still_be_added_to_their_gala(self):
+        swimmer = self.client.post("/swimmers", headers=self.headers, json={
+            "name": "Far Datetest", "gender": "F", "swimrankings_id": "7500201",
+        })
+        self.assertEqual(swimmer.status_code, 201, swimmer.text)
+        day = date.today() - timedelta(days=40)
+        meet_id = self.client.post("/meets", headers=self.headers, json={
+            "name": "Autumn Sprint", "date": day.isoformat(), "date_to": (day + timedelta(days=1)).isoformat(),
+            "course": "SCM",
+        }).json()["id"]
+        self.client.post(f"/meets/{meet_id}/timetable", headers=self.headers, json={
+            "name": "Day 2", "date": (day + timedelta(days=1)).isoformat(),
+            "events": [{"name": "Girls 50 Butterfly", "gender": "Female"}],
+        })
+        when = lambda d: d.strftime("%d/%m/%Y")  # noqa: E731
+        wrong = day + timedelta(days=21)   # the file has them three weeks out
+        payload = (
+            "Time,Date,Name,ID,Stroke,Course,Meet\n"
+            f"29.10,{when(wrong)},Far Datetest,7500201,50 Butterfly,S,ASM 2026\n"
+            f"1:01.00,{when(wrong)},Far Datetest,7500201,100 Freestyle,S,ASM 2026\n"
+        ).encode()
+        imported = self.client.post("/times/import/combined", headers=self.headers, data={"mode": "club"},
+                                    files={"file": ("club.csv", payload, "text/csv")})
+        self.assertEqual(imported.status_code, 200, imported.text)
+        self.assertEqual(imported.json()["swims_linked_to_galas"], 0)
+
+        near = self.client.get(f"/meets/{meet_id}/results/untied", headers=self.headers).json()["groups"]
+        self.assertNotIn("ASM 2026", [group["results_name"] for group in near])
+        far = self.client.get(f"/meets/{meet_id}/results/untied?far=true", headers=self.headers).json()["groups"]
+        group = next(group for group in far if group["results_name"] == "ASM 2026")
+        self.assertEqual((group["swims"], group["off_dates"]), (2, 2))
+
+        tied = self.client.post(f"/meets/{meet_id}/results/tie", headers=self.headers,
+                                json={"results_names": ["ASM 2026"], "far": True})
+        self.assertEqual(tied.status_code, 200, tied.text)
+        self.assertEqual(tied.json()["tied"], 2)
+        by_event = {row["canonical_event"]: row for row in tied.json()["rows"]}
+        # Moved onto the gala: the timetable's day for the fly, day one otherwise.
+        self.assertEqual(by_event["50 butterfly"]["date"], (day + timedelta(days=1)).isoformat())
+        self.assertEqual(by_event["100 freestyle"]["date"], day.isoformat())
+
     def test_a_results_file_name_that_is_plainly_the_gala_joins_it(self):
         from backend.services.meet_links import names_match
         self.assertTrue(names_match("BUCS SC", "BUCS Short Course Championships 2026-27 - NE262738"))
