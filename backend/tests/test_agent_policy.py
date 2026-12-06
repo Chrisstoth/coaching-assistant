@@ -1,4 +1,3 @@
-import ast
 import json
 import unittest
 from pathlib import Path
@@ -27,14 +26,9 @@ class AgentPolicyTests(unittest.TestCase):
                 self.assertEqual(route.tier, case["expected_route"])
 
     def test_conversational_tools_are_read_only(self):
-        service_path = Path(__file__).parents[1] / "services" / "claude_service.py"
-        module = ast.parse(service_path.read_text(encoding="utf-8"))
-        function = next(
-            node for node in module.body
-            if isinstance(node, ast.FunctionDef) and node.name == "get_tools"
-        )
-        return_node = next(node for node in function.body if isinstance(node, ast.Return))
-        names = {tool["name"] for tool in ast.literal_eval(return_node.value)}
+        from backend.services.claude_service import get_tools
+
+        names = {tool["name"] for tool in get_tools()}
         expected_reads = {
             tool_name
             for case in self.cases

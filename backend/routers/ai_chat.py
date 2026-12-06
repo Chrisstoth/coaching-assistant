@@ -1162,7 +1162,8 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
     # grows, resolved identities follow whoever was named. Kept apart from the
     # stable prompt so the cache breakpoint sits between the two.
     system_stable = system
-    system_tail = []
+    # Today's date, so "Thursday", "last week" and "the gala" resolve.
+    system_tail = [f"TODAY: {date.today().strftime('%A %d %B %Y')}"]
     memory = _thread_memory(thread_obj, recent, db, history_limit)
     if memory:
         system_tail.append(f"---\n{memory}")
@@ -1986,7 +1987,8 @@ async def send_message_with_image(
     slot_hint = extract_slot_hint(text)
     session_ctx = build_session_writing_context(db, slot_hint)
     system_stable = get_system_prompt(db)
-    system_tail = []
+    # Today's date, so "Thursday", "last week" and "the gala" resolve.
+    system_tail = [f"TODAY: {date.today().strftime('%A %d %B %Y')}"]
     memory = _thread_memory(thread_obj, recent, db, history_limit)
     if memory:
         system_tail.append(f"---\n{memory}")
