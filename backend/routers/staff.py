@@ -39,6 +39,7 @@ class ConveneIn(BaseModel):
     session_date: Optional[date] = None
     squad: Optional[str] = Field(default=None, max_length=120)
     attendee_ids: list[int] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)
 
 
 class ReplyIn(BaseModel):
@@ -90,7 +91,8 @@ def convene_staff(body: ConveneIn, db: Session = Depends(get_db)):
         session_date=body.session_date, squad=body.squad, attendee_ids=list(body.attendee_ids),
     )
     notes = convene(db, topic=body.topic, subject=subject, trigger=body.trigger,
-                    thread_id=body.thread_id, roles=body.roles, coach_text=body.coach_text)
+                    thread_id=body.thread_id, roles=body.roles, coach_text=body.coach_text,
+                    exclude=body.exclude)
     return {"notes": [note_out(n) for n in notes]}
 
 

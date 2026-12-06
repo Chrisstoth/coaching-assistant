@@ -1083,8 +1083,12 @@ def convene(
     roles: Optional[list] = None,
     insist: bool = True,
     coach_text: Optional[str] = None,
+    exclude: Optional[list] = None,
 ) -> list:
     """Hold a short staff meeting about ``topic``. Returns the notes it produced.
+
+    ``exclude`` keeps out anyone who has already answered - in the main chat,
+    whoever led the reply - so the rest only add what they have.
 
     ``roles`` names who must speak (the coach asked them directly); otherwise the
     chair decides, and anyone the coach named in the topic is added. At most one
@@ -1110,6 +1114,8 @@ def convene(
         speakers = [(role, "The coach asked you directly.") for role in forced[:MAX_SPEAKERS + 1]]
     else:
         speakers = choose_speakers(topic, trigger, brief, _recent_notes(db, subject, thread_id))
+    left_out = set(exclude or [])
+    speakers = [(role, focus) for role, focus in speakers if role not in left_out]
     if not speakers:
         return []
 

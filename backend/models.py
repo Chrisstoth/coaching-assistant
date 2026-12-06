@@ -1091,6 +1091,9 @@ class CoachAIMessage(Base):
     role = Column(String, nullable=False)                # user / assistant
     message = Column(Text, nullable=False)
     thread_id = Column(Integer, ForeignKey("ai_threads.id"), nullable=True, index=True)
+    speaker = Column(String, nullable=True)              # the member of staff who answered (a ROSTER key)
+    links = Column(JSON, nullable=True)                  # [{label, to}] buttons to pages of the app
+    note_ids = Column(JSON, nullable=True)               # staff notes (cards, a colleague's answer) from this reply
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     thread = relationship("AIThread", back_populates="messages")

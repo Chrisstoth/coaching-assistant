@@ -128,3 +128,26 @@ export function workInText(note) {
   if (note.kind === 'decision' && note.decision) return `I've decided: ${note.decision}. Work this into the session.`
   return `The ${staffStyle(note.role).title} says: ${note.message} Work this into the session.`
 }
+
+// The main chat, where the staff answer the coach. Each reply carries the cards
+// and colleague answers it produced (its note_ids), drawn under it; anything
+// the rest of the staff said afterwards joins the timeline by time.
+export function chatTimeline(messages, notes) {
+  const owner = new Map()
+  for (const m of messages) for (const id of m.note_ids || []) owner.set(id, m.id)
+  const own = new Map()
+  const loose = []
+  for (const t of threadNotes(notes)) {
+    const messageId = owner.get(t.note.id)
+    if (messageId === undefined) loose.push(t.note, ...t.replies)
+    else own.set(messageId, [...(own.get(messageId) || []), t.note, ...t.replies])
+  }
+  return mergeConversation(messages, loose).map(item => (
+    item.type === 'message' ? { ...item, own: own.get(item.message.id) || [] } : item
+  ))
+}
+
+// What the rest of the staff are told after one of them has answered.
+export function replyTopic(coachText, speaker, reply) {
+  return `Coach: ${coachText}\n\n${staffLabel(speaker)} replied: ${String(reply || '').slice(0, 1500)}`
+}

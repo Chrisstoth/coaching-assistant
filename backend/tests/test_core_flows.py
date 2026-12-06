@@ -1628,8 +1628,8 @@ class CoreFlowTests(unittest.TestCase):
             db.query(models.Swimmer).filter(models.Swimmer.id == swimmer_id).delete()
             db.commit()
 
-    def test_agent_routes_short_factual_retrieval_to_fast_model(self):
-        captured = {}
+    def test_the_main_chat_is_answered_by_the_member_of_staff_whose_job_it_is(self):
+        calls = []
 
         with SessionLocal() as db:
             swimmer = models.Swimmer(name="Resolver Alice", squad="Agent Test")
@@ -1638,14 +1638,14 @@ class CoreFlowTests(unittest.TestCase):
             swimmer_id = swimmer.id
 
         def fake_create(**kwargs):
-            captured.update(kwargs)
+            calls.append(kwargs)
             return SimpleNamespace(
-                content=[SimpleNamespace(type="text", text="No upcoming meet is stored.")],
+                content=[SimpleNamespace(type="text", text="[Tom, Performance Analyst] Her latest was 31.20.")],
                 stop_reason="end_turn",
             )
 
         fake_client = SimpleNamespace(messages=SimpleNamespace(create=fake_create))
-        with patch("backend.routers.ai_chat.get_client", return_value=fake_client):
+        with patch("backend.services.claude_service.get_client", return_value=fake_client),                 patch("backend.services.staff_meeting._ask", return_value={"lead": "analyst"}) as chair:
             response = self.client.post(
                 "/ai-chat/messages",
                 headers=self.headers,
@@ -1653,23 +1653,29 @@ class CoreFlowTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["model_route"]["tier"], "fast")
-        self.assertEqual(captured["model"], FAST_MODEL)
-        self.assertEqual(captured["operation"], "general_agent_initial")
+        body = response.json()
+        chair.assert_called_once()
+        self.assertEqual(body["speaker"], "analyst")
+        self.assertEqual(body["reply"], "Her latest was 31.20.", "the copied name tag is dropped")
+        self.assertEqual(body["model_route"]["reason"], "staff_meeting:analyst")
+        captured = calls[0]
+        self.assertEqual(captured["operation"], "staff_meeting_analyst")
+        tool_names = {tool["name"] for tool in captured["tools"]}
+        self.assertTrue({"get_meet", "propose", "open_page", "ask_colleague", "analyse_gala"} <= tool_names)
         # The system prompt is sent as cacheable blocks: a stable prefix
         # carrying the cache breakpoint, then the per-turn tail.
         blocks = captured["system"]
         self.assertIsInstance(blocks, list)
         self.assertEqual(blocks[0]["cache_control"], {"type": "ephemeral"})
         self.assertNotIn("cache_control", blocks[-1])
-        system_text = "\n\n".join(block["text"] for block in blocks)
-        self.assertIn(f"Resolver Alice: swimmer_id={swimmer_id}", system_text)
-        self.assertIn("do not call find_swimmer", system_text)
-        # Resolved identities change per turn, so they must sit outside the
-        # cached prefix or every turn invalidates it.
-        self.assertNotIn("Resolver Alice: swimmer_id=", blocks[0]["text"])
+        tail = blocks[-1]["text"]
+        self.assertIn("Tom, the Performance Analyst", tail)
+        self.assertIn("TODAY:", tail)
+        self.assertNotIn("Tom, the Performance Analyst", blocks[0]["text"], "who answers changes per turn")
 
         with SessionLocal() as db:
+            stored = db.query(models.CoachAIMessage).filter(models.CoachAIMessage.role == "assistant")                 .order_by(models.CoachAIMessage.id.desc()).first()
+            self.assertEqual(stored.speaker, "analyst")
             db.query(models.Swimmer).filter(models.Swimmer.id == swimmer_id).delete()
             db.commit()
 

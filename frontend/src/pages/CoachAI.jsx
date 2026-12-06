@@ -12,6 +12,8 @@ import {
   PLANNING_THREADS, TRY_ASKING, actionCopy, conversationName, conversationTitle,
   recentConversations, relativeTime, startSuggestions,
 } from '../chatStart'
+import StaffVoices, { StaffThinking } from '../components/StaffVoices'
+import { chatTimeline, replyTopic, staffLabel, staffStyle } from '../staffRoom'
 
 // The page fills the space between the header and the bottom bar, so the
 // message box is always in reach and only the conversation scrolls.
@@ -118,6 +120,12 @@ export default function CoachAI() {
   const [handsFree, setHandsFree] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
 
+  // The staff: cards and points they raised in this conversation, and whether
+  // the rest of them are still deciding if they have anything to add.
+  const [staffNotes, setStaffNotes] = useState([])
+  const [staffThinking, setStaffThinking] = useState(false)
+  const activeThreadRef = useRef(null)
+
   const fileInputRef = useRef(null)
   const textareaRef = useRef(null)
   const listRef = useRef(null)
@@ -170,12 +178,22 @@ export default function CoachAI() {
     setLastInjected([])
   }
 
+  activeThreadRef.current = activeThreadId
+
+  const loadStaff = async (threadId) => {
+    if (!threadId) return
+    const rows = await api.getStaffNotes({ thread_id: threadId, limit: 100 }).catch(() => null)
+    if (Array.isArray(rows) && activeThreadRef.current === threadId) setStaffNotes(rows)
+  }
+
   const openThread = (threadId) => {
     resetCards()
     setSheetOpen(false)
     setMenuOpen(false)
     setActiveThreadId(threadId)
+    activeThreadRef.current = threadId
     setMessages([])
+    setStaffNotes([])
     setThreadLoading(true)
     const token = ++loadToken.current
     api.getAIChatMessages(threadId)
@@ -186,6 +204,7 @@ export default function CoachAI() {
       })
       .catch(() => {})
       .finally(() => { if (loadToken.current === token) setThreadLoading(false) })
+    loadStaff(threadId)
   }
 
   const newConversation = () => {
@@ -194,6 +213,8 @@ export default function CoachAI() {
     setSheetOpen(false)
     setMenuOpen(false)
     setActiveThreadId(null)
+    activeThreadRef.current = null
+    setStaffNotes([])
     setMessages([])
     setThreadLoading(false)
     setVoiceNote('')
@@ -463,6 +484,26 @@ export default function CoachAI() {
     }
   }
 
+  // After one of the staff has answered, the rest hear the exchange. The chair
+  // usually decides nobody has anything to add; when someone does, they appear
+  // under the reply.
+  const conveneOthers = async (coachText, reply, speaker, threadId) => {
+    setStaffThinking(true)
+    try {
+      await api.conveneStaff({
+        topic: replyTopic(coachText, speaker, reply),
+        trigger: 'coach_message',
+        coach_text: coachText,
+        thread_id: threadId,
+        exclude: [speaker],
+      })
+      await loadStaff(threadId)
+    } catch {
+      // A quiet staff room is better than a broken conversation.
+    }
+    setStaffThinking(false)
+  }
+
   // `text` from a chip, the voice or a retry; nothing means what's in the box.
   const send = async (text, { image = null } = {}) => {
     const fromBox = text === undefined
@@ -524,8 +565,21 @@ export default function CoachAI() {
       awakeAt.current = Date.now()
       setLastInjected(res.context_injected || [])
       scrollMode.current = 'reply'
-      setMessages(previous => [...previous, { role: 'assistant', message: res.reply, id: `reply-${Date.now()}` }])
+      const reply = {
+        role: 'assistant', message: res.reply, id: res.message_id || `reply-${Date.now()}`,
+        speaker: res.speaker || null, links: res.links || [], note_ids: res.note_ids || [],
+      }
+      // A staff reply is reloaded with the rest, so the conversation and what
+      // the staff say next share the server's clock.
+      const stored = res.message_id ? await api.getAIChatMessages(threadId).catch(() => null) : null
+      if (Array.isArray(stored) && activeThreadRef.current === threadId) setMessages(stored)
+      else setMessages(previous => [...previous, reply])
+      if (res.staff_notes?.length) {
+        const fresh = new Set(res.staff_notes.map(n => n.id))
+        setStaffNotes(previous => [...previous.filter(n => !fresh.has(n.id)), ...res.staff_notes])
+      }
       await handleReplyExtras(res, { msg, displayMsg, threadId, history })
+      if (res.speaker) conveneOthers(msg, res.reply, res.speaker, threadId)
     } catch (e) {
       const recovered = await recoverSavedReply(threadId, msg, requestStartedAt, Boolean(photo))
       if (!recovered) markFailed(localId, msg, photo)
@@ -752,6 +806,7 @@ export default function CoachAI() {
     stopSpeaking()
     await api.clearAIChat(activeThreadId)
     setMessages([])
+    setStaffNotes([])
     setThreads(previous => previous.map(t => (t.id === activeThreadId && !PLANNING_THREADS[t.thread_type]
       ? { ...t, name: null, message_count: 0 }
       : t)))
@@ -810,10 +865,68 @@ export default function CoachAI() {
   const activeThread = threads.find(t => t.id === activeThreadId) || null
   const actionCardClass = ACTION_COLOURS[suggestedAction ? (INTENT_LABELS[suggestedAction.type]?.colour || 'accent') : 'accent']
   const copy = actionCopy(suggestedAction)
-  const lastReplyIndex = messages.map(m => m.role).lastIndexOf('assistant')
+  const lastReplyId = [...messages].reverse().find(m => m.role === 'assistant')?.id
+  const refreshStaff = () => loadStaff(activeThreadId)
   const showStart = !loading && !activeThreadId && messages.length === 0
   const listening = recording || transcribing
   const showSend = !voiceSupported || (!listening && Boolean(input.trim() || attachedImage))
+
+  // One message: who said it, what they said, the buttons they gave and the
+  // cards they put up.
+  const renderMessage = ({ message: m, own }) => (
+    <div key={m.id} ref={m.id === lastReplyId ? lastReplyRef : undefined} className="space-y-1">
+      {m.role === 'assistant' && m.speaker && (
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold px-1" style={{ color: staffStyle(m.speaker).colour }}>
+          <span className="w-2 h-2 rounded-full" style={{ background: staffStyle(m.speaker).colour }} aria-hidden="true" />
+          {staffLabel(m.speaker)}
+        </p>
+      )}
+      <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+        <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-2 ${
+          m.role === 'user'
+            ? `bg-accent-700 text-white rounded-br-sm ${m.failed ? 'opacity-60' : ''}`
+            : 'bg-pool-700 text-pool-200 rounded-bl-sm'
+        }`}>
+          {m.imagePreview && (
+            <img src={m.imagePreview} alt="Attached" className="rounded-xl max-h-40 object-cover w-full" />
+          )}
+          <MessageContent text={m.role === 'user' && m.message.startsWith('[Photo attached] ')
+            ? m.message.replace('[Photo attached] ', '').trim() || 'Photo attached'
+            : m.message} />
+          {m.role === 'assistant' && (
+            <SpeakButton text={plainText(m.message)} speaker={m.speaker || 'interviewer'} speakKey={`chat-${m.id}`} className="pt-0.5" />
+          )}
+        </div>
+      </div>
+      {m.links?.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pl-1">
+          {m.links.map(link => (
+            <button
+              key={link.to}
+              type="button"
+              onClick={() => navigate(link.to)}
+              className="text-xs font-semibold bg-accent-900/40 border border-accent-700/60 text-accent-200 rounded-lg px-3 py-1.5 hover:bg-accent-800/50"
+            >
+              {link.label} →
+            </button>
+          ))}
+        </div>
+      )}
+      {own.length > 0 && (
+        <div className="pl-3">
+          <StaffVoices notes={own} onChanged={refreshStaff} onActed={refreshStaff} compact />
+        </div>
+      )}
+      {m.failed && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => retry(m)} disabled={sending}
+            className="text-xs text-red-300 hover:text-red-200 px-1 disabled:opacity-50">
+            Didn't send. Tap to try again
+          </button>
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex flex-col" style={{ height: PAGE_HEIGHT }}>
@@ -955,35 +1068,16 @@ export default function CoachAI() {
           <p className="text-sm text-pool-500 pt-2">Opening the conversation…</p>
         )}
 
-        {messages.map((m, index) => (
-          <div key={m.id} ref={index === lastReplyIndex ? lastReplyRef : undefined} className="space-y-1">
-            <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-2 ${
-                m.role === 'user'
-                  ? `bg-accent-700 text-white rounded-br-sm ${m.failed ? 'opacity-60' : ''}`
-                  : 'bg-pool-700 text-pool-200 rounded-bl-sm'
-              }`}>
-                {m.imagePreview && (
-                  <img src={m.imagePreview} alt="Attached" className="rounded-xl max-h-40 object-cover w-full" />
-                )}
-                <MessageContent text={m.role === 'user' && m.message.startsWith('[Photo attached] ')
-                  ? m.message.replace('[Photo attached] ', '').trim() || 'Photo attached'
-                  : m.message} />
-                {m.role === 'assistant' && (
-                  <SpeakButton text={plainText(m.message)} speaker="interviewer" speakKey={`chat-${m.id}`} className="pt-0.5" />
-                )}
-              </div>
-            </div>
-            {m.failed && (
-              <div className="flex justify-end">
-                <button type="button" onClick={() => retry(m)} disabled={sending}
-                  className="text-xs text-red-300 hover:text-red-200 px-1 disabled:opacity-50">
-                  Didn't send. Tap to try again
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
+        {chatTimeline(messages, staffNotes).map(item => item.type === 'staff' ? (
+          <StaffVoices
+            key={`staff-${item.thread.note.id}`}
+            notes={[item.thread.note, ...item.thread.replies]}
+            onChanged={refreshStaff}
+            onActed={refreshStaff}
+          />
+        ) : renderMessage(item))}
+
+        {staffThinking && !sending && <StaffThinking />}
 
         {sending && (
           <div className="flex justify-start">

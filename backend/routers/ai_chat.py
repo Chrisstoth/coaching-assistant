@@ -672,7 +672,8 @@ def get_messages(thread_id: Optional[int] = None, db: DBSession = Depends(get_db
         q = q.filter(models.CoachAIMessage.thread_id == thread_id)
     msgs = q.order_by(models.CoachAIMessage.id.desc()).limit(200).all()
     msgs.reverse()
-    return [{"id": m.id, "role": m.role, "message": m.message, "created_at": m.created_at} for m in msgs]
+    return [{"id": m.id, "role": m.role, "message": m.message, "created_at": m.created_at,
+             "speaker": m.speaker, "links": m.links or [], "note_ids": m.note_ids or []} for m in msgs]
 
 
 _REGISTER_MONTHS = {
@@ -1065,6 +1066,49 @@ def _cancellation_reply(result: dict) -> str:
     )
 
 
+def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, topics: set, thread_obj,
+                         system_stable: str, system_tail: list, brief: bool) -> dict:
+    """The coach's message answered by the member of staff whose job it is."""
+    from backend.services import staff_meeting
+    from backend.services.staff_room import note_out
+
+    messages = staff_meeting.history_for_model(recent)
+    lead = staff_meeting.choose_lead(db, text, messages[:-1], staff_meeting.last_speaker(db, thread_id))
+    route = choose_agent_route(text, topics, thread_obj.thread_type if thread_obj else None)
+    # Anyone who can change records or write sessions thinks with the full model.
+    model = FAST_MODEL if route.tier == "fast" and lead == staff_meeting.DESK else MODEL
+    effort = PLANNING_EFFORT if lead in ("planner", "sessions") and model == MODEL else None
+    result = staff_meeting.run_turn(
+        db, role=lead, text=text, thread_id=thread_id, messages=messages,
+        system_stable=system_stable, system_tail=system_tail, model=model, effort=effort,
+        max_tokens=900 if brief else 1600, brief=brief,
+    )
+    reply_row = models.CoachAIMessage(role="assistant", message=result["reply"], thread_id=thread_id,
+                                      speaker=result["speaker"], links=result["links"] or None,
+                                      note_ids=[n.id for n in result["notes"]] or None)
+    db.add(reply_row)
+    db.commit()
+    swimmers = db.query(models.Swimmer).filter(models.Swimmer.id.in_(result["swimmer_ids"])).all() \
+        if result["swimmer_ids"] else []
+    return {
+        "reply": result["reply"],
+        "message_id": reply_row.id,
+        "note_ids": [n.id for n in result["notes"]],
+        "speaker": result["speaker"],
+        "links": result["links"],
+        "staff_notes": [note_out(n) for n in result["notes"]],
+        "context_injected": [s.name for s in swimmers],
+        "topics_detected": sorted(topics),
+        "suggested_action": None,
+        "intent": {"type": "staff_meeting", "lead": lead},
+        "saved_benchmarks": [],
+        "saved_intents": [],
+        "skill_result": result["skill_result"],
+        "model_route": {"tier": route.tier, "reason": f"staff_meeting:{lead}", "model": model},
+        "tools_called": result["tools_called"],
+    }
+
+
 @router.post("/messages")
 def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
     text = body.get("message", "").strip()
@@ -1172,6 +1216,15 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
         staff_lines = staff_context_lines(db, thread_id=thread_id)
         if staff_lines:
             system_tail.append("---\n" + "\n".join(staff_lines))
+
+    # The general chat is a staff meeting: whoever's job it is answers, with
+    # their tools, cards and buttons. No keyword routing.
+    from backend.services import staff_meeting
+    if not is_season_plan_thread and not is_athlete_plan_thread and staff_meeting.staff_meeting_enabled():
+        return _staff_meeting_reply(
+            db, text=text, thread_id=thread_id, recent=recent, topics=topics, thread_obj=thread_obj,
+            system_stable=system_stable, system_tail=system_tail, brief=brief,
+        )
 
     # Build thread context string to pass to specialist skills
     from backend.routers.skills import _format_thread_context
@@ -2519,6 +2572,10 @@ def clear_messages(thread_id: Optional[int] = None, db: DBSession = Depends(get_
             # A cleared conversation is named afresh by what's said next.
             if (thread.thread_type or "general") == "general":
                 thread.name = None
+                # The staff's points leave the conversation but are not lost:
+                # a card still waiting stays wherever else it is shown.
+                db.query(models.StaffNote).filter(models.StaffNote.thread_id == thread_id).update(
+                    {"thread_id": None}, synchronize_session=False)
     db.commit()
     return {"cleared": True}
 

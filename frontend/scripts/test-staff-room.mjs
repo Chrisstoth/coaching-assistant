@@ -140,3 +140,24 @@ assert.match(builderPage, /if \(auto && key === lastRead\.current\) return/, 'No
 assert.match(voices, /Work this in/)
 
 console.log('Session writer checks passed')
+
+// --- the main chat: a reply's own cards sit under it; later staff points follow by time
+{
+  const { chatTimeline, replyTopic } = await import('../src/staffRoom.js')
+  const chat = [
+    { id: 1, role: 'user', message: 'Take Ben out of the 200 fly', created_at: '2026-12-06T10:00:00' },
+    { id: 2, role: 'assistant', speaker: 'meets', message: "I've put up a card", note_ids: [10, 11], created_at: '2026-12-06T10:00:09' },
+  ]
+  const staff = [
+    { id: 10, role: 'meets', parent_id: null, created_at: '2026-12-06T10:00:05' },    // the card, saved before the reply
+    { id: 11, role: 'analyst', parent_id: null, created_at: '2026-12-06T10:00:07' },  // the colleague asked mid-answer
+    { id: 12, role: 'manager', parent_id: 10, created_at: '2026-12-06T10:02:00' },    // a reply on the card
+    { id: 13, role: 'physiologist', parent_id: null, created_at: '2026-12-06T10:00:20' }, // chipped in afterwards
+  ]
+  const items = chatTimeline(chat, staff)
+  assert.deepEqual(items.map(i => (i.type === 'message' ? i.message.id : `staff-${i.thread.note.id}`)), [1, 2, 'staff-13'])
+  assert.deepEqual(items[1].own.map(n => n.id), [10, 12, 11], "A reply's cards, and replies to them, sit under it.")
+  assert.deepEqual(items[0].own, [])
+  assert.match(replyTopic('Take Ben out', 'meets', 'Card up'), /Rhys · Meet Manager replied: Card up/)
+}
+console.log('chat timeline ok')

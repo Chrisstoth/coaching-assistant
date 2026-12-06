@@ -159,6 +159,12 @@ def _apply_migrations():
             add_col("ai_threads", "summarized_through_message_id", "INTEGER")
             add_col("ai_threads", "summary_updated_at", "DATETIME")
 
+        # The main chat is a staff meeting: who answered, and the buttons they gave
+        if "coach_ai_messages" in insp.get_table_names():
+            add_col("coach_ai_messages", "speaker", "VARCHAR")
+            add_col("coach_ai_messages", "links", "JSON")
+            add_col("coach_ai_messages", "note_ids", "JSON")
+
         if "training_macros" in insp.get_table_names():
             add_col("training_macros", "season_id", "INTEGER")
             add_col("training_macros", "primary_meet_id", "INTEGER")

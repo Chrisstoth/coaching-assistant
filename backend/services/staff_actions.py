@@ -921,6 +921,317 @@ def _a_usual_session(c, db):
 
 
 # ---------------------------------------------------------------------------
+# Meet Manager: taking swims back out
+# ---------------------------------------------------------------------------
+
+def _v_withdraw_entries(p, db):
+    from backend.services.event_normalizer import canonicalize_event
+    meet = _meet(db, p.get("meet_id"))
+    out = []
+    for row in (p.get("entries") or [])[:80]:
+        swimmer = _swimmer(db, row.get("swimmer_id"))
+        wanted = canonicalize_event(_text(row.get("event"), "Event", limit=80))
+        target = db.query(models.MeetTarget).filter(
+            models.MeetTarget.meet_id == meet.id, models.MeetTarget.swimmer_id == swimmer.id,
+        ).first()
+        entered = next((e for e in (target.events if target else []) or [] if canonicalize_event(e) == wanted), None)
+        if not entered:
+            raise ActionError(f"{swimmer.name} isn't entered in {row.get('event')} at {meet.name}")
+        out.append({"swimmer_id": swimmer.id, "event": entered})
+    if not out:
+        raise ActionError("No swims to take out")
+    return {"meet_id": meet.id, "entries": out}
+
+
+def _d_withdraw_entries(c, db):
+    meet = _meet(db, c["meet_id"])
+    by_swimmer = {}
+    for e in c["entries"]:
+        by_swimmer.setdefault(e["swimmer_id"], []).append(e["event"])
+    return [f"Take out of {meet.name}:"] + [f"{_name(db, sid)} - {', '.join(events)}" for sid, events in by_swimmer.items()]
+
+
+def _a_withdraw_entries(c, db):
+    from backend.routers.meets import MeetTargetCreate, add_target, remove_target
+    by_swimmer = {}
+    for e in c["entries"]:
+        by_swimmer.setdefault(e["swimmer_id"], set()).add(e["event"])
+    for sid, events in by_swimmer.items():
+        target = db.query(models.MeetTarget).filter(
+            models.MeetTarget.meet_id == c["meet_id"], models.MeetTarget.swimmer_id == sid,
+        ).first()
+        if not target:
+            continue
+        left = [e for e in target.events or [] if e not in events]
+        if left:
+            add_target(c["meet_id"], MeetTargetCreate(swimmer_id=sid, events=left), db)
+        else:
+            remove_target(c["meet_id"], target.id, db)
+    n = len(c["entries"])
+    return f"Took {n} swim{'s' if n != 1 else ''} out."
+
+
+# ---------------------------------------------------------------------------
+# Right-now notes: injuries, illness and anything else that holds today
+# ---------------------------------------------------------------------------
+
+def _v_right_now_note(p, db):
+    from backend.services.current_notes import KINDS
+    swimmer = _swimmer(db, p.get("swimmer_id"))
+    kind = str(p.get("kind") or "other").lower()
+    start = _date(p.get("date_from"), "Start", required=False) or date.today()
+    until = _date(p.get("until"), "Until", required=False)
+    if until and until < start:
+        raise ActionError("It ends before it starts")
+    return {"swimmer_id": swimmer.id, "kind": kind if kind in KINDS else "other",
+            "title": _text(p.get("title"), "What it is", limit=80),
+            "detail": _text(p.get("detail"), "Detail", required=False, limit=1000),
+            "impact": _text(p.get("impact"), "What it means for training", required=False, limit=1000),
+            "date_from": start.isoformat(), "until": until.isoformat() if until else None}
+
+
+def _d_right_now_note(c, db):
+    until = f" until {_fmt(date.fromisoformat(c['until']))}" if c["until"] else " until you clear it"
+    return [f"{_name(db, c['swimmer_id'])}: {c['kind']} - {c['title']}, from {_fmt(date.fromisoformat(c['date_from']))}{until}",
+            c["impact"] or c["detail"] or "",
+            "It shows on the Session Builder for any session they are in."]
+
+
+def _a_right_now_note(c, db):
+    from backend.services import current_notes
+    current_notes.create(db, c["swimmer_id"], c["kind"], c["title"], detail=c["detail"], impact=c["impact"],
+                         date_from=c["date_from"], until=c["until"])
+    db.commit()
+    return f"Noted for {_name(db, c['swimmer_id'])}: {c['title']}."
+
+
+def _h_right_now_note(c, proposer, db):
+    if c["kind"] not in ("injury", "illness"):
+        return None
+    other = "manager" if proposer == "physiologist" else "physiologist"
+    return (other, f"{_name(db, c['swimmer_id'])} now has a right-now note: {c['kind']}, {c['title']}. "
+                   f"{c['impact'] or ''} Anything that changes for them from your side?")
+
+
+def _v_clear_right_now_note(p, db):
+    from backend.services.current_notes import is_active
+    note = db.get(models.SwimmerCurrentNote, _int(p.get("note_id"), "Note"))
+    if not note:
+        raise ActionError("That right-now note isn't there any more")
+    if not is_active(note):
+        raise ActionError(f"{_name(db, note.swimmer_id)}'s note '{note.title}' is already cleared")
+    return {"note_id": note.id, "swimmer_id": note.swimmer_id, "title": note.title,
+            "why": _text(p.get("why"), "Why", required=False, limit=300)}
+
+
+def _d_clear_right_now_note(c, db):
+    return [f"Clear {_name(db, c['swimmer_id'])}'s note: {c['title']}", c["why"] or ""]
+
+
+def _a_clear_right_now_note(c, db):
+    from backend.services import current_notes
+    current_notes.clear(db, db.get(models.SwimmerCurrentNote, c["note_id"]), c["why"])
+    db.commit()
+    return f"Cleared {_name(db, c['swimmer_id'])}'s note: {c['title']}."
+
+
+# ---------------------------------------------------------------------------
+# Goals: the one list on the swimmer's page, the Season Planner and the athlete plan
+# ---------------------------------------------------------------------------
+
+def _v_goal(p, db):
+    swimmer = _swimmer(db, p.get("swimmer_id"))
+    seconds = None
+    if p.get("target_time") not in (None, "", "null"):
+        seconds = _seconds(p.get("target_time"))
+        if seconds is None:
+            raise ActionError("The target time is not readable")
+    meet_id = None
+    if p.get("meet_id") not in (None, "", "null"):
+        meet_id = _meet(db, p.get("meet_id")).id
+    course = str(p.get("course") or "").upper()[:2] or None
+    text = _text(p.get("text"), "The goal", required=False, limit=300)
+    event = _text(p.get("event"), "Event", required=False, limit=40)
+    if not text and not event:
+        raise ActionError("Say what the goal is")
+    return {"swimmer_id": swimmer.id, "text": text or "", "event": event,
+            "target_time": str(p.get("target_time")) if seconds else None, "target_time_seconds": seconds,
+            "course": course if course in ("SC", "LC") else None, "meet_id": meet_id,
+            "deadline": (_date(p.get("deadline"), "Deadline", required=False) or None) and str(p.get("deadline"))[:10]}
+
+
+def _d_goal(c, db):
+    race = " ".join(x for x in (c["event"], c["target_time"], c["course"]) if x)
+    meet = db.get(models.Meet, c["meet_id"]) if c["meet_id"] else None
+    when = f" at {meet.name}" if meet else (f" by {_fmt(date.fromisoformat(c['deadline']))}" if c["deadline"] else "")
+    return [f"{_name(db, c['swimmer_id'])}: {c['text'] or race}{when}", race if c["text"] and race else "",
+            "It goes on their page, the Season Planner and their athlete plan."]
+
+
+def _a_goal(c, db):
+    from backend.routers.goals import GoalIn, create_goal
+    create_goal(GoalIn(
+        swimmer_id=c["swimmer_id"], text=c["text"], event=c["event"],
+        target_time_seconds=c["target_time_seconds"], course=c["course"], meet_id=c["meet_id"],
+        deadline=date.fromisoformat(c["deadline"]) if c["deadline"] else None,
+    ), db)
+    return f"Goal added for {_name(db, c['swimmer_id'])}."
+
+
+# ---------------------------------------------------------------------------
+# Session Writer: the Session Builder
+# ---------------------------------------------------------------------------
+
+def _session(db: DBSession, session_id) -> models.Session:
+    sid = _int(session_id, "Session")
+    session = db.get(models.Session, sid)
+    if not session:
+        raise ActionError(f"There is no session with id {sid}")
+    if session.status == "cancelled":
+        raise ActionError(f"The session on {_fmt(session.date)} is cancelled")
+    return session
+
+
+def _session_label(session: models.Session) -> str:
+    when = session.date.strftime("%a %d %b") if session.date else ""
+    time = f" {session.start_time}" if session.start_time else ""
+    return f"{when}{time}" + (f" ({session.squad})" if session.squad else "")
+
+
+def _has_sets(builder: dict) -> bool:
+    return any((b.get("items") or []) for b in builder.get("blocks") or [])
+
+
+def _v_write_session(p, db):
+    from backend.services import session_notation as N
+    session = _session(db, p.get("session_id"))
+    blocks = []
+    for raw in (p.get("blocks") or [])[:12]:
+        if not isinstance(raw, dict):
+            continue
+        if raw.get("items"):
+            blocks.append({**N.new_block(str(raw.get("name") or "Block"), raw.get("groups") or []),
+                           **{k: raw[k] for k in ("id", "name", "groups", "items") if k in raw}})
+        elif raw.get("text"):
+            block = N.new_block(str(raw.get("name") or "Block"))
+            block["items"] = N.parse_text(str(raw["text"]))
+            blocks.append(block)
+    if not any(b.get("items") for b in blocks):
+        raise ActionError("There are no sets in the draft")
+    return {"session_id": session.id, "title": _text(p.get("title"), "Title", required=False, limit=120) or "",
+            "aims": [str(a)[:200] for a in (p.get("aims") or []) if str(a).strip()][:2], "blocks": blocks}
+
+
+def _d_write_session(c, db):
+    from backend.services import session_builder as B, session_notation as N
+    session = db.get(models.Session, c["session_id"])
+    current = B.builder_for(db, session)
+    lines = [f"Write into {_session_label(session)}" + (f": {c['title']}" if c["title"] else "")]
+    if _has_sets(current):
+        lines.append("This replaces what is written there now.")
+    text = N.session_text({"blocks": c["blocks"], "aims": c["aims"]}, current.get("effSys") or N.DEFAULT_SYS)
+    lines += [line for line in text.splitlines()[1:] if line.strip()][:40]
+    return lines
+
+
+def _a_write_session(c, db):
+    from backend.services import session_builder as B
+    session = _session(db, c["session_id"])
+    current = B.builder_for(db, session)
+    current["blocks"] = c["blocks"]
+    if c["title"]:
+        current["title"] = c["title"]
+    if c["aims"]:
+        current["aims"] = (c["aims"] + ["", ""])[:2]
+    B.apply_builder(db, session, current)
+    db.commit()
+    return f"Written into {_session_label(session)}. Open it to check and mark it ready."
+
+
+def _h_write_session(c, proposer, db):
+    session = db.get(models.Session, c["session_id"])
+    return ("physiologist", f"Jess wrote the session for {_session_label(session)} and the coach kept it. "
+                            "Anything in it for the swimmers expected that you would flag?")
+
+
+def _v_mark_ready(p, db):
+    from backend.services import session_builder as B
+    session = _session(db, p.get("session_id"))
+    if not _has_sets(B.builder_for(db, session)):
+        raise ActionError(f"Nothing is written for {_session_label(session)} yet")
+    return {"session_id": session.id}
+
+
+def _d_mark_ready(c, db):
+    return [f"Mark {_session_label(db.get(models.Session, c['session_id']))} as Ready",
+            "It shows on Home as ready to run."]
+
+
+def _a_mark_ready(c, db):
+    from datetime import datetime, timezone
+    session = _session(db, c["session_id"])
+    session.plan_ready_at = session.plan_ready_at or datetime.now(timezone.utc)
+    db.commit()
+    return f"{_session_label(session)} is marked ready."
+
+
+def _week_to_copy(db: DBSession, week_start: date, squad: Optional[str]) -> tuple:
+    from backend.services import session_builder as B
+    monday = week_start - timedelta(days=week_start.weekday())
+    q = db.query(models.Session).filter(
+        models.Session.date >= monday, models.Session.date <= monday + timedelta(days=6),
+        models.Session.status != "cancelled",
+    )
+    if squad:
+        q = q.filter(models.Session.squad == squad)
+    copy, skip = [], []
+    for session in q.order_by(models.Session.date, models.Session.start_time).all():
+        if not _has_sets(B.builder_for(db, session)):
+            continue
+        nxt = session.date + timedelta(days=7)
+        taken = db.query(models.Session).filter(
+            models.Session.date == nxt, models.Session.status != "cancelled",
+            (models.Session.pool_slot_id == session.pool_slot_id) if session.pool_slot_id
+            else (models.Session.start_time == session.start_time),
+        ).first()
+        (skip if taken else copy).append(session)
+    return monday, copy, skip
+
+
+def _v_copy_week(p, db):
+    week = _date(p.get("week_start"), "Week")
+    squad = _text(p.get("squad"), "Squad", required=False, limit=60)
+    monday, copy, skip = _week_to_copy(db, week, squad)
+    if not copy:
+        why = " (each already has a session the week after)" if skip else ""
+        raise ActionError(f"There are no written sessions to copy in the week of {_fmt(monday)}{why}")
+    return {"week_start": monday.isoformat(), "squad": squad, "session_ids": [s.id for s in copy],
+            "skipped_ids": [s.id for s in skip]}
+
+
+def _d_copy_week(c, db):
+    lines = [f"Copy the week of {_fmt(date.fromisoformat(c['week_start']))} into the next week:"]
+    lines += [f"{_session_label(db.get(models.Session, sid))}" for sid in c["session_ids"]]
+    if c["skipped_ids"]:
+        lines.append("Left alone (next week already has one): "
+                     + ", ".join(_session_label(db.get(models.Session, sid)) for sid in c["skipped_ids"]))
+    return lines
+
+
+def _a_copy_week(c, db):
+    from backend.services import session_builder as B
+    _, copy, _ = _week_to_copy(db, date.fromisoformat(c["week_start"]), c["squad"])
+    wanted = set(c["session_ids"])
+    done = 0
+    for session in copy:
+        if session.id in wanted:
+            B.copy_to_next_week(db, session)
+            done += 1
+    db.commit()
+    return f"Copied {done} session{'s' if done != 1 else ''} into next week."
+
+
+# ---------------------------------------------------------------------------
 # The registry
 # ---------------------------------------------------------------------------
 
@@ -981,6 +1292,33 @@ ACTIONS = {spec.type: spec for spec in [
                '{"type": "add_coaching_note", "title": "...", "body": "...", "swimmer_ids": [12], '
                '"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD"}',
                _v_coaching_note, _d_coaching_note, _a_coaching_note, _no_handoff),
+    ActionSpec("withdraw_entries", ("meets",), "Take these out",
+               '{"type": "withdraw_entries", "meet_id": 3, "entries": [{"swimmer_id": 12, "event": "200 Butterfly"}]} '
+               '- to change a swim, withdraw the old one and add_entries the new one',
+               _v_withdraw_entries, _d_withdraw_entries, _a_withdraw_entries, _no_handoff),
+    ActionSpec("add_right_now_note", ("physiologist", "manager"), "Note this",
+               '{"type": "add_right_now_note", "swimmer_id": 12, "kind": "injury|illness|other", "title": "Left shoulder", '
+               '"detail": "...", "impact": "what it means for training", "date_from": "YYYY-MM-DD or null for today", '
+               '"until": "YYYY-MM-DD or null until cleared"} - an injury, illness or anything that holds now; '
+               'it shows on the Session Builder',
+               _v_right_now_note, _d_right_now_note, _a_right_now_note, _h_right_now_note),
+    ActionSpec("clear_right_now_note", ("physiologist", "manager"), "Clear it",
+               '{"type": "clear_right_now_note", "note_id": 7, "why": "back training fully"}',
+               _v_clear_right_now_note, _d_clear_right_now_note, _a_clear_right_now_note, _no_handoff),
+    ActionSpec("set_goal", ("analyst", "manager"), "Add this goal",
+               '{"type": "set_goal", "swimmer_id": 12, "text": "the goal in words", "event": "100 Free or null", '
+               '"target_time": "1:01.50 or null", "course": "SC|LC|null", "meet_id": "3 or null", "deadline": "YYYY-MM-DD or null"}',
+               _v_goal, _d_goal, _a_goal, _no_handoff),
+    ActionSpec("write_session", ("sessions",), "Write it in",
+               '{"type": "write_session", "session_id": 40, "title": "...", "aims": ["..."], '
+               '"blocks": [{"name": "Warm up", "text": "400 Free easy\\n4x50 Kick @1:00"}]}',
+               _v_write_session, _d_write_session, _a_write_session, _h_write_session),
+    ActionSpec("mark_ready", ("sessions",), "Mark it ready",
+               '{"type": "mark_ready", "session_id": 40}',
+               _v_mark_ready, _d_mark_ready, _a_mark_ready, _no_handoff),
+    ActionSpec("copy_week", ("sessions",), "Copy them",
+               '{"type": "copy_week", "week_start": "YYYY-MM-DD", "squad": "Silver 1 or null"}',
+               _v_copy_week, _d_copy_week, _a_copy_week, _no_handoff),
 ]}
 
 
@@ -1002,6 +1340,12 @@ def proposal_key(prepared: Optional[dict]) -> Optional[tuple]:
         return (kind, payload.get("event_id"))
     if kind == "set_status":
         return (kind, payload.get("swimmer_id"))
+    if kind == "add_right_now_note":
+        return (kind, payload.get("swimmer_id"), str(payload.get("title") or "").lower())
+    if kind == "clear_right_now_note":
+        return (kind, payload.get("note_id"))
+    if kind in ("write_session", "mark_ready"):
+        return (kind, payload.get("session_id"))
     return None
 
 

@@ -1,0 +1,590 @@
+"""The main chat as a staff meeting.
+
+The coach talks; the member of staff whose job it is answers, in their own
+name, from the app's own data. Picking who answers is done from what the coach
+means, by a cheap chair call (or straight away when the coach names someone),
+never from keywords.
+
+Whoever answers can:
+- read anything the pages show (claude_service.get_tools, staff_tools);
+- put a change in front of the coach as a card to tick (staff_actions) -
+  nothing changes before the tick;
+- add a button that opens the right page at the right place;
+- ask one colleague, whose answer appears as their own note;
+- run their own specialist job: Graham plans a taper or reviews a block,
+  Tom analyses a gala, Fiona reviews how a swimmer is adapting, Jess drafts a
+  session into the Session Builder.
+
+After the reply, the rest of the staff are given the exchange and speak only if
+they have something to add (the page calls staff_room.convene, leaving out
+whoever answered).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import date, timedelta
+from typing import Optional
+
+from sqlalchemy.orm import Session as DBSession
+
+from backend import models
+from backend.services import staff_tools
+from backend.services.staff_room import (
+    ROLE_ORDER, ROSTER, Subject, _ask, _budget, _specialist_system, _specialist_user, _store,
+    addressed_roles, briefing, clean_contribution, role_context,
+)
+
+DESK = "desk"
+MAX_ROUNDS = 5
+
+
+def staff_meeting_enabled() -> bool:
+    return os.getenv("STAFF_MEETING", "on").strip().lower() not in ("off", "0", "false")
+
+
+def speaker_label(role: Optional[str]) -> Optional[str]:
+    r = ROSTER.get(role or "")
+    return f"{r.name}, {r.title}" if r else None
+
+
+# ---------------------------------------------------------------------------
+# Who answers
+# ---------------------------------------------------------------------------
+
+_LEAD_CHAIR = """You run the front desk of a swimming club's coaching staff. The head coach has just said
+something. Decide which ONE member of staff should answer it.
+
+Staff:
+{roster}
+- desk: greetings, thanks, how to use the app, or anything that is nobody's in particular.
+
+Pick by what the coach means, not by the words used:
+- a gala - who is entered, the schedule, the timetable, entering or withdrawing swims, recording results: meets
+- how a swimmer races - times, splits, PBs, realistic targets, qualifying: analyst
+- training load, fatigue, recovery, injury and illness, how a swimmer is adapting: physiologist
+- attendance, who is away, groups, the swimmer as a person, welfare, school: manager
+- the season, blocks, weeks, peaks, tapers: planner
+- writing, changing, copying or readying a session: sessions
+The conversation so far was led by: {last}. Keep them if the coach is carrying on the same
+subject; change when the subject has moved.
+
+Return JSON only: {{"lead": "role key"}}"""
+
+
+def last_speaker(db: DBSession, thread_id: Optional[int]) -> Optional[str]:
+    if not thread_id:
+        return None
+    row = db.query(models.CoachAIMessage.speaker).filter(
+        models.CoachAIMessage.thread_id == thread_id,
+        models.CoachAIMessage.role == "assistant",
+    ).order_by(models.CoachAIMessage.id.desc()).first()
+    return row[0] if row else None
+
+
+def choose_lead(db: DBSession, text: str, recent: list, last: Optional[str]) -> str:
+    """Who answers: whoever the coach named, else the chair's pick by meaning."""
+    named = addressed_roles(text, db)
+    if named:
+        return named[0]
+    roster = "\n".join(f"- {k}: {ROSTER[k].name}, {ROSTER[k].title}. {ROSTER[k].remit[:200]}" for k in ROLE_ORDER)
+    convo = "\n".join(f"{m['role']}: {str(m['content'])[:300]}" for m in recent[-4:]) or "(nothing yet)"
+    who = ROSTER[last].label if last in ROSTER else "nobody yet"
+    result = _ask(_LEAD_CHAIR.format(roster=roster, last=who),
+                  f"RECENT:\n{convo}\n\nTHE COACH NOW SAYS:\n{text}", 120, "staff_front_desk") or {}
+    lead = str(result.get("lead") or "").strip().lower()
+    if lead in ROSTER or lead == DESK:
+        return lead
+    return last if last in ROSTER else DESK
+
+
+# ---------------------------------------------------------------------------
+# What they are told
+# ---------------------------------------------------------------------------
+
+_LEAD_SYSTEM = """THE STAFF MEETING
+The head coach is talking to their coaching staff. You are {who}, and this message is yours to answer.
+Your remit: {remit}
+Your colleagues: {colleagues}.
+
+How you work:
+- Answer from the app's data. Look things up with your tools; never ask the coach for something the app
+  holds, and never say you don't have something before you have looked. A name that matches one swimmer
+  is that swimmer, even misspelt.
+- To change anything, use propose: it puts a card in front of the coach, who ticks it. Say "I've put up
+  a card" - never that it is done. Propose only what the coach asked for or what clearly follows.
+- If part of it is a colleague's job, use ask_colleague (once per message): their answer appears to the
+  coach under their own name, so do not repeat it, just build on it.
+- Add a button with open_page when a page would help: the session in the Session Builder, the swimmer,
+  the gala, tonight's register.
+- Speak as yourself, in plain coaching language. Short: lead with the answer, then what matters.
+  No preamble, do not start with your name, no sign-off. Swimmers by name, never by id.
+- Do not narrate your look-ups ("let me check..."). Everything you write is shown to the coach as
+  one answer, so write it once you have what you need.
+- Thinking aloud is not an instruction. "I wonder if Josh should move up" is a conversation, not a card."""
+
+_DESK_SYSTEM = """THE STAFF MEETING
+The head coach is talking to their coaching staff. You are on the front desk: this message is general
+or nobody's in particular. Staff: {colleagues}.
+Answer briefly from the app's data, using your tools. If it turns out to be one of the staff's jobs,
+ask_colleague so they answer it. Add an open_page button when a page would help. No preamble."""
+
+
+def lead_system(role: str) -> str:
+    colleagues = ", ".join(f"{ROSTER[k].name} ({k}, {ROSTER[k].title})" for k in ROLE_ORDER if k != role)
+    if role == DESK:
+        return _DESK_SYSTEM.format(colleagues=colleagues)
+    r = ROSTER[role]
+    return _LEAD_SYSTEM.format(who=r.label, remit=r.remit, colleagues=colleagues)
+
+
+# ---------------------------------------------------------------------------
+# Their tools
+# ---------------------------------------------------------------------------
+
+PAGES = {
+    "swimmer": ("/swimmers/{id}", models.Swimmer),
+    "meet": ("/meets/{id}", models.Meet),
+    "session_builder": ("/builder/{id}", models.Session),
+    "run_session": ("/sessions/{id}", models.Session),
+    "register": ("/sessions/{id}/register", models.Session),
+    "debrief": ("/debrief?session={id}", models.Session),
+    "season_planner": ("/season", None),
+    "planning": ("/planning", None),
+    "calendar": ("/calendar", None),
+    "meets": ("/meets", None),
+    "squad": ("/swimmers", None),
+    "home": ("/", None),
+}
+
+
+def _propose_tool(role: str) -> Optional[dict]:
+    from backend.services.staff_actions import actions_for
+    specs = actions_for(role)
+    if not specs:
+        return None
+    kinds = "\n".join(f"- {spec.type} ('{spec.label}'): {spec.schema}" for spec in specs)
+    return {
+        "name": "propose",
+        "description": (
+            "Put a change in front of the coach as a card they tick; nothing changes until they do. "
+            "Use ids from your tools. If the answer says the card could not be made, fix it and try again "
+            "or tell the coach what is missing. Your actions:\n" + kinds
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "object", "description": "One action object as described."},
+                "note": {"type": "string", "description": "One line for the card: what and why."},
+            },
+            "required": ["action", "note"],
+        },
+    }
+
+
+OPEN_PAGE = {
+    "name": "open_page",
+    "description": (
+        "Add a button under your reply that opens a page of the app. session_builder, run_session, "
+        "register and debrief take a session id; swimmer a swimmer id; meet a meet id."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "page": {"type": "string", "enum": list(PAGES)},
+            "id": {"type": "integer"},
+            "label": {"type": "string", "description": "The button, e.g. 'Open Thursday's session'."},
+        },
+        "required": ["page", "label"],
+    },
+}
+
+
+def _ask_colleague_tool(role: str) -> dict:
+    return {
+        "name": "ask_colleague",
+        "description": "Bring in one colleague for their view or their action. Their answer goes to the coach under their name.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "role": {"type": "string", "enum": [k for k in ROLE_ORDER if k != role]},
+                "question": {"type": "string"},
+            },
+            "required": ["role", "question"],
+        },
+    }
+
+
+_SKILLS = {
+    "planner": [
+        {"name": "plan_taper", "description": "Plan a swimmer's taper into a gala. Long; shown to the coach in full.",
+         "input_schema": {"type": "object", "properties": {
+             "swimmer_id": {"type": "integer"}, "meet_id": {"type": "integer"}}, "required": ["swimmer_id"]}},
+        {"name": "review_block", "description": "Review how the current (or a given) training block is going. Long; shown in full.",
+         "input_schema": {"type": "object", "properties": {"block_id": {"type": "integer"}}, "required": []}},
+        {"name": "plan_week", "description": "Draft a week's plan for the coach to review and save.",
+         "input_schema": {"type": "object", "properties": {
+             "week_start": {"type": "string", "description": "YYYY-MM-DD"},
+             "what_the_coach_wants": {"type": "string"}}, "required": ["what_the_coach_wants"]}},
+    ],
+    "analyst": [
+        {"name": "analyse_gala", "description": "Full race analysis of a gala that has been swum. Long; shown in full.",
+         "input_schema": {"type": "object", "properties": {"meet_id": {"type": "integer"}}, "required": ["meet_id"]}},
+    ],
+    "physiologist": [
+        {"name": "review_adaptation", "description": "A full review of how one swimmer is adapting to training. Long; shown in full.",
+         "input_schema": {"type": "object", "properties": {"swimmer_id": {"type": "integer"}}, "required": ["swimmer_id"]}},
+    ],
+    "sessions": [
+        {"name": "draft_session",
+         "description": ("Write a session from the coach's brief into the Session Builder notation, in the "
+                         "coach's style, and put it up as a card to write into the session. Give the session "
+                         "id, or its date (and start time if there are two that day)."),
+         "input_schema": {"type": "object", "properties": {
+             "session_id": {"type": "integer"},
+             "date": {"type": "string", "description": "YYYY-MM-DD"},
+             "start_time": {"type": "string", "description": "HH:MM"},
+             "brief": {"type": "string", "description": "What the coach wants the session to do, in their words."}},
+             "required": ["brief"]}},
+    ],
+}
+
+
+def tools_for(role: str) -> list:
+    from backend.services.claude_service import get_tools
+    tools = list(get_tools()) + [OPEN_PAGE, _ask_colleague_tool(role)]
+    propose = _propose_tool(role) if role != DESK else None
+    if propose:
+        tools.append(propose)
+    tools += _SKILLS.get(role, [])
+    return tools
+
+
+# ---------------------------------------------------------------------------
+# A turn
+# ---------------------------------------------------------------------------
+
+class Turn:
+    """What one answer produced besides its words."""
+
+    def __init__(self, db: DBSession, role: str, text: str, thread_id: Optional[int], subject: Subject):
+        self.db, self.role, self.text, self.thread_id, self.subject = db, role, text, thread_id, subject
+        self.links: list = []
+        self.notes: list = []
+        self.extra: list = []           # a specialist job's full write-up, shown after the reply
+        self.skill_result: Optional[dict] = None
+        self.consulted = False
+        self.tools_called: set = set()
+
+    # -- proposals -----------------------------------------------------------
+
+    def _card(self, role: str, action: dict, note: str) -> str:
+        from backend.services.staff_actions import ACTIONS, actions_for
+        from backend.services.staff_room import Contribution
+        spec = ACTIONS.get(str((action or {}).get("type") or ""))
+        if not spec or role not in spec.roles:
+            return "Not one of your actions. Yours are: " + ", ".join(s.type for s in actions_for(role))
+        swimmer_ids = [i for i in [action.get("swimmer_id")] if isinstance(i, int)]
+        contribution = Contribution(role, "observation", (note or spec.label)[:900], None, swimmer_ids, None,
+                                    None, action)
+        stored = _store(self.db, contribution, self.subject, topic=self.text, trigger="coach_message",
+                        thread_id=self.thread_id, addressed_to="coach")
+        if not stored.proposed_action:
+            self.db.rollback()
+            reason = stored.message.split("(I wanted to", 1)[-1].strip(" .)") if "(I wanted to" in stored.message else ""
+            return f"The card could not be made: {reason or 'the action did not check out'}. Fix it or tell the coach."
+        self.db.commit()
+        self.notes.append(stored)
+        summary = "; ".join(stored.proposed_action.get("summary") or [])
+        return f"Card up in the chat, under your reply, for the coach to tick - '{stored.proposed_action['label']}': {summary[:600]}"
+
+    # -- buttons ---------------------------------------------------------------
+
+    def open_page(self, page: str, ident, label: str) -> str:
+        spec = PAGES.get(page)
+        if not spec:
+            return "Unknown page."
+        path, model = spec
+        if model is not None:
+            try:
+                ident = int(ident)
+            except (TypeError, ValueError):
+                return f"{page} needs an id."
+            if not self.db.get(model, ident):
+                return f"There is no {page.replace('_', ' ')} with id {ident}."
+            path = path.format(id=ident)
+        link = {"label": str(label or "Open")[:60], "to": path}
+        if link not in self.links:
+            self.links.append(link)
+        return "Button added."
+
+    # -- a colleague -------------------------------------------------------------
+
+    def ask_colleague(self, target: str, question: str) -> str:
+        if target not in ROSTER or target == self.role:
+            return "Ask one of your colleagues by role key."
+        if self.consulted:
+            return "You have already brought someone in this time; answer with what you have."
+        self.consulted = True
+        asker = ROSTER[self.role].label if self.role in ROSTER else "The front desk"
+        raw = _ask(
+            _specialist_system(target),
+            _specialist_user(self.text, "consult", briefing(self.db, self.subject, self.thread_id),
+                             role_context(target, self.db, self.subject),
+                             f"{asker} asks you: {question}", None),
+            _budget(target), f"staff_{target}",
+        )
+        answer = clean_contribution(target, raw, set(self.subject.swimmer_ids or []), force=True)
+        if not answer:
+            return f"{ROSTER[target].name} had nothing to add."
+        note = _store(self.db, answer, self.subject, topic=self.text, trigger="consult",
+                      thread_id=self.thread_id, addressed_to=self.role if self.role in ROSTER else "coach")
+        self.db.commit()
+        self.notes.append(note)
+        card = f" They put up a card: {note.proposed_action['label']}." if note.proposed_action else ""
+        return f"{ROSTER[target].name} says (the coach sees this): {note.message}{card}"
+
+    # -- specialist jobs ----------------------------------------------------------
+
+    def _shown(self, reply: str, result: Optional[dict] = None) -> str:
+        self.extra.append(reply)
+        if result:
+            self.skill_result = result
+        return ("Done: the full write-up is shown to the coach under your reply. Add at most two sentences: "
+                "the headline, and anything you would do about it.\n\n" + reply[:3000])
+
+    def skill(self, name: str, args: dict) -> str:
+        from backend.routers import skills
+        db = self.db
+        context = f"The coach said: {self.text}"
+        if name == "plan_taper":
+            swimmer = db.get(models.Swimmer, int(args["swimmer_id"]))
+            if not swimmer:
+                return "No such swimmer."
+            out = skills.run_plan_taper(swimmer.name, db, meet_id=args.get("meet_id"), coach_context=context)
+            self.open_page("swimmer", swimmer.id, f"{swimmer.name}'s page")
+            return self._shown(out["reply"], {"type": "taper_plan", "swimmer_id": swimmer.id,
+                                              "swimmer_name": swimmer.name})
+        if name == "review_block":
+            block_id = args.get("block_id") or _current_block_id(db)
+            if not block_id:
+                return "There is no training block in the season plan to review."
+            out = skills.run_block_review(int(block_id), db, coach_context=context)
+            return self._shown(out["reply"], {"type": "block_review", "block_id": out.get("block_id"),
+                                              "block_name": out.get("block_name")})
+        if name == "plan_week":
+            week = staff_tools._as_date(args.get("week_start"))
+            out = skills.run_plan_micro(str(args.get("what_the_coach_wants") or self.text), db,
+                                        week_start=week, coach_context=context)
+            return self._shown(out["reply"], {"type": "micro_plan", "draft": out.get("draft")} if out.get("draft") else None)
+        if name == "analyse_gala":
+            meet = db.get(models.Meet, int(args["meet_id"]))
+            if not meet:
+                return "No such gala."
+            out = skills.run_race_analysis(meet.id, db, coach_context=context)
+            self.open_page("meet", meet.id, meet.name)
+            return self._shown(out["reply"], {"type": "race_analysis", "meet_id": meet.id, "meet_name": meet.name})
+        if name == "review_adaptation":
+            swimmer = db.get(models.Swimmer, int(args["swimmer_id"]))
+            if not swimmer:
+                return "No such swimmer."
+            out = skills.run_adaptation_review(swimmer.name, db, save_to_profile=False, coach_context=context)
+            self.open_page("swimmer", swimmer.id, f"{swimmer.name}'s page")
+            return self._shown(out["reply"], {"type": "adaptation_review", "swimmer_id": swimmer.id,
+                                              "swimmer_name": swimmer.name})
+        if name == "draft_session":
+            return self.draft_session(args)
+        return "Unknown job."
+
+    def draft_session(self, args: dict) -> str:
+        from backend.services import builder_staff, session_builder as B
+        session, problem = find_session(self.db, args)
+        if not session:
+            return problem
+        brief = str(args.get("brief") or self.text).strip()
+        current = B.builder_for(self.db, session)
+        draft = builder_staff.draft(self.db, session, current, brief)
+        if not any(b.get("items") for b in draft.get("blocks") or []):
+            return "The draft came back empty; ask the coach for a clearer brief."
+        action = {"type": "write_session", "session_id": session.id, "title": draft.get("title"),
+                  "aims": draft.get("aims") or [], "blocks": draft["blocks"]}
+        note = draft.get("note") or f"A draft for {session.date.strftime('%A')} from your brief."
+        day = session.date.strftime("%A %d %b")
+        result = (f"Drafted {day}'s session (id {session.id}); the button to open it in the Session Builder is "
+                  f"already under your reply. " + self._card("sessions", action, note)
+                  + "\nTell the coach in a sentence or two what is in it and that it is waiting for their tick.")
+        self.open_page("session_builder", session.id, f"Open {session.date.strftime('%A')}'s session")
+        flagged = draft.get("flagged") or []
+        if flagged:
+            result += "\nLines that did not read as sets (mention them): " + "; ".join(flagged[:5])
+        return result
+
+    # -- dispatch -------------------------------------------------------------------
+
+    def run(self, name: str, args: dict) -> str:
+        from backend.services.claude_service import execute_tool
+        self.tools_called.add(name)
+        try:
+            if name == "propose":
+                return self._card(self.role, args.get("action") or {}, str(args.get("note") or ""))
+            if name == "open_page":
+                return self.open_page(str(args.get("page") or ""), args.get("id"), str(args.get("label") or ""))
+            if name == "ask_colleague":
+                return self.ask_colleague(str(args.get("role") or ""), str(args.get("question") or ""))
+            if any(name == tool["name"] for tool in _SKILLS.get(self.role, [])):
+                return self.skill(name, args)
+            return execute_tool(name, args, self.db)
+        except Exception as exc:  # noqa: BLE001 - a failed tool is told to the model, not the coach
+            self.db.rollback()
+            return f"That didn't work: {exc}"
+
+
+def _current_block_id(db: DBSession) -> Optional[int]:
+    today = date.today()
+    current = db.query(models.SeasonBlock).filter(
+        models.SeasonBlock.date_from <= today, models.SeasonBlock.date_to >= today,
+    ).order_by(models.SeasonBlock.date_from).first()
+    if current:
+        return current.id
+    recent = db.query(models.SeasonBlock).filter(models.SeasonBlock.date_to < today) \
+        .order_by(models.SeasonBlock.date_to.desc()).first()
+    return recent.id if recent else None
+
+
+def find_session(db: DBSession, args: dict) -> tuple:
+    """The session to write: by id, or by date (and time). A timetabled slot with
+    no session yet gets one, the way opening it in the Session Builder would."""
+    if args.get("session_id"):
+        session = db.get(models.Session, int(args["session_id"]))
+        if not session or session.status == "cancelled":
+            return None, "That session isn't there or is cancelled."
+        return session, None
+    day = staff_tools._as_date(args.get("date"))
+    if not day:
+        return None, "Say which session: its id, or its date."
+    time = str(args.get("start_time") or "")[:2]
+    sessions = [s for s in db.query(models.Session).filter(models.Session.date == day,
+                                                             models.Session.status != "cancelled").all()
+                if not time or (s.start_time or "").startswith(time)]
+    if len(sessions) == 1:
+        return sessions[0], None
+    if len(sessions) > 1:
+        return None, "Two or more sessions that day - ask the coach which: " + ", ".join(
+            f"id {s.id} at {s.start_time or '?'} ({s.squad or 'no squad'})" for s in sessions)
+    slots = [s for s in db.query(models.PoolSlot).filter(models.PoolSlot.day_of_week == day.weekday(),
+                                                         models.PoolSlot.active.is_(True)).all()
+             if not time or (s.time or "").startswith(time)]
+    if len(slots) != 1:
+        if not slots:
+            return None, f"There is no session or timetabled slot on {day.strftime('%A %d %b')}."
+        return None, "More than one slot that day - ask the coach which: " + ", ".join(
+            f"{s.time} ({s.squad or s.label or 'no squad'})" for s in slots)
+    from backend.routers.session_builder import NewSession, new_session
+    made = new_session(NewSession(date=day, pool_slot_id=slots[0].id), db)
+    db.commit()
+    return db.get(models.Session, made["id"]), None
+
+
+_NAMES = "|".join(r.name for r in ROSTER.values() if r.name)
+_TITLES = "|".join(r.title for r in ROSTER.values())
+_SELF_NAME = re.compile(
+    r"^\s*(?:\[(?:" + _NAMES + r")\b[^\]\n]{0,40}\]|(?:" + _NAMES + r")(?:,\s*(?:the\s+)?(?:" + _TITLES + r"))?:)\s*",
+    re.IGNORECASE,
+)
+
+
+def clean_reply(text: str) -> str:
+    """Drop a name tag the model copied from the history ("[Rhys, Meet Manager] ")."""
+    return _SELF_NAME.sub("", text or "", count=1).strip()
+
+
+def history_for_model(rows: list) -> list:
+    """Stored messages as model turns, each staff reply tagged with who gave it."""
+    out = []
+    for row in rows:
+        content = row.message
+        if row.role == "assistant" and getattr(row, "speaker", None) in ROSTER:
+            content = f"[{speaker_label(row.speaker)}] {content}"
+        out.append({"role": row.role, "content": content})
+    return out
+
+
+def subject_for(db: DBSession, messages: list) -> Subject:
+    """Who the conversation is about, for the staff's own data."""
+    from backend.services.staff_room import find_mentioned_swimmers
+    ids = []
+    for message in messages[-6:]:
+        for swimmer in find_mentioned_swimmers(str(message.get("content") or ""), db):
+            if swimmer.id not in ids:
+                ids.append(swimmer.id)
+    return Subject(swimmer_ids=ids[-4:])
+
+
+def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], messages: list,
+             system_stable: str, system_tail: list, model: str, effort, max_tokens: int,
+             brief: bool = False) -> dict:
+    """One member of staff answers the coach, using their tools."""
+    from backend.services.claude_service import get_client
+    from backend.routers.ai_chat import _cacheable_system
+
+    subject = subject_for(db, messages)
+    tail = list(system_tail) + [lead_system(role)]
+    if role in ROSTER:
+        own = role_context(role, db, subject)
+        if own:
+            tail.append(f"YOUR OWN DATA (what you would have in front of you; ids are for your tools only):\n{own}")
+    if brief:
+        tail.append("POOLSIDE: the coach is at the pool. Three sentences at most.")
+    system = _cacheable_system(system_stable, tail)
+    tools = tools_for(role)
+    turn = Turn(db, role, text, thread_id, subject)
+    loop = list(messages)
+    response = get_client().messages.create(operation=f"staff_meeting_{role}", model=model, effort=effort,
+                                            max_tokens=max_tokens, system=system, messages=loop, tools=tools)
+    done = set()
+    said = []   # what they write between look-ups counts as part of the answer
+
+    def words(resp) -> str:
+        return "\n".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
+
+    for _ in range(MAX_ROUNDS):
+        if response.stop_reason != "tool_use":
+            break
+        if words(response):
+            said.append(words(response))
+        results = []
+        for block in [b for b in response.content if b.type == "tool_use"]:
+            key = (block.name, json.dumps(block.input, sort_keys=True, default=str))
+            output = "Already done; use the earlier result." if key in done else turn.run(block.name, block.input or {})
+            done.add(key)
+            results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
+        loop += [{"role": "assistant", "content": response.content}, {"role": "user", "content": results}]
+        response = get_client().messages.create(operation=f"staff_meeting_{role}_tools", model=model, effort=effort,
+                                                max_tokens=max_tokens, system=system, messages=loop, tools=tools)
+    if response.stop_reason == "tool_use":
+        # Out of rounds: answer with what has been found.
+        if words(response):
+            said.append(words(response))
+        loop +=[{"role": "assistant", "content": response.content},
+                 {"role": "user", "content": [{"type": "tool_result", "tool_use_id": b.id,
+                                               "content": "No more look-ups this time; answer now."}
+                                              for b in response.content if b.type == "tool_use"]}]
+        response = get_client().messages.create(operation=f"staff_meeting_{role}_final", model=model, effort=effort,
+                                                max_tokens=max_tokens, system=system, messages=loop, tools=tools,
+                                                tool_choice={"type": "none"})
+    reply = clean_reply("\n\n".join(part for part in [*said, words(response)] if part))
+    if not reply:
+        reply = "I've put that up for you." if turn.notes else "Sorry, I didn't get an answer together - say it another way?"
+    if turn.extra:
+        reply = reply + "\n\n" + "\n\n".join(turn.extra)
+    return {
+        "reply": reply,
+        "speaker": role if role in ROSTER else None,
+        "links": turn.links,
+        "notes": turn.notes,
+        "skill_result": turn.skill_result,
+        "tools_called": sorted(turn.tools_called),
+        "swimmer_ids": subject.swimmer_ids,
+    }

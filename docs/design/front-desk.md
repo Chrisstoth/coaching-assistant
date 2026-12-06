@@ -1,6 +1,8 @@
 # The front desk: talking to the staff
 
-Status: proposal, 14 Nov 2026. Not built. Builds on [workers-and-workbooks.md](workers-and-workbooks.md).
+Status: proposal, 14 Nov 2026. Builds on [workers-and-workbooks.md](workers-and-workbooks.md).
+
+**Built 6 Dec 2026, typed chat first (no voice yet):** the main chat is the staff meeting ([staff_meeting.py](../../backend/services/staff_meeting.py)). A cheap chair call picks who answers by meaning (or the coach names them); that worker answers with the shared reading tools ([staff_tools.py](../../backend/services/staff_tools.py)), puts changes up as cards, adds buttons to pages, asks one colleague, and runs their own specialist job (taper, block review, gala analysis, adaptation review, Jess drafting into the Session Builder). The rest of the staff then chip in only if they have something. The keyword routing no longer runs for the general chat; the register and cancellation shortcuts still do. New cards from section 9: withdraw entries, right-now notes (add and clear), goals, write a session, mark ready, copy a week. Still to do: the voice front desk (section 3), the job list (section 7), photos in a staff conversation.
 
 ## 1. The idea
 
