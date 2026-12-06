@@ -1118,6 +1118,158 @@ def _legacy_write_capable_tools() -> list:
     ]
 
 
+def match_swimmers(name: str, db: DBSession, limit: int = 8) -> list:
+    """Active swimmers a spoken or typed name means, forgiving typos and a
+    possessive: 'benedcit' and "benedicts" both find Benedict."""
+    from difflib import SequenceMatcher
+
+    swimmers = db.query(models.Swimmer).filter(models.Swimmer.active == True).order_by(models.Swimmer.name).all()
+    wanted = " ".join(re.sub(r"[^a-z' -]", " ", (name or "").lower()).split())
+    if not wanted:
+        return []
+    exact = [s for s in swimmers if wanted in s.name.lower()]
+    if exact:
+        return exact[:limit]
+    words = [w for w in re.split(r"[\s-]+", wanted.replace("'s", "")) if len(w) >= 2]
+    by_words = [s for s in swimmers if words and all(w in s.name.lower() for w in words)]
+    if by_words:
+        return by_words[:limit]
+
+    def variants(word):
+        return {word, word[:-1]} if word.endswith("s") and len(word) > 3 else {word}
+
+    def score(swimmer):
+        parts = swimmer.name.lower().split()
+        best = SequenceMatcher(None, wanted, swimmer.name.lower()).ratio()
+        for word in words:
+            for variant in variants(word):
+                for part in parts:
+                    best = max(best, SequenceMatcher(None, variant, part).ratio())
+        return best
+
+    scored = sorted(((score(s), s) for s in swimmers), key=lambda pair: -pair[0])
+    if not scored or scored[0][0] < 0.75:
+        return []
+    top = scored[0][0]
+    return [s for value, s in scored if value >= 0.75 and top - value < 0.05][:limit]
+
+
+_MEET_WORD_ALIASES = {"nats": "national", "champs": "championship", "champ": "championship"}
+_MEET_STOP_WORDS = {"the", "at", "a", "of", "gala", "meet", "swim", "swimming", "open", "and", "2026", "2027"}
+
+
+def _meet_words(text: str) -> set:
+    words = set()
+    for word in re.sub(r"[^a-z0-9 ]", " ", (text or "").lower()).split():
+        word = _MEET_WORD_ALIASES.get(word, word)
+        if len(word) > 4 and word.endswith("s"):
+            word = word[:-1]
+        if word not in _MEET_STOP_WORDS:
+            words.add(word)
+    return words
+
+
+def match_meets(text: str, db: DBSession) -> list:
+    """Galas a loosely spoken name means ('winter nationals' finds National
+    Winter Champs). Prefers upcoming galas; several means it is unclear."""
+    from difflib import SequenceMatcher
+
+    wanted = _meet_words(text)
+    if not wanted:
+        return []
+
+    def score(meet):
+        have = _meet_words(meet.name)
+        hits = 0
+        for word in wanted:
+            if word in have or any(
+                len(word) >= 6 and len(other) >= 6 and SequenceMatcher(None, word, other).ratio() >= 0.85
+                for other in have
+            ):
+                hits += 1
+        return hits
+
+    meets = db.query(models.Meet).all()
+    scored = [(score(m), m) for m in meets]
+    best = max((value for value, _ in scored), default=0)
+    if best == 0 or best < (len(wanted) + 1) // 2:
+        return []
+    found = [m for value, m in scored if value == best]
+    today = date.today()
+    upcoming = sorted(
+        (m for m in found if m.date and (m.date_to or m.date) >= today), key=lambda m: m.date,
+    )
+    if upcoming:
+        return upcoming
+    past = sorted((m for m in found if m.date), key=lambda m: m.date, reverse=True)
+    return past[:1] or found[:1]
+
+
+def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] = None) -> dict:
+    """A gala's days and sessions, and each swimmer's races placed on them."""
+    def day_label(value):
+        return value.strftime("%A %d %B %Y") if value else None
+
+    sessions = sorted(
+        meet.timetable_sessions, key=lambda s: (s.date or date.max, s.order_index or 0),
+    )
+    query = db.query(models.MeetEntry).filter(models.MeetEntry.meet_id == meet.id)
+    if swimmer_id:
+        query = query.filter(models.MeetEntry.swimmer_id == int(swimmer_id))
+    by_swimmer = {}
+    for entry in query.all():
+        swimmer = entry.swimmer
+        person = by_swimmer.setdefault(entry.swimmer_id, {
+            "swimmer_id": entry.swimmer_id,
+            "name": swimmer.name if swimmer else None,
+            "races": [],
+            "not_on_timetable": [],
+        })
+        session = entry.meet_event.meet_session if entry.meet_event else None
+        if not session:
+            person["not_on_timetable"].append(entry.event_name)
+            continue
+        person["races"].append({
+            "event": entry.event_name,
+            "session": session.name,
+            "day": day_label(session.date),
+            "warm_up": session.warm_up_time or meet.warm_up_time,
+            "session_start": session.start_time,
+            "event_time": entry.meet_event.scheduled_time,
+            "order_in_session": (entry.meet_event.order_index or 0) + 1,
+            "entry_time": entry.entry_time,
+            "target_time": entry.target_time,
+            "_sort": (session.date or date.max, session.order_index or 0, entry.meet_event.order_index or 0),
+        })
+    swimmers = []
+    for person in sorted(by_swimmer.values(), key=lambda p: p["name"] or ""):
+        person["races"].sort(key=lambda race: race["_sort"])
+        for race in person["races"]:
+            race.pop("_sort", None)
+        swimmers.append(person)
+
+    last_day = meet.date_to if meet.date_to and meet.date and meet.date_to >= meet.date else meet.date
+    result = {
+        "meet": {
+            "id": meet.id, "name": meet.name, "location": meet.location,
+            "course": meet.course, "level": meet.level,
+            "first_day": day_label(meet.date), "last_day": day_label(last_day),
+            "warm_up_time": meet.warm_up_time,
+        },
+        "sessions": [
+            {"name": s.name, "day": day_label(s.date), "warm_up": s.warm_up_time,
+             "start": s.start_time, "events": len(s.events or [])}
+            for s in sessions
+        ],
+        "swimmers": swimmers,
+    }
+    if not sessions:
+        result["note"] = "No timetable has been added to this gala yet."
+    if swimmer_id and not swimmers:
+        result["note"] = "This swimmer has no entries at this gala."
+    return result
+
+
 def get_tools() -> list:
     """Compact, read-only tools for the conversational coaching agent.
 
@@ -1128,7 +1280,7 @@ def get_tools() -> list:
     return [
         {
             "name": "find_swimmer",
-            "description": "Resolve a swimmer name to an ID before requesting their data.",
+            "description": "Resolve a swimmer name to an ID before requesting their data. Forgives typos and part names; when it returns one swimmer, that is who the coach means, so carry on without asking.",
             "input_schema": {
                 "type": "object",
                 "properties": {"name": {"type": "string"}},
@@ -1211,10 +1363,29 @@ def get_tools() -> list:
         },
         {
             "name": "list_meets",
-            "description": "List upcoming meets with target and entry counts.",
+            "description": "List upcoming meets with target and entry counts. date is the first day, date_to the last.",
             "input_schema": {
                 "type": "object",
                 "properties": {"days_ahead": {"type": "integer"}},
+                "required": [],
+            },
+        },
+        {
+            "name": "get_meet_schedule",
+            "description": (
+                "A gala's days, timetable sessions (warm-up and start times) and who swims "
+                "which event in which session. Use for any question about a swimmer's races, "
+                "entries or schedule at a gala. The meet can be named loosely "
+                "('winter nationals'); give swimmer_id to see only that swimmer."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "meet": {"type": "string", "description": "The gala's name as the coach said it."},
+                    "meet_id": {"type": "integer"},
+                    "swimmer_id": {"type": "integer"},
+                    "swimmer": {"type": "string", "description": "A swimmer's name as said, typos allowed, when the ID is not known."},
+                },
                 "required": [],
             },
         },
@@ -1271,17 +1442,11 @@ def execute_tool(tool_name: str, tool_input: dict, db: DBSession) -> str:
         name = " ".join(str(tool_input.get("name") or "").split())
         if not name:
             return dump({"error": "name is required"})
-        matches = (
-            db.query(models.Swimmer)
-            .filter(models.Swimmer.name.ilike(f"%{name}%"), models.Swimmer.active == True)
-            .order_by(models.Swimmer.name)
-            .limit(8)
-            .all()
-        )
+        matches = match_swimmers(name, db)
         return dump({"matches": [
             {"id": s.id, "name": s.name, "squad": s.squad, "status": s.status}
             for s in matches
-        ]})
+        ], "note": "One match means that is the swimmer: use it without asking."})
 
     if tool_name == "get_swimmer_summary":
         swimmer_id = int(tool_input["swimmer_id"])
@@ -1534,6 +1699,29 @@ def execute_tool(tool_name: str, tool_input: dict, db: DBSession) -> str:
              "target_count": len(m.targets), "entry_count": len(m.entries)}
             for m in rows
         ]})
+
+    if tool_name == "get_meet_schedule":
+        meet = None
+        if tool_input.get("meet_id"):
+            meet = db.get(models.Meet, int(tool_input["meet_id"]))
+        if not meet and tool_input.get("meet"):
+            candidates = match_meets(str(tool_input["meet"]), db)
+            if len(candidates) > 1:
+                return dump({"several_meets_match": [
+                    {"id": m.id, "name": m.name, "date": m.date, "date_to": m.date_to}
+                    for m in candidates[:5]
+                ], "note": "Ask the coach which, or pick the one the conversation means."})
+            meet = candidates[0] if candidates else None
+        if not meet:
+            return dump({"error": "no gala matches; call list_meets to see them"})
+        swimmer_id = tool_input.get("swimmer_id")
+        if not swimmer_id and tool_input.get("swimmer"):
+            found = match_swimmers(str(tool_input["swimmer"]), db)
+            if len(found) != 1:
+                return dump({"swimmer_matches": [{"id": s.id, "name": s.name} for s in found],
+                             "note": "No single swimmer matches that name."})
+            swimmer_id = found[0].id
+        return dump(meet_schedule(meet, db, swimmer_id))
 
     if tool_name == "get_session_context":
         day_names = {

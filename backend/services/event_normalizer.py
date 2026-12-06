@@ -23,6 +23,9 @@ def canonicalize_event(value: str) -> str:
     text = re.sub(r"\b(scm|lcm|short course|long course|heats?|finals?|semi[- ]?finals?)\b", " ", text)
     text = re.sub(r"\b(male|female|boys?|girls?|men|women|mixed)\b", " ", text)
     text = re.sub(r"\b(25|50|100|200|400|800|1500)\s*m\b", r"\1", text)
+    # "I.M.", "I/M" and "I M" are timetable spellings of IM; stripping the
+    # dots would leave "i m", which no stroke matches.
+    text = re.sub(r"\bi\s*[./]?\s*m\b", "im", text)
     text = re.sub(r"[^a-z0-9x ]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
 
@@ -149,3 +152,43 @@ def upsert_meet_entry(
     entry.source = source
     entry.status = "confirmed"
     return entry
+
+
+def recanonicalise_events(db: DBSession) -> int:
+    """Bring stored timetable events, entries and standards in line with
+    canonicalize_event after it learns a new spelling, and relink the entries
+    of any gala whose timetable or entries changed. Returns rows changed."""
+    changed = 0
+    meets = set()
+    for event in db.query(models.MeetEvent).all():
+        canonical = canonicalize_event(event.name)
+        if canonical != event.canonical_event:
+            event.canonical_event = canonical
+            event.distance, event.stroke = event_parts(event.name)
+            meets.add(event.meet_id)
+            changed += 1
+    for entry in db.query(models.MeetEntry).all():
+        if canonicalize_event(entry.event_name) != entry.canonical_event:
+            meets.add(entry.meet_id)
+            changed += 1
+    for standard in db.query(models.QualificationStandard).all():
+        canonical = canonicalize_event(standard.event_name)
+        if canonical != standard.canonical_event:
+            standard.canonical_event = canonical
+            standard.distance, standard.stroke = event_parts(standard.event_name)
+            changed += 1
+    db.flush()
+    for meet_id in meets:
+        relink_meet_entries(meet_id, db)
+    return changed
+
+
+def recanonicalise_events_on_startup() -> None:
+    """Never stops the app starting."""
+    from backend.database import SessionLocal
+    try:
+        with SessionLocal() as db:
+            if recanonicalise_events(db):
+                db.commit()
+    except Exception:  # noqa: BLE001
+        pass
