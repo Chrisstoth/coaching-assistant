@@ -1492,7 +1492,7 @@ def undo_action(db: DBSession, note_id: int):
 
 def _move_back(db: DBSession, note: models.StaffNote) -> None:
     """Undo a session move by moving the plan back where it was."""
-    from backend.services.staff_actions import ActionError, move_back, moved_to, execute
+    from backend.services.staff_actions import ACTIONS, ActionError, moved_to, execute
     from backend.services.undo import UndoError
     action = note.proposed_action or {}
     session = moved_to(action, db)
@@ -1500,6 +1500,12 @@ def _move_back(db: DBSession, note: models.StaffNote) -> None:
         raise UndoError("That plan has been moved or removed since")
     back = {"type": "move_session", "payload": {"session_id": session.id, **note.undo["move"]}}
     try:
+        # Only a plain move back is an undo. If something has been written where
+        # it came from, or a register is involved now, leave it to the coach.
+        steps = ACTIONS["move_session"].validate(dict(back["payload"]), db)["reviewed"]
+        if len(steps) != 1 or steps[0]["swapped"] or steps[0]["warnings"] or steps[0]["happened"]:
+            raise UndoError("Things have changed where it came from, so it can't simply go back. "
+                            "Move it in the Session Builder.")
         execute(back, note.role, db)
     except ActionError as exc:
         raise UndoError(str(exc))

@@ -227,6 +227,21 @@ class StaffMeetingTests(unittest.TestCase):
         self.db.expire_all()
         self.assertEqual((len(self.written_on(day, am)), len(self.written_on(day, pm))), (0, 1))
 
+    def test_undoing_a_move_never_swaps_with_a_plan_written_since(self):
+        from backend.services.staff_room import undo_action
+        from backend.services.undo import UndoError
+
+        day, am, pm = self.slots()
+        session = self.add_session(day, "18:00", text="8x100 Free @1:30", slot_id=pm.id)
+        self.move(session)
+        note = self.db.query(models.StaffNote).one()
+        self.add_session(day, "18:00", text="4x50 Kick @1:00", slot_id=pm.id)
+        with self.assertRaises(UndoError):
+            undo_action(self.db, note.id)
+        self.db.expire_all()
+        self.assertEqual((len(self.written_on(day, am)), len(self.written_on(day, pm))), (1, 1))
+        self.assertEqual(self.db.get(models.StaffNote, note.id).action_status, "applied")
+
     def test_a_move_waits_for_a_tick_when_unasked_or_something_is_already_there(self):
         day, am, pm = self.slots()
         session = self.add_session(day, "18:00", text="8x100 Free @1:30", slot_id=pm.id)

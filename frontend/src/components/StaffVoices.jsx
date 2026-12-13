@@ -318,8 +318,10 @@ function VoiceCard({ note, replies, onChanged, onActed, onWorkIn, compact }) {
 // and one to take it all back.
 export function AllAtOnce({ notes, onChanged, onActed }) {
   const [busy, setBusy] = useState(false)
-  const waiting = notes.filter(n => n.proposed_action && n.action_status === 'proposed')
-  const done = notes.filter(n => n.action_status === 'applied' && n.can_undo)
+  // In the order they were put up: a session is written in before it is readied.
+  const byId = [...notes].sort((a, b) => a.id - b.id)
+  const waiting = byId.filter(n => n.proposed_action && n.action_status === 'proposed')
+  const done = byId.filter(n => n.action_status === 'applied' && n.can_undo)
 
   const run = async (rows, call, failed) => {
     setBusy(true)
