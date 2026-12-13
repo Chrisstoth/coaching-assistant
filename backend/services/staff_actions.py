@@ -1289,6 +1289,8 @@ def _a_mark_ready(c, db):
     if not _has_sets(B.builder_for(db, session)):
         raise ActionError(f"Nothing is written for {_session_label(session)} yet - write it in first")
     session.plan_ready_at = session.plan_ready_at or datetime.now(timezone.utc)
+    from backend.services import style_learning
+    style_learning.queue_learning(db, session)
     db.commit()
     return f"{_session_label(session)} is marked ready."
 

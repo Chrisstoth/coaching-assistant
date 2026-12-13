@@ -1155,6 +1155,9 @@ def set_plan_ready(session_id: int, body: PlanReady, db: DBSession = Depends(get
         raise HTTPException(status_code=409, detail="A cancelled session can't be marked ready.")
     if body.ready:
         session.plan_ready_at = session.plan_ready_at or datetime.now(timezone.utc)
+        # Jess looks at what the coach changed from her draft (in the background).
+        from backend.services import style_learning
+        style_learning.queue_learning(db, session)
     else:
         session.plan_ready_at = None
     db.commit()

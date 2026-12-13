@@ -158,6 +158,12 @@ def _workbook_operation(row: models.AIOperation, db) -> str:
     if not session:
         raise ValueError("The related session no longer exists")
     out = workbook_writer.update_after_session(db, session)
+    # A session swum without being marked Ready: Jess still learns from what the coach changed.
+    from backend.services import style_learning
+    try:
+        style_learning.learn_from_changes(db, session)
+    except Exception:  # noqa: BLE001 - extra, never fails the workbook update
+        db.rollback()
     saved = sum(len(v["saved"]) for v in out.values())
     refused = sum(len(v["refused"]) for v in out.values())
     return f"The staff made {saved} workbook change{'' if saved == 1 else 's'}" + (f"; {refused} refused by the rules" if refused else "") + "."
@@ -267,6 +273,12 @@ def process_operation(operation_id: int) -> bool:
                     summary = _profile_refresh_operation(row, db)
                 elif row.operation_type == "workbook_update":
                     summary = _workbook_operation(row, db)
+                elif row.operation_type == "style_lesson":
+                    from backend.services import style_learning
+                    session = db.query(models.Session).filter(models.Session.id == row.entity_id).first()
+                    if not session:
+                        raise ValueError("The related session no longer exists")
+                    summary = style_learning.learn_from_changes(db, session)
                 elif row.operation_type == "weekly_review":
                     from backend.services import weekly_review
                     done = weekly_review.run(db)

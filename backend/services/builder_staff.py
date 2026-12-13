@@ -359,19 +359,6 @@ Return JSON only:
   "note_for_coach": "one sentence: how this fits the week, or what you weren't sure about"}}"""
 
 
-def _recent_examples(db: DBSession, squad: Optional[str], before: date, n: int = 2) -> str:
-    """The coach's own recent sessions (last 12 months), the best guide to the current style."""
-    q = db.query(models.Session).filter(models.Session.builder.isnot(None), models.Session.date < before,
-                                        models.Session.date >= before - timedelta(days=365))
-    if squad:
-        q = q.filter(models.Session.squad == squad)
-    out = []
-    for s in q.order_by(models.Session.date.desc()).limit(n).all():
-        b = N.normalize_session(json.loads(json.dumps(s.builder)))
-        out.append(N.session_text(b, b.get("effSys") or N.DEFAULT_SYS)[:2500])
-    return "\n\n---\n\n".join(out)
-
-
 def _unchanged(standing: list, name: str, text: str, current: dict) -> Optional[list]:
     """A block handed back word for word keeps its own sets, untouched."""
     plain = lambda lines: [" ".join(x.split()) for x in lines if x.strip()]  # noqa: E731
@@ -402,9 +389,9 @@ def draft(db: DBSession, session: models.Session, current: dict, brief: str, ask
         text = W.read_page(db, "sessions", path)
         if text:
             parts.append(f"YOUR PAGE {path}:\n{W.parse(text)[1].strip()[:2000]}")
-    examples = _recent_examples(db, session.squad, session.date)
-    if examples:
-        parts.append("THE COACH'S RECENT SESSIONS (how they write now):\n" + examples)
+    from backend.services import style_learning
+    parts.append(style_learning.lessons_block(db))
+    parts.append(style_learning.examples_block(db, session, brief, current))
     standing = [b for b in current.get("blocks") or [] if b.get("items")]
     if standing:
         parts.append("THE SESSION AS IT STANDS. If the brief asks for a change, return the whole session with "
@@ -440,5 +427,12 @@ def draft(db: DBSession, session: models.Session, current: dict, brief: str, ask
         if block.get("kind") == "notes":
             blocks = [b for b in blocks if b.get("name") != block.get("name")]
             blocks.insert(min(at, len(blocks)), block)
-    return {"title": str(out.get("title") or ""), "aims": [str(a) for a in (out.get("aims") or [])][:2],
-            "blocks": blocks, "flagged": flagged, "note": str(out.get("note_for_coach") or "")[:300]}
+    result = {"title": str(out.get("title") or ""), "aims": [str(a) for a in (out.get("aims") or [])][:2],
+              "blocks": blocks, "flagged": flagged, "note": str(out.get("note_for_coach") or "")[:300]}
+    # Kept, so Jess can learn from what the coach changes before marking it Ready.
+    try:
+        style_learning.remember_draft(db, session, current, result, brief)
+    except Exception:  # noqa: BLE001 - learning is extra, never a blocker
+        db.rollback()
+        log.exception("Couldn't keep Jess's draft for session %s", session.id)
+    return result

@@ -1816,3 +1816,25 @@ class SwimmerNameAlias(Base):
     heard = Column(String, nullable=False, unique=True)      # lower case, single spaces
     swimmer_id = Column(Integer, nullable=False, index=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class JessDraft(Base):
+    """A session Jess drafted, kept so she can learn from what the coach changed.
+
+    When the coach marks the session Ready (or it is swum), the draft is compared
+    with what the coach ended up with; the differences become lessons on Jess's
+    style/learned-from-your-changes.md page. ``outcome`` says what was found:
+    kept (unchanged), changed (lessons taken), own (the coach wrote their own),
+    superseded (a later draft replaced it).
+    """
+    __tablename__ = "jess_drafts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # No foreign key: a deleted session just leaves an old draft behind.
+    session_id = Column(Integer, nullable=False, index=True)
+    brief = Column(Text, nullable=True)
+    text = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    learned_at = Column(DateTime(timezone=True), nullable=True)
+    outcome = Column(String, nullable=True)
+    lesson = Column(Text, nullable=True)
