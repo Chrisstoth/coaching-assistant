@@ -164,6 +164,7 @@ def _apply_migrations():
             add_col("coach_ai_messages", "speaker", "VARCHAR")
             add_col("coach_ai_messages", "links", "JSON")
             add_col("coach_ai_messages", "note_ids", "JSON")
+            add_col("coach_ai_messages", "panels", "JSON")
 
         if "training_macros" in insp.get_table_names():
             add_col("training_macros", "season_id", "INTEGER")
@@ -185,6 +186,7 @@ def _apply_migrations():
 
         if "staff_notes" in insp.get_table_names():
             add_col("staff_notes", "proposed_action", "JSON")
+            add_col("staff_notes", "undo", "JSON")
             add_col("staff_notes", "anchor", "JSON")
             add_col("staff_notes", "flag", "VARCHAR")
             add_col("staff_notes", "useful", "BOOLEAN")

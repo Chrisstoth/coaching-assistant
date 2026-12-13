@@ -166,6 +166,20 @@ def apply(note_id: int, db: Session = Depends(get_db)):
     return {"note": note_out(note), "follow_ups": [note_out(n) for n in follow_ups]}
 
 
+@router.post("/notes/{note_id}/undo")
+def undo_note(note_id: int, db: Session = Depends(get_db)):
+    """The coach took back a card they ticked."""
+    from backend.services.staff_room import undo_action
+    from backend.services.undo import UndoError
+    try:
+        note = undo_action(db, note_id)
+    except UndoError as exc:
+        raise HTTPException(409, str(exc))
+    if not note:
+        raise HTTPException(404, "Note not found")
+    return note_out(note)
+
+
 @router.post("/notes/{note_id}/decline")
 def decline(note_id: int, db: Session = Depends(get_db)):
     note = decline_action(db, note_id)

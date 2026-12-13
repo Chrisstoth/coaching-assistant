@@ -15,6 +15,7 @@ team rather than a row of separate assistants.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Callable, Optional
@@ -1175,6 +1176,93 @@ def _a_mark_ready(c, db):
     return f"{_session_label(session)} is marked ready."
 
 
+def _v_record_attendance(p, db):
+    session = _session(db, p.get("session_id"))
+    absent = []
+    for item in (p.get("absent") or [])[:40]:
+        if isinstance(item, int):
+            item = {"swimmer_id": item}
+        if not isinstance(item, dict):
+            continue
+        swimmer = _swimmer(db, item.get("swimmer_id"))
+        absent.append({"swimmer_id": swimmer.id,
+                       "reason": _text(item.get("reason"), "Reason", required=False, limit=200)})
+    present = [_swimmer(db, sid).id for sid in (p.get("present") or [])[:60]]
+    if not absent and not present and not p.get("everyone_else_present"):
+        raise ActionError("Say who was off (or who was in)")
+    clash = {a["swimmer_id"] for a in absent} & set(present)
+    if clash:
+        raise ActionError(f"{_name(db, next(iter(clash)))} is down as both in and off")
+    return {"session_id": session.id, "absent": absent, "present": present,
+            "everyone_else_present": bool(p.get("everyone_else_present"))}
+
+
+def _everyone_else(db: DBSession, c: dict) -> list:
+    """Swimmers usually at this slot, not already on the register, not away,
+    and not named either way - who 'everyone else was in' means."""
+    from backend.routers.sessions import get_register
+    named = {a["swimmer_id"] for a in c["absent"]} | set(c["present"])
+    return [row for row in get_register(c["session_id"], db)
+            if row["usual_for_slot"] and row["attended"] is None and not row["exception_reason"]
+            and row["swimmer_id"] not in named]
+
+
+def _d_record_attendance(c, db):
+    session = db.get(models.Session, c["session_id"])
+    lines = [f"Register for {_session_label(session)}"]
+    if c["absent"]:
+        lines.append("Off: " + "; ".join(
+            _name(db, a["swimmer_id"]) + (f" ({a['reason']})" if a["reason"] else "") for a in c["absent"]))
+    if c["present"]:
+        lines.append("In: " + ", ".join(_name(db, sid) for sid in c["present"]))
+    if c["everyone_else_present"]:
+        others = _everyone_else(db, c)
+        lines.append(f"Everyone else usually there is marked in ({len(others)})"
+                     + (": " + ", ".join(r["swimmer_name"] for r in others[:20]) if others else ""))
+    lines.append("Groups and how they went can still be filled in on the register.")
+    return lines
+
+
+def _a_record_attendance(c, db):
+    from backend.routers.sessions import RegisterEntry, RegisterSubmit, submit_register
+    session = _session(db, c["session_id"])
+    existing = {e.swimmer_id: e for e in db.query(models.SessionEntry).filter(
+        models.SessionEntry.session_id == session.id).all()}
+
+    def entry(swimmer_id, attended, note=None):
+        old = existing.get(swimmer_id)
+        return RegisterEntry(
+            swimmer_id=swimmer_id, attended=attended,
+            group_planned=old.group_planned if old else None, sub_group_planned=old.sub_group_planned if old else None,
+            group_done=old.group_done if old and attended else None,
+            sub_group_done=old.sub_group_done if old and attended else None,
+            coach_observation=note if note is not None else (old.coach_observation if old else None),
+            response=old.response if old and attended else None,
+        )
+
+    entries = [entry(a["swimmer_id"], False, a["reason"]) for a in c["absent"]]
+    entries += [entry(sid, True) for sid in c["present"]]
+    if c["everyone_else_present"]:
+        entries += [entry(row["swimmer_id"], True) for row in _everyone_else(db, c)]
+    status = session.status
+    submit_register(session.id, RegisterSubmit(entries=entries, run_ai=False, session_complete=False), db)
+    if status == "completed":
+        session.status = status
+    db.commit()
+    off = len(c["absent"])
+    return (f"Register saved for {_session_label(session)}: {len(entries) - off} in, {off} off."
+            " Groups and how they went can be added on the register.")
+
+
+def _h_record_attendance(c, proposer, db):
+    unwell = [a for a in c["absent"] if re.search(r"\b(ill|sick|unwell|injur|hurt|pain|virus|flu|covid)", (a["reason"] or "").lower())]
+    if not unwell:
+        return None
+    names = ", ".join(_name(db, a["swimmer_id"]) + f" ({a['reason']})" for a in unwell)
+    return ("physiologist", f"Off unwell or hurt at {_session_label(db.get(models.Session, c['session_id']))}: "
+                            f"{names}. Anything to note for their training?")
+
+
 def _week_to_copy(db: DBSession, week_start: date, squad: Optional[str]) -> tuple:
     from backend.services import session_builder as B
     monday = week_start - timedelta(days=week_start.weekday())
@@ -1316,6 +1404,11 @@ ACTIONS = {spec.type: spec for spec in [
     ActionSpec("mark_ready", ("sessions",), "Mark it ready",
                '{"type": "mark_ready", "session_id": 40}',
                _v_mark_ready, _d_mark_ready, _a_mark_ready, _no_handoff),
+    ActionSpec("record_attendance", ("manager",), "Save the register",
+               '{"type": "record_attendance", "session_id": 40, "absent": [{"swimmer_id": 12, "reason": "ill"}], '
+               '"present": [14], "everyone_else_present": true} - who was off (and in) at a session; '
+               'everyone_else_present marks the rest of the usual swimmers in, when the coach says so',
+               _v_record_attendance, _d_record_attendance, _a_record_attendance, _h_record_attendance),
     ActionSpec("copy_week", ("sessions",), "Copy them",
                '{"type": "copy_week", "week_start": "YYYY-MM-DD", "squad": "Silver 1 or null"}',
                _v_copy_week, _d_copy_week, _a_copy_week, _no_handoff),
@@ -1344,7 +1437,7 @@ def proposal_key(prepared: Optional[dict]) -> Optional[tuple]:
         return (kind, payload.get("swimmer_id"), str(payload.get("title") or "").lower())
     if kind == "clear_right_now_note":
         return (kind, payload.get("note_id"))
-    if kind in ("write_session", "mark_ready"):
+    if kind in ("write_session", "mark_ready", "record_attendance"):
         return (kind, payload.get("session_id"))
     return None
 

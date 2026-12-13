@@ -4,6 +4,7 @@ import { api } from '../api'
 import { deskWeekStarts, isSessionNear, localDateKey, sessionEnded, weeklySessionQueue } from '../sessionProximity'
 import SessionCancellationDialog from '../components/SessionCancellationDialog'
 import HelpLink from '../components/HelpLink'
+import ThisWeekCard from '../components/ThisWeekCard'
 
 const DESK_ICON_PATHS = {
   open: <path d="M5 12h14M13 6l6 6-6 6" />,
@@ -1585,6 +1586,7 @@ export default function Dashboard() {
       )}
 
       <StaffAsksCard />
+      <ThisWeekCard />
 
       {!loading && !activeSeason && plannerSquads.length === 0 && <SeasonStartCard onStarted={handleSeasonStarted} />}
       {!loading && activeSeason && <CurrentSeasonCard season={activeSeason} pulse={pulse} notice={seasonNotice} />}

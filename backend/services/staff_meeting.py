@@ -113,6 +113,10 @@ How you work:
 - Answer from the app's data. Look things up with your tools; never ask the coach for something the app
   holds, and never say you don't have something before you have looked. A name that matches one swimmer
   is that swimmer, even misspelt.
+- When the answer is a list of facts - who swims what and when, results, PBs, attendance, who is injured,
+  sessions - use show: the app puts the real table under your reply. Then do not re-type it; say what
+  matters in a sentence or two. Never write a schedule, list of times or results out yourself.
+- Never do sums in your head: use calculate for conversions, splits, percentages, send-offs and totals.
 - To change anything, use propose: it puts a card in front of the coach, who ticks it. Say "I've put up
   a card" - never that it is done. Propose only what the coach asked for or what clearly follows.
 - If part of it is a colleague's job, use ask_colleague (once per message): their answer appears to the
@@ -123,13 +127,35 @@ How you work:
   No preamble, do not start with your name, no sign-off. Swimmers by name, never by id.
 - Do not narrate your look-ups ("let me check..."). Everything you write is shown to the coach as
   one answer, so write it once you have what you need.
-- Thinking aloud is not an instruction. "I wonder if Josh should move up" is a conversation, not a card."""
+- Thinking aloud is not an instruction. "I wonder if Josh should move up" is a conversation, not a card.
+- "How do I..." or "where is..." about the app: get_app_guide, answer in a sentence, add the page button.
+- Something for later that nobody can do now ("remind me to...", "Rhys needs to sort the relays by
+  Friday"): add_job, and say it is on the list. "What's on this week": get_round_up, or show round_up."""
 
 _DESK_SYSTEM = """THE STAFF MEETING
 The head coach is talking to their coaching staff. You are on the front desk: this message is general
 or nobody's in particular. Staff: {colleagues}.
 Answer briefly from the app's data, using your tools. If it turns out to be one of the staff's jobs,
-ask_colleague so they answer it. Add an open_page button when a page would help. No preamble."""
+ask_colleague so they answer it. Add an open_page button when a page would help. No preamble.
+For any list of facts use show (the app's own table under your reply) and do not re-type it; for any
+sum use calculate. "How do I..." questions about the app: get_app_guide, then an open_page button."""
+
+
+# What each of them reaches for first.
+ROLE_HINTS = {
+    "meets": ("For a gala: show gala_by_day or gala_by_swimmer for who swims what and when, gala_clashes for "
+              "tight turnarounds, entry_check before entries close, gala_results once it is swum; add the "
+              "day_sheet button for the printable sheet."),
+    "manager": ("Who was off (or in) at a session: propose record_attendance - 'tonight' is today's session. "
+                "A message for parents, a swimmer or the squad: write it and use show with kind message, so "
+                "the coach can copy it; nothing is ever sent from the app, so never say it has been. "
+                "show attendance and right_now for squad-wide lists."),
+    "analyst": ("show race_compare to put a race beside the PB lap by lap, pbs for a swimmer's bests, "
+                "gala_results for a gala; calculate for conversions and target splits."),
+    "physiologist": "show right_now for who is injured, ill or away.",
+    "sessions": "show sessions for what is written and ready; calculate for send-offs and set distances.",
+    "planner": "show sessions for the weeks ahead; calculate for any sums.",
+}
 
 
 def lead_system(role: str) -> str:
@@ -137,7 +163,9 @@ def lead_system(role: str) -> str:
     if role == DESK:
         return _DESK_SYSTEM.format(colleagues=colleagues)
     r = ROSTER[role]
-    return _LEAD_SYSTEM.format(who=r.label, remit=r.remit, colleagues=colleagues)
+    text = _LEAD_SYSTEM.format(who=r.label, remit=r.remit, colleagues=colleagues)
+    hint = ROLE_HINTS.get(role)
+    return text + ("\n- " + hint if hint else "")
 
 
 # ---------------------------------------------------------------------------
@@ -147,6 +175,7 @@ def lead_system(role: str) -> str:
 PAGES = {
     "swimmer": ("/swimmers/{id}", models.Swimmer),
     "meet": ("/meets/{id}", models.Meet),
+    "day_sheet": ("/meets/{id}/day-sheet", models.Meet),
     "session_builder": ("/builder/{id}", models.Session),
     "run_session": ("/sessions/{id}", models.Session),
     "register": ("/sessions/{id}/register", models.Session),
@@ -158,6 +187,11 @@ PAGES = {
     "squad": ("/swimmers", None),
     "home": ("/", None),
 }
+# Every other page the app guide knows, by its key (schedule, import, settings...).
+from backend.services.app_guide import PAGES as _GUIDE_PAGES  # noqa: E402
+for _key, _path, _name, _what in _GUIDE_PAGES:
+    if "{" not in _path:
+        PAGES.setdefault(_key, (_path, None))
 
 
 def _propose_tool(role: str) -> Optional[dict]:
@@ -188,7 +222,8 @@ OPEN_PAGE = {
     "name": "open_page",
     "description": (
         "Add a button under your reply that opens a page of the app. session_builder, run_session, "
-        "register and debrief take a session id; swimmer a swimmer id; meet a meet id."
+        "register and debrief take a session id; swimmer a swimmer id; meet and day_sheet (the gala's "
+        "printable day-by-day sheet) a meet id."
     ),
     "input_schema": {
         "type": "object",
@@ -254,7 +289,9 @@ _SKILLS = {
 
 def tools_for(role: str) -> list:
     from backend.services.claude_service import get_tools
-    tools = list(get_tools()) + [OPEN_PAGE, _ask_colleague_tool(role)]
+    from backend.services import jobs, panels
+    tools = list(get_tools()) + [panels.TOOL, OPEN_PAGE, _ask_colleague_tool(role),
+                                 jobs.ADD_JOB, jobs.FINISH_JOB, jobs.GET_ROUND_UP]
     propose = _propose_tool(role) if role != DESK else None
     if propose:
         tools.append(propose)
@@ -272,6 +309,8 @@ class Turn:
     def __init__(self, db: DBSession, role: str, text: str, thread_id: Optional[int], subject: Subject):
         self.db, self.role, self.text, self.thread_id, self.subject = db, role, text, thread_id, subject
         self.links: list = []
+        self.panels: list = []
+        self._galas_checked: set = set()
         self.notes: list = []
         self.extra: list = []           # a specialist job's full write-up, shown after the reply
         self.skill_result: Optional[dict] = None
@@ -319,6 +358,47 @@ class Turn:
         if link not in self.links:
             self.links.append(link)
         return "Button added."
+
+    # -- tables from the app ------------------------------------------------------
+
+    def show(self, args: dict) -> str:
+        from backend.services import panels
+        if str(args.get("kind") or "").startswith(("gala", "entry")):
+            named = self._other_gala(args)
+            if named:
+                return self._gala_warning(named) + " Nothing was shown; show it again with the right meet_id."
+        try:
+            panel, summary = panels.build(str(args.get("kind") or ""), args, self.db)
+        except panels.PanelError as exc:
+            return f"Could not show that: {exc}"
+        if len(self.panels) >= 4:
+            return "That's enough tables for one answer; comment on what is shown."
+        self.panels.append(panel)
+        return panels.summary_for_model(panel, summary)
+
+    # -- the job list -------------------------------------------------------------
+
+    def add_job(self, args: dict) -> str:
+        from backend.services import jobs
+        try:
+            job = jobs.add_job(
+                self.db, title=str(args.get("title") or ""), owner=str(args.get("owner") or "coach"),
+                due=staff_tools._as_date(args.get("due")), detail=args.get("detail"),
+                swimmer_ids=args.get("swimmer_ids"), meet_id=args.get("meet_id"), thread_id=self.thread_id,
+                added_by=self.role if self.role in ROSTER else "desk")
+        except jobs.JobError as exc:
+            return str(exc)
+        who = "the coach's" if job.owner == "coach" else f"{ROSTER[job.owner].name}'s"
+        return f"On the job list as {who} (job {job.id}): {job.title}. It shows on Home."
+
+    def finish_job(self, args: dict) -> str:
+        from backend.services import jobs
+        try:
+            job = jobs.finish_job(self.db, int(args.get("job_id") or 0), str(args.get("status") or "done"),
+                                  args.get("note"))
+        except (jobs.JobError, ValueError) as exc:
+            return str(exc)
+        return f"Job {job.id} is {job.status}: {job.title}."
 
     # -- a colleague -------------------------------------------------------------
 
@@ -421,6 +501,36 @@ class Turn:
             result += "\nLines that did not read as sets (mention them): " + "; ".join(flagged[:5])
         return result
 
+    # -- the coach's own words win -------------------------------------------------
+
+    def _other_gala(self, args: dict) -> Optional[models.Meet]:
+        """The gala the coach's message plainly names, when the look-up asked
+        for a different one - the model sometimes swaps in a gala it already
+        knows for the one the coach named. None when they agree."""
+        named = staff_tools.meet_named(self.text, self.db)
+        if not named or named.id in self._galas_checked:
+            return None
+        asked = None
+        if args.get("meet_id"):
+            asked = int(args["meet_id"])
+        elif args.get("meet"):
+            found = staff_tools.match_meets(str(args["meet"]), self.db)
+            asked = found[0].id if len(found) == 1 else None
+        if asked == named.id:
+            return None
+        self._galas_checked.add(named.id)    # say it once; the model may know better
+        return named
+
+    def _gala_warning(self, named: models.Meet) -> str:
+        return (f"CHECK: the coach said \"{self.text[:120]}\", which names {named.name} (meet_id {named.id}) - "
+                f"not the gala this looked up. Use meet_id {named.id} unless the conversation clearly means another.")
+
+    def _check_gala(self, name: str, args: dict, output: str) -> str:
+        if name != "get_meet":
+            return output
+        named = self._other_gala(args)
+        return self._gala_warning(named) + "\n" + output if named else output
+
     # -- dispatch -------------------------------------------------------------------
 
     def run(self, name: str, args: dict) -> str:
@@ -429,13 +539,22 @@ class Turn:
         try:
             if name == "propose":
                 return self._card(self.role, args.get("action") or {}, str(args.get("note") or ""))
+            if name == "show":
+                return self.show(args)
+            if name == "add_job":
+                return self.add_job(args)
+            if name == "finish_job":
+                return self.finish_job(args)
+            if name == "get_round_up":
+                from backend.services import jobs
+                return staff_tools._dump(jobs.round_up(self.db))
             if name == "open_page":
                 return self.open_page(str(args.get("page") or ""), args.get("id"), str(args.get("label") or ""))
             if name == "ask_colleague":
                 return self.ask_colleague(str(args.get("role") or ""), str(args.get("question") or ""))
             if any(name == tool["name"] for tool in _SKILLS.get(self.role, [])):
                 return self.skill(name, args)
-            return execute_tool(name, args, self.db)
+            return self._check_gala(name, args, execute_tool(name, args, self.db))
         except Exception as exc:  # noqa: BLE001 - a failed tool is told to the model, not the coach
             self.db.rollback()
             return f"That didn't work: {exc}"
@@ -522,9 +641,32 @@ def subject_for(db: DBSession, messages: list) -> Subject:
     return Subject(swimmer_ids=ids[-4:])
 
 
+PHOTO = """A PHOTO IS ATTACHED to the coach's message. Read it before you answer.
+- A session on a whiteboard or paper: Jess writes it in - propose write_session with the sets as text in
+  the coach's notation, block by block (or ask_colleague sessions to). Say which session it goes into.
+- A results sheet: Rhys records them - propose record_results with each swimmer's time.
+- A gala timetable or schedule: the gala page reads those itself ("Schedule PDF or image" under
+  Competition timetable) - add an open_page button to the gala.
+- Anything else: say what you see that matters and what you would do with it.
+Read names and times exactly; if you cannot read one, say so rather than guess."""
+
+
+def _with_image(messages: list, image: dict) -> list:
+    """The last (coach's) message with the photo in front of its words."""
+    if not messages or not image:
+        return messages
+    last = messages[-1]
+    words = last["content"] if isinstance(last["content"], str) else ""
+    words = words.replace("[Photo attached] ", "").replace("[Photo: session whiteboard]", "").strip()
+    content = [{"type": "image", "source": {"type": "base64", "media_type": image["media_type"],
+                                            "data": image["data"]}},
+               {"type": "text", "text": words or "Here's a photo."}]
+    return messages[:-1] + [{"role": "user", "content": content}]
+
+
 def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], messages: list,
              system_stable: str, system_tail: list, model: str, effort, max_tokens: int,
-             brief: bool = False) -> dict:
+             brief: bool = False, image: Optional[dict] = None) -> dict:
     """One member of staff answers the coach, using their tools."""
     from backend.services.claude_service import get_client
     from backend.routers.ai_chat import _cacheable_system
@@ -535,12 +677,19 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
         own = role_context(role, db, subject)
         if own:
             tail.append(f"YOUR OWN DATA (what you would have in front of you; ids are for your tools only):\n{own}")
+    if role in ROSTER:
+        from backend.services.jobs import jobs_for_prompt
+        mine = jobs_for_prompt(db, role)
+        if mine:
+            tail.append(mine)
     if brief:
         tail.append("POOLSIDE: the coach is at the pool. Three sentences at most.")
+    if image:
+        tail.append(PHOTO)
     system = _cacheable_system(system_stable, tail)
     tools = tools_for(role)
     turn = Turn(db, role, text, thread_id, subject)
-    loop = list(messages)
+    loop = _with_image(list(messages), image)
     response = get_client().messages.create(operation=f"staff_meeting_{role}", model=model, effort=effort,
                                             max_tokens=max_tokens, system=system, messages=loop, tools=tools)
     done = set()
@@ -576,13 +725,15 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
                                                 tool_choice={"type": "none"})
     reply = clean_reply("\n\n".join(part for part in [*said, words(response)] if part))
     if not reply:
-        reply = "I've put that up for you." if turn.notes else "Sorry, I didn't get an answer together - say it another way?"
+        reply = ("I've put that up for you." if turn.notes else "Here it is." if turn.panels
+                 else "Sorry, I didn't get an answer together - say it another way?")
     if turn.extra:
         reply = reply + "\n\n" + "\n\n".join(turn.extra)
     return {
         "reply": reply,
         "speaker": role if role in ROSTER else None,
         "links": turn.links,
+        "panels": turn.panels,
         "notes": turn.notes,
         "skill_result": turn.skill_result,
         "tools_called": sorted(turn.tools_called),

@@ -103,8 +103,34 @@ def match_meets(text: str, db: DBSession) -> list:
     )
     if upcoming:
         return upcoming
+    # Past galas only: several that match as well as each other are all
+    # returned (latest first), so the staff pick from the conversation or ask,
+    # rather than this quietly taking one.
     past = sorted((m for m in found if m.date), key=lambda m: m.date, reverse=True)
-    return past[:1] or found[:1]
+    return past or found[:1]
+
+
+def meet_named(text: str, db: DBSession) -> Optional["models.Meet"]:
+    """The one gala a whole sentence names, if it plainly names one: every word
+    of the gala's name is in it, or at least two are and no other gala comes as
+    close. 'who's swimming at the regional qualifier' -> Regional Qualifier."""
+    said = _meet_words(text)
+    if not said:
+        return None
+    scored = []
+    for meet in db.query(models.Meet).all():
+        name = _meet_words(meet.name)
+        if not name:
+            continue
+        hits = len(name & said)
+        if hits == len(name) or hits >= 2:
+            scored.append((hits / len(name), hits, meet))
+    if not scored:
+        return None
+    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    if len(scored) > 1 and scored[0][:2] == scored[1][:2]:
+        return None
+    return scored[0][2]
 
 
 def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] = None) -> dict:
@@ -187,7 +213,7 @@ TOOLS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "meet": {"type": "string", "description": "The gala's name as the coach said it."},
+                "meet": {"type": "string", "description": "The gala's name exactly as the coach said it - every word, not shortened."},
                 "meet_id": {"type": "integer"},
                 "swimmer_id": {"type": "integer"},
                 "swimmer": {"type": "string", "description": "A swimmer's name as said, typos allowed, when the ID is not known."},
@@ -260,6 +286,29 @@ TOOLS = [
         },
     },
 ]
+
+def _calculate(tool_input: dict, db: DBSession) -> dict:
+    from backend.services.swim_calculator import calculate
+    return calculate(tool_input)
+
+
+def _calculator_tool() -> dict:
+    from backend.services.swim_calculator import TOOL
+    return TOOL
+
+
+def _get_app_guide(tool_input: dict, db: DBSession) -> dict:
+    from backend.services.app_guide import guide
+    return guide()
+
+
+def _app_guide_tool() -> dict:
+    from backend.services.app_guide import TOOL
+    return TOOL
+
+
+TOOLS.append(_calculator_tool())
+TOOLS.append(_app_guide_tool())
 
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
 
@@ -519,4 +568,6 @@ _HANDLERS = {
     "get_sessions": _get_sessions,
     "get_attendance": _get_attendance,
     "get_staff_notes": _get_staff_notes,
+    "calculate": _calculate,
+    "get_app_guide": _get_app_guide,
 }

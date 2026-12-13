@@ -1,5 +1,6 @@
 """Canonical competition-event storage and matching helpers."""
 import re
+from datetime import date
 from typing import Optional
 
 from sqlalchemy.orm import Session as DBSession
@@ -88,34 +89,88 @@ def sync_meet_session_events(session: models.MeetSession, db: DBSession) -> list
     return created
 
 
+_FEMALE_WORDS = re.compile(r"\b(female|females|girls?|women|woman|ladies|womens)\b")
+_MALE_WORDS = re.compile(r"\b(male|males|boys?|men|man|mens)\b")
+_OPEN_WORDS = re.compile(r"\b(open|mixed)\b")
+
+
+def gender_of(value: Optional[str]) -> Optional[str]:
+    """'F', 'M', 'O' (open or mixed: anyone may swim it) or None, read from a
+    gender field ("F", "Girls", "Open/Male") or an event name ("Female 50 Free").
+    "Open/Male" is the boys' event: girls have their own."""
+    text = (value or "").strip().lower()
+    if not text:
+        return None
+    if text in ("f", "g", "w"):
+        return "F"
+    if text in ("m", "b"):
+        return "M"
+    if text in ("o", "x"):
+        return "O"
+    female = bool(_FEMALE_WORDS.search(text))
+    male = bool(_MALE_WORDS.search(text))
+    if female and male:
+        return "O"
+    if female:
+        return "F"
+    if male:
+        return "M"
+    if _OPEN_WORDS.search(text):
+        return "O"
+    return None
+
+
+def event_gender(event: "models.MeetEvent") -> Optional[str]:
+    """A timetable event's gender, from its gender field or else its name."""
+    return gender_of(event.gender) or gender_of(event.name)
+
+
 def find_meet_event(
     meet_id: int, event_name: str, db: DBSession, gender: Optional[str] = None,
 ) -> Optional[models.MeetEvent]:
-    """Find the timetable event for an entry; when girls and boys swim the same
-    event in different sessions, prefer the one matching the swimmer's gender."""
+    """Find the timetable event for an entry. When girls and boys swim the same
+    event in different sessions, take the one for the swimmer's gender, then an
+    open one; never the other gender's - better no day than the wrong day."""
     canonical = canonicalize_event(event_name)
     candidates = db.query(models.MeetEvent).filter(
         models.MeetEvent.meet_id == meet_id,
         models.MeetEvent.canonical_event == canonical,
-    ).order_by(models.MeetEvent.order_index).all()
+    ).all()
     if not candidates:
         return None
-    wanted = (gender or "").strip().upper()[:1]
-    if wanted:
-        for preferred in (wanted, None):
-            for event in candidates:
-                event_gender = (event.gender or "").strip().upper()[:1] or None
-                if event_gender == preferred:
-                    return event
-    return candidates[0]
+
+    def when(event):
+        session = event.meet_session
+        return (
+            (session.date if session and session.date else date.max),
+            (session.order_index or 0) if session else 0,
+            event.order_index or 0,
+        )
+
+    candidates.sort(key=when)
+    wanted = gender_of(gender) or gender_of(event_name)
+    if wanted not in ("F", "M"):
+        return candidates[0]
+    for preferred in (wanted, "O", None):
+        for event in candidates:
+            if event_gender(event) == preferred:
+                return event
+    return None
 
 
-def relink_meet_entries(meet_id: int, db: DBSession) -> None:
+def relink_meet_entries(meet_id: int, db: DBSession) -> int:
+    """Link each of a gala's entries to its timetable event; returns how many changed."""
+    changed = 0
     entries = db.query(models.MeetEntry).filter(models.MeetEntry.meet_id == meet_id).all()
     for entry in entries:
         matched = find_meet_event(meet_id, entry.event_name, db, entry.swimmer.gender if entry.swimmer else None)
-        entry.canonical_event = canonicalize_event(entry.event_name)
-        entry.meet_event_id = matched.id if matched else None
+        canonical = canonicalize_event(entry.event_name)
+        new_id = matched.id if matched else None
+        if entry.canonical_event != canonical or entry.meet_event_id != new_id:
+            changed += 1
+        entry.canonical_event = canonical
+        entry.meet_event_id = new_id
+    return changed
 
 
 def upsert_meet_entry(
@@ -188,7 +243,18 @@ def recanonicalise_events_on_startup() -> None:
     from backend.database import SessionLocal
     try:
         with SessionLocal() as db:
-            if recanonicalise_events(db):
+            changed = recanonicalise_events(db)
+            changed += relink_all_meet_entries(db)
+            if changed:
                 db.commit()
     except Exception:  # noqa: BLE001
         pass
+
+
+def relink_all_meet_entries(db: DBSession) -> int:
+    """Relink every gala's entries, so a better matching rule (such as reading
+    "Open/Male" as the boys' event) corrects links made before it."""
+    meet_ids = {row[0] for row in db.query(models.MeetEntry.meet_id).distinct().all()}
+    changed = sum(relink_meet_entries(meet_id, db) for meet_id in meet_ids)
+    db.flush()
+    return changed

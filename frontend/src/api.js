@@ -350,6 +350,9 @@ export const api = {
   getSwimmerPlanWeek: (swimmerId) => request('GET', `/season-planner/for-swimmer/${swimmerId}`),
   getPlanWeek: (squad) => request('GET', `/season-planner/${encodeURIComponent(squad)}/week`),
   getStaffAsks: () => request('GET', '/workbooks/review/asks'),
+  getRoundUp: () => request('GET', '/jobs/round-up'),
+  addJob: (data) => request('POST', '/jobs', data),
+  updateJob: (id, status, note) => request('PATCH', `/jobs/${id}`, { status, note }),
   getSetupChecklist: () => request('GET', '/setup/checklist'),
 
   // Staff workbooks
@@ -495,6 +498,7 @@ export const api = {
   },
   confirmMeetExcelImport: (rows) => request('POST', '/meets/import/excel/confirm', { rows }),
   getMeet: (id) => request('GET', `/meets/${id}`),
+  getMeetDaySheet: (id) => request('GET', `/meets/${id}/day-sheet`),
   updateMeet: (id, data) => request('PUT', `/meets/${id}`, data),
   deleteMeet: (id) => request('DELETE', `/meets/${id}`),
   addMeetTarget: (meetId, data) => request('POST', `/meets/${meetId}/targets`, data),
@@ -749,6 +753,7 @@ export const api = {
   updateStaffNote: (id, status) => request('PATCH', `/staff/notes/${id}`, { status }),
   applyStaffAction: (id) => request('POST', `/staff/notes/${id}/apply`, {}),
   declineStaffAction: (id) => request('POST', `/staff/notes/${id}/decline`, {}),
+  undoStaffAction: (id) => request('POST', `/staff/notes/${id}/undo`, {}),
   decideStaffNote: (id, { choice = null, text = null } = {}) =>
     request('POST', `/staff/notes/${id}/decide`, { choice, text }),
   getSeasonGrid: (macroId) => request('GET', `/season/grid?macro_id=${macroId}`),

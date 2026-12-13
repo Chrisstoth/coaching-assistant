@@ -13,7 +13,7 @@ from backend.database import get_db
 from backend import models
 from backend.services import openai_service
 from backend.services.event_normalizer import (
-    canonicalize_event, event_parts, sync_meet_session_events, upsert_meet_entry,
+    canonicalize_event, event_gender, event_parts, sync_meet_session_events, upsert_meet_entry,
 )
 from backend.services.importer import SquadMatcher, parse_time_to_seconds
 from backend.services.lanewatch import pair_races_quietly
@@ -427,6 +427,16 @@ def remove_target(meet_id: int, target_id: int, db: DBSession = Depends(get_db))
 # ---------------------------------------------------------------------------
 # Persisted competition timetable
 # ---------------------------------------------------------------------------
+
+@router.get("/{meet_id}/day-sheet")
+def get_day_sheet(meet_id: int, swimmer_id: Optional[int] = None, db: DBSession = Depends(get_db)):
+    """The gala day by day with our swimmers' races in order, and any clashes."""
+    from backend.services import gala_tools
+    meet = _get_or_404(meet_id, db)
+    sheet = gala_tools.day_sheet(meet, db, swimmer_id)
+    sheet["clashes"] = gala_tools.clashes(meet, db, swimmer_id)["clashes"]
+    return sheet
+
 
 @router.get("/{meet_id}/timetable")
 def get_timetable(meet_id: int, db: DBSession = Depends(get_db)):
@@ -1268,13 +1278,11 @@ def _lanewatch_race(result) -> Optional[str]:
     return None
 
 
-def _gender_letter(value) -> Optional[str]:
-    text = (value or "").strip().lower()
-    if text[:1] in ("f", "g", "w"):        # female, girls, women
-        return "F"
-    if text[:1] in ("m", "b"):             # male, boys, men
-        return "M"
-    return None                             # open, mixed, unknown
+def _gender_letter(event: models.MeetEvent) -> Optional[str]:
+    """'F' or 'M' for a girls' or boys' event (from its gender or its name,
+    so "Open/Male" is the boys'); None for open, mixed or unknown."""
+    gender = event_gender(event)
+    return gender if gender in ("F", "M") else None
 
 
 def _timetable_days(meet: models.Meet, db: DBSession) -> list:
@@ -1284,7 +1292,7 @@ def _timetable_days(meet: models.Meet, db: DBSession) -> list:
         models.MeetSession, models.MeetEvent.meet_session_id == models.MeetSession.id,
     ).filter(models.MeetEvent.meet_id == meet.id, models.MeetSession.date.isnot(None)).all()
     return [
-        (event.canonical_event, _gender_letter(event.gender), (event.round or "")[:1].upper(), day)
+        (event.canonical_event, _gender_letter(event), (event.round or "")[:1].upper(), day)
         for event, day in rows
     ]
 

@@ -673,7 +673,8 @@ def get_messages(thread_id: Optional[int] = None, db: DBSession = Depends(get_db
     msgs = q.order_by(models.CoachAIMessage.id.desc()).limit(200).all()
     msgs.reverse()
     return [{"id": m.id, "role": m.role, "message": m.message, "created_at": m.created_at,
-             "speaker": m.speaker, "links": m.links or [], "note_ids": m.note_ids or []} for m in msgs]
+             "speaker": m.speaker, "links": m.links or [], "note_ids": m.note_ids or [],
+             "panels": m.panels or []} for m in msgs]
 
 
 _REGISTER_MONTHS = {
@@ -1067,13 +1068,14 @@ def _cancellation_reply(result: dict) -> str:
 
 
 def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, topics: set, thread_obj,
-                         system_stable: str, system_tail: list, brief: bool) -> dict:
+                         system_stable: str, system_tail: list, brief: bool, image: Optional[dict] = None) -> dict:
     """The coach's message answered by the member of staff whose job it is."""
     from backend.services import staff_meeting
     from backend.services.staff_room import note_out
 
     messages = staff_meeting.history_for_model(recent)
-    lead = staff_meeting.choose_lead(db, text, messages[:-1], staff_meeting.last_speaker(db, thread_id))
+    said = f"{text} [with a photo attached]" if image else text
+    lead = staff_meeting.choose_lead(db, said, messages[:-1], staff_meeting.last_speaker(db, thread_id))
     route = choose_agent_route(text, topics, thread_obj.thread_type if thread_obj else None)
     # Anyone who can change records or write sessions thinks with the full model.
     model = FAST_MODEL if route.tier == "fast" and lead == staff_meeting.DESK else MODEL
@@ -1081,11 +1083,12 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
     result = staff_meeting.run_turn(
         db, role=lead, text=text, thread_id=thread_id, messages=messages,
         system_stable=system_stable, system_tail=system_tail, model=model, effort=effort,
-        max_tokens=900 if brief else 1600, brief=brief,
+        max_tokens=900 if brief else 1600, brief=brief, image=image,
     )
     reply_row = models.CoachAIMessage(role="assistant", message=result["reply"], thread_id=thread_id,
                                       speaker=result["speaker"], links=result["links"] or None,
-                                      note_ids=[n.id for n in result["notes"]] or None)
+                                      note_ids=[n.id for n in result["notes"]] or None,
+                                      panels=result["panels"] or None)
     db.add(reply_row)
     db.commit()
     swimmers = db.query(models.Swimmer).filter(models.Swimmer.id.in_(result["swimmer_ids"])).all() \
@@ -1096,6 +1099,7 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
         "note_ids": [n.id for n in result["notes"]],
         "speaker": result["speaker"],
         "links": result["links"],
+        "panels": result["panels"],
         "staff_notes": [note_out(n) for n in result["notes"]],
         "context_injected": [s.name for s in swimmers],
         "topics_detected": sorted(topics),
@@ -2008,6 +2012,7 @@ async def send_message_with_image(
     message: str = Form(default=""),
     image: UploadFile = File(...),
     thread_id: Optional[int] = Form(default=None),
+    brief: bool = Form(default=False),
     db: DBSession = Depends(get_db),
 ):
     """Send a message with an attached image. Claude reads the image inline."""
@@ -2035,6 +2040,21 @@ async def send_message_with_image(
     )
     recent.reverse()
     history = [{"role": m.role, "content": m.message} for m in recent[:-1]]  # exclude the message we just added
+
+    # In the general chat a photo goes to whoever's job it is, like any message:
+    # Jess writes a whiteboard session in, Rhys records a results sheet.
+    from backend.services import staff_meeting
+    planning_thread = thread_obj and thread_obj.thread_type in ("season_plan", "athlete_planning")
+    if not planning_thread and staff_meeting.staff_meeting_enabled():
+        system_tail = [f"TODAY: {date.today().strftime('%A %d %B %Y')}"]
+        memory = _thread_memory(thread_obj, recent, db, history_limit)
+        if memory:
+            system_tail.append(f"---\n{memory}")
+        return _staff_meeting_reply(
+            db, text=text, thread_id=thread_id, recent=recent, topics=detect_topics(text, history[-6:]),
+            thread_obj=thread_obj, system_stable=get_system_prompt(db), system_tail=system_tail,
+            brief=brief, image={"media_type": media_type, "data": image_b64},
+        )
 
     # Always inject session writing context for photo messages
     slot_hint = extract_slot_hint(text)

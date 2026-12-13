@@ -12,7 +12,8 @@ from backend import models  # noqa: E402
 from backend.database import SessionLocal, engine  # noqa: E402
 from backend.services.claude_service import execute_tool, match_meets, match_swimmers  # noqa: E402
 from backend.services.event_normalizer import (  # noqa: E402
-    canonicalize_event, recanonicalise_events, sync_meet_session_events, upsert_meet_entry,
+    canonicalize_event, gender_of, recanonicalise_events, relink_all_meet_entries,
+    sync_meet_session_events, upsert_meet_entry,
 )
 from backend.tests import reset_database  # noqa: E402
 
@@ -23,6 +24,102 @@ class EventSpellingTests(unittest.TestCase):
             self.assertEqual(canonicalize_event(name), "100 individual medley", name)
         self.assertEqual(canonicalize_event("Open/Male 50m Butterfly"), "50 butterfly")
         self.assertEqual(canonicalize_event("Mixed 4x50 Medley Relay"), "4x50 medley relay")
+
+    def test_gender_is_read_from_the_field_or_the_event_name(self):
+        for value, expected in (
+            ("F", "F"), ("M", "M"), ("Female", "F"), ("Girls", "F"), ("Open/Male", "M"),
+            ("Female 50m Freestyle", "F"), ("Open/Male 100 I.M", "M"), ("Boys 200 Fly", "M"),
+            ("Open 400 Free", "O"), ("Mixed 4x50 Medley Relay", "O"), ("Girls/Boys 50 Free", "O"),
+            ("50 Freestyle", None), ("", None), (None, None),
+        ):
+            self.assertEqual(gender_of(value), expected, value)
+
+
+class GirlsAndBoysEventsOnDifferentDaysTests(unittest.TestCase):
+    """A timetable lists "Female 50 Free" on Friday and "Open/Male 50 Free" on
+    Saturday: a girl's entry goes on Friday, a boy's on Saturday."""
+    @classmethod
+    def setUpClass(cls):
+        models.Base.metadata.create_all(bind=engine)
+
+    def setUp(self):
+        reset_database()
+        self.db = SessionLocal()
+        start = date.today() + timedelta(days=4)
+        self.boy = models.Swimmer(name="Benedict Example", gender="M", squad="Silver 1", status="active", active=True)
+        self.girl = models.Swimmer(name="Harriet Sample", gender="F", squad="Silver 1", status="active", active=True)
+        self.db.add_all([self.boy, self.girl])
+        self.meet = models.Meet(name="National Winter Champs", date=start, date_to=start + timedelta(days=3))
+        self.db.add(self.meet)
+        self.db.flush()
+        days = []
+        # The girls' events come first in each session, so "take the first" would be wrong for boys.
+        for offset, name, events in (
+            (0, "Thursday AM", [{"name": "Female 50m Butterfly"}, {"name": "Open/Male 100 I.M"}]),
+            (1, "Friday AM", [{"name": "Female 50m Freestyle"}, {"name": "Female 100m Backstroke"}]),
+            (2, "Saturday AM", [{"name": "Female 100 I.M"}, {"name": "Open/Male 50m Freestyle"},
+                                {"name": "Open/Male 100m Backstroke"}]),
+            (3, "Sunday AM", [{"name": "Open/Male 50m Butterfly", "gender": "Open/Male"}]),
+        ):
+            session = models.MeetSession(meet_id=self.meet.id, name=name, date=start + timedelta(days=offset),
+                                         order_index=offset, events=events)
+            self.db.add(session)
+            days.append(session)
+        self.db.flush()
+        for session in days:
+            sync_meet_session_events(session, self.db)
+        for event in ("50 Freestyle", "100 Individual Medley", "100 Backstroke", "50 Butterfly"):
+            upsert_meet_entry(self.meet.id, self.boy.id, event, self.db)
+            upsert_meet_entry(self.meet.id, self.girl.id, event, self.db)
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    def days_for(self, swimmer):
+        entries = self.db.query(models.MeetEntry).filter_by(meet_id=self.meet.id, swimmer_id=swimmer.id).all()
+        return {e.event_name: e.meet_event.meet_session.name if e.meet_event else None for e in entries}
+
+    def test_each_swimmer_is_on_their_own_gender_s_day(self):
+        self.assertEqual(self.days_for(self.girl), {
+            "50 Freestyle": "Friday AM", "100 Individual Medley": "Saturday AM",
+            "100 Backstroke": "Friday AM", "50 Butterfly": "Thursday AM",
+        })
+        self.assertEqual(self.days_for(self.boy), {
+            "50 Freestyle": "Saturday AM", "100 Individual Medley": "Thursday AM",
+            "100 Backstroke": "Saturday AM", "50 Butterfly": "Sunday AM",
+        })
+
+    def test_the_schedule_the_staff_read_has_the_right_days(self):
+        result = json.loads(execute_tool("get_meet", {"meet_id": self.meet.id, "swimmer_id": self.boy.id}, self.db))
+        races = result["swimmers"][0]["races"]
+        self.assertEqual([(r["event"], r["session"]) for r in races], [
+            ("100 Individual Medley", "Thursday AM"), ("50 Freestyle", "Saturday AM"),
+            ("100 Backstroke", "Saturday AM"), ("50 Butterfly", "Sunday AM"),
+        ])
+
+    def test_no_event_for_the_swimmer_s_gender_means_no_day_not_the_wrong_day(self):
+        sunday = self.db.query(models.MeetSession).filter_by(name="Sunday AM").one()
+        friday = self.db.query(models.MeetSession).filter_by(name="Friday AM").one()
+        friday.events = [{"name": "Female 50m Freestyle"}]
+        sunday.events = [{"name": "Female 200m Breaststroke"}]
+        self.db.flush()
+        sync_meet_session_events(friday, self.db)
+        sync_meet_session_events(sunday, self.db)
+        upsert_meet_entry(self.meet.id, self.boy.id, "200 Breaststroke", self.db)
+        self.db.flush()
+        self.assertIsNone(self.days_for(self.boy)["200 Breaststroke"])
+        self.assertEqual(self.days_for(self.girl)["50 Freestyle"], "Friday AM")
+
+    def test_links_made_by_the_old_rule_are_corrected(self):
+        saturday_free = self.db.query(models.MeetEvent).filter_by(name="Open/Male 50m Freestyle").one()
+        entry = self.db.query(models.MeetEntry).filter_by(swimmer_id=self.girl.id, event_name="50 Freestyle").one()
+        entry.meet_event_id = saturday_free.id
+        self.db.commit()
+        self.assertGreaterEqual(relink_all_meet_entries(self.db), 1)
+        self.db.commit()
+        self.assertEqual(self.days_for(self.girl)["50 Freestyle"], "Friday AM")
+        self.assertEqual(relink_all_meet_entries(self.db), 0)
 
 
 class ChatMeetScheduleTests(unittest.TestCase):

@@ -27,6 +27,7 @@ import PlanningWorkspace from './pages/PlanningWorkspace'
 import SessionPrint from './pages/SessionPrint'
 import SwimmerPlanPrint from './pages/SwimmerPlanPrint'
 import TargetSetPrint from './pages/TargetSetPrint'
+import MeetDaySheet from './pages/MeetDaySheet'
 import Login from './pages/Login'
 import ProfileWizard from './pages/ProfileWizard'
 import AssistantInbox from './pages/AssistantInbox'
@@ -271,6 +272,7 @@ export default function App() {
         <Route path="/sessions/:id/print" element={<RequireAuth><SessionPrint /></RequireAuth>} />
         <Route path="/swimmer-plans/:planId/print" element={<RequireAuth><SwimmerPlanPrint /></RequireAuth>} />
         <Route path="/targets/:id/print" element={<RequireAuth><TargetSetPrint /></RequireAuth>} />
+        <Route path="/meets/:id/day-sheet" element={<RequireAuth><MeetDaySheet /></RequireAuth>} />
         <Route path="*" element={
           <RequireAuth>
             <AppHeader wide={wide} />

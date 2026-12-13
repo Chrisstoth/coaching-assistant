@@ -38,12 +38,25 @@ function ActionPreview({ note, onChanged, onActed }) {
     setBusy(false)
   }
 
+  const takeBack = async () => {
+    if (!window.confirm('Undo this? Everything it changed goes back as it was.')) return
+    setBusy(true)
+    try {
+      await api.undoStaffAction(note.id)
+      if (onActed) onActed()
+      onChanged()
+    } catch (e) {
+      alert("Couldn't undo it: " + e.message)
+    }
+    setBusy(false)
+  }
+
   const status = note.action_status
   return (
     <div className={`rounded-xl px-3 py-2 space-y-1.5 border ${
       status === 'applied' ? 'border-green-700/60 bg-green-950/30'
         : status === 'failed' ? 'border-red-700/60 bg-red-950/30'
-        : status === 'declined' || status === 'superseded' ? 'border-pool-700 bg-pool-900/40 opacity-70'
+        : status === 'declined' || status === 'superseded' || status === 'undone' ? 'border-pool-700 bg-pool-900/40 opacity-70'
         : 'border-accent-700/60 bg-accent-900/25'
     }`}>
       {status === 'applied' && (
@@ -76,6 +89,13 @@ function ActionPreview({ note, onChanged, onActed }) {
         </div>
       )}
       {status === 'applied' && note.action_result && <p className="text-xs text-green-300">{note.action_result}</p>}
+      {status === 'applied' && note.can_undo && (
+        <button onClick={takeBack} disabled={busy}
+          className="text-xs text-pool-300 underline underline-offset-2 disabled:opacity-40">
+          {busy ? 'Undoing…' : 'Undo'}
+        </button>
+      )}
+      {status === 'undone' && <p className="text-xs text-pool-400">Undone. Everything it changed was put back.</p>}
       {status === 'failed' && <p className="text-xs text-red-300">Couldn't do it: {note.action_result}</p>}
       {status === 'declined' && <p className="text-xs text-pool-500">You said not now. Nothing was saved.</p>}
     </div>

@@ -1429,6 +1429,7 @@ def note_out(note: models.StaffNote) -> dict:
         "proposed_action": {k: v for k, v in (note.proposed_action or {}).items() if k != "payload"} or None,
         "action_status": note.action_status,
         "action_result": note.action_result,
+        "can_undo": note.action_status == "applied" and bool(note.undo),
         "options": note.options or None,
         "decision": note.decision,
         "decided_at": note.decided_at.isoformat() if note.decided_at else None,
@@ -1465,6 +1466,27 @@ def staff_context_lines(db: DBSession, thread_id: Optional[int] = None,
     return lines
 
 
+def undo_action(db: DBSession, note_id: int):
+    """The coach took back a card they ticked: put everything it changed back."""
+    from backend.services.undo import UndoError, undo
+    note = db.query(models.StaffNote).filter(models.StaffNote.id == note_id).first()
+    if not note:
+        return None
+    if note.action_status != "applied" or not note.undo:
+        raise UndoError("This one can't be undone")
+    try:
+        undo(db, note.undo)
+    except UndoError:
+        db.rollback()
+        raise
+    note = db.query(models.StaffNote).filter(models.StaffNote.id == note_id).first()
+    note.action_status = "undone"
+    note.action_result = "Undone - put back as it was."
+    note.undo = None
+    db.commit()
+    return note
+
+
 def apply_action(db: DBSession, note_id: int) -> tuple:
     """The coach approved a proposal: do it, then hand the consequence on.
 
@@ -1477,8 +1499,10 @@ def apply_action(db: DBSession, note_id: int) -> tuple:
         return note, []
     if note.action_status != "proposed":
         return note, []
+    from backend.services.undo import Recorder
     try:
-        result, handoff = execute(note.proposed_action, note.role, db)
+        with Recorder(db) as recorder:
+            result, handoff = execute(note.proposed_action, note.role, db)
     except ActionError as exc:
         note.action_status = "failed"
         note.action_result = str(exc)
@@ -1495,6 +1519,7 @@ def apply_action(db: DBSession, note_id: int) -> tuple:
     note.action_status = "applied"
     note.action_result = result
     note.status = "resolved"
+    note.undo = recorder.log()
     db.commit()
 
     follow_ups = []

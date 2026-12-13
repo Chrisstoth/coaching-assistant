@@ -666,6 +666,29 @@ class SwimmerLoadEvent(Base):
     swimmer = relationship("Swimmer", back_populates="load_events")
 
 
+class Job(Base):
+    """Something said in passing that is for later, so nothing is lost: for the
+    coach ("message Ben's mum") or for one of the staff ("Rhys: county relay
+    entries, due Friday"). Shown on Home; the staff see their own and pick them
+    up when they are relevant."""
+    __tablename__ = "jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    detail = Column(Text, nullable=True)
+    owner = Column(String, nullable=False, default="coach", index=True)   # coach or a ROSTER key
+    due = Column(Date, nullable=True)
+    status = Column(String, nullable=False, default="open", index=True)   # open / done / dropped
+    swimmer_ids = Column(JSON, nullable=True)
+    meet_id = Column(Integer, ForeignKey("meets.id", ondelete="SET NULL"), nullable=True)
+    session_id = Column(Integer, ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True)
+    thread_id = Column(Integer, ForeignKey("ai_threads.id", ondelete="SET NULL"), nullable=True)
+    added_by = Column(String, nullable=True)                              # who put it on the list
+    done_note = Column(Text, nullable=True)
+    done_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class SwimmerCurrentNote(Base):
     """
     Something about a swimmer that holds *right now* and changes how they train:
@@ -1094,6 +1117,7 @@ class CoachAIMessage(Base):
     speaker = Column(String, nullable=True)              # the member of staff who answered (a ROSTER key)
     links = Column(JSON, nullable=True)                  # [{label, to}] buttons to pages of the app
     note_ids = Column(JSON, nullable=True)               # staff notes (cards, a colleague's answer) from this reply
+    panels = Column(JSON, nullable=True)                 # tables the app built from its data (panels.py)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     thread = relationship("AIThread", back_populates="messages")
@@ -1269,7 +1293,8 @@ class StaffNote(Base):
     # Something the specialist proposes to change. Nothing happens until the
     # coach approves it; the result of doing it is kept alongside.
     proposed_action = Column(JSON, nullable=True)
-    action_status = Column(String, nullable=True)         # proposed / applied / declined / failed
+    action_status = Column(String, nullable=True)         # proposed / applied / declined / failed / undone
+    undo = Column(JSON, nullable=True)                    # what the card changed, to put back (undo.py)
     # Live comments in the Session Builder: the line a comment is pinned to, whether it is a
     # safety flag (can be acknowledged, never switched off) or a preference, and whether the
     # coach found it useful. Workers are judged on usefulness, not on agreement.

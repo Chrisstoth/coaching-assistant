@@ -1051,6 +1051,10 @@ export default function MeetDetail() {
                 {daysUntil === 0 ? 'Today' : daysUntil === 1 ? 'Tomorrow' : `${daysUntil} days`}
               </span>
             )}
+            <Link to={`/meets/${meet.id}/day-sheet`}
+              className="text-xs bg-accent-500/20 text-accent-300 rounded px-2.5 py-0.5 font-medium">
+              Day sheet
+            </Link>
           </div>
         </div>
       </div>

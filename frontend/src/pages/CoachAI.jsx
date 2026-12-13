@@ -13,6 +13,7 @@ import {
   recentConversations, relativeTime, startSuggestions,
 } from '../chatStart'
 import StaffVoices, { StaffThinking } from '../components/StaffVoices'
+import ReplyPanels from '../components/ReplyPanels'
 import { chatTimeline, replyTopic, staffLabel, staffStyle } from '../staffRoom'
 
 // The page fills the space between the header and the bottom bar, so the
@@ -568,6 +569,7 @@ export default function CoachAI() {
       const reply = {
         role: 'assistant', message: res.reply, id: res.message_id || `reply-${Date.now()}`,
         speaker: res.speaker || null, links: res.links || [], note_ids: res.note_ids || [],
+        panels: res.panels || [],
       }
       // A staff reply is reloaded with the rest, so the conversation and what
       // the staff say next share the server's clock.
@@ -898,6 +900,7 @@ export default function CoachAI() {
           )}
         </div>
       </div>
+      {m.panels?.length > 0 && <ReplyPanels panels={m.panels} />}
       {m.links?.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pl-1">
           {m.links.map(link => (
