@@ -1068,27 +1068,39 @@ def _cancellation_reply(result: dict) -> str:
 
 
 def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, topics: set, thread_obj,
-                         system_stable: str, system_tail: list, brief: bool, image: Optional[dict] = None) -> dict:
+                         system_stable: str, system_tail: list, brief: bool, image: Optional[dict] = None,
+                         picked: Optional[list] = None, joining: Optional[str] = None) -> dict:
     """The coach's message answered by the member of staff whose job it is."""
     from backend.services import staff_meeting
     from backend.services.staff_room import note_out
 
     messages = staff_meeting.history_for_model(recent)
     said = f"{text} [with a photo attached]" if image else text
-    lead = staff_meeting.choose_lead(db, said, messages[:-1], staff_meeting.last_speaker(db, thread_id))
+    up_next: list = []
+    if joining:
+        lead = joining
+    elif picked:
+        lead, *up_next = staff_meeting.speakers_for(db, said, picked)
+    else:
+        lead = staff_meeting.choose_lead(db, said, messages[:-1], staff_meeting.last_speaker(db, thread_id))
     route = choose_agent_route(text, topics, thread_obj.thread_type if thread_obj else None)
     # Anyone who can change records or write sessions thinks with the full model.
     model = FAST_MODEL if route.tier == "fast" and lead == staff_meeting.DESK else MODEL
     effort = PLANNING_EFFORT if lead in ("planner", "sessions") and model == MODEL else None
+    # With staff ticked, whoever answers may suggest one more: once per question.
+    can_suggest = [k for k in staff_meeting.ROLE_ORDER if k not in picked] \
+        if picked and not staff_meeting.suggested_since_asked(recent) else []
     result = staff_meeting.run_turn(
         db, role=lead, text=text, thread_id=thread_id, messages=messages,
         system_stable=system_stable, system_tail=system_tail, model=model, effort=effort,
-        max_tokens=900 if brief else 1600, brief=brief, image=image,
+        max_tokens=900 if brief else 1600, brief=brief, image=image, picked=picked,
+        can_suggest=can_suggest,
     )
     reply_row = models.CoachAIMessage(role="assistant", message=result["reply"], thread_id=thread_id,
                                       speaker=result["speaker"], links=result["links"] or None,
                                       note_ids=[n.id for n in result["notes"]] or None,
-                                      panels=result["panels"] or None)
+                                      panels=result["panels"] or None,
+                                      depth="full" if joining else None)
     db.add(reply_row)
     db.commit()
     swimmers = db.query(models.Swimmer).filter(models.Swimmer.id.in_(result["swimmer_ids"])).all() \
@@ -1102,7 +1114,9 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
         "panels": result["panels"],
         "staff_notes": [note_out(n) for n in result["notes"]],
         "context_injected": [s.name for s in swimmers],
-        "topics_detected": sorted(topics),
+        # "register" would make the page open one; the staff handle that here.
+        "topics_detected": sorted(topics - {"register"}),
+        "up_next": up_next,
         "suggested_action": None,
         "intent": {"type": "staff_meeting", "lead": lead},
         "saved_benchmarks": [],
@@ -1111,6 +1125,75 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
         "model_route": {"tier": route.tier, "reason": f"staff_meeting:{lead}", "model": model},
         "tools_called": result["tools_called"],
     }
+
+
+def _general_system(db: DBSession, brief: bool) -> str:
+    system = get_system_prompt(
+        db,
+        include_squad_snapshot=False,
+        include_recent_sessions=False,
+        include_active_notes=False,
+        include_approaching_targets=False,
+    )
+    if brief:
+        system += "\n\nPOOLSIDE MODE: The coach is at the pool. Keep all responses under 5 sentences. Use bullet points. Lead with the most actionable finding. No background context, no caveats unless critical."
+    return system
+
+
+@router.post("/messages/join")
+def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
+    """The next member of staff the coach ticked answers the same message."""
+    from backend.services import staff_meeting
+    thread_id = body.get("thread_id")
+    brief = bool(body.get("brief", False))
+    role = staff_meeting.picked_roles([body.get("role")])
+    thread_obj = db.query(models.AIThread).filter(models.AIThread.id == thread_id).first() if thread_id else None
+    if not role or not thread_obj:
+        raise HTTPException(status_code=400, detail="A conversation and a member of staff are required")
+
+    history_limit = _history_limit_for_thread(thread_obj)
+    recent = (
+        db.query(models.CoachAIMessage)
+        .filter(models.CoachAIMessage.thread_id == thread_id)
+        .order_by(models.CoachAIMessage.id.desc())
+        .limit(history_limit)
+        .all()
+    )
+    recent.reverse()
+    asked = next((m for m in reversed(recent) if m.role == "user"), None)
+    if not asked:
+        raise HTTPException(status_code=400, detail="There is nothing to answer yet")
+
+    system_tail = [f"TODAY: {date.today().strftime('%A %d %B %Y')}"]
+    memory = _thread_memory(thread_obj, recent, db, history_limit)
+    if memory:
+        system_tail.append(f"---\n{memory}")
+    system_stable = _general_system(db, brief)
+    # Most second opinions need no tools. Only someone missing a fact does the
+    # full job.
+    picked = staff_meeting.picked_roles(body.get("staff")) or role
+    suggested = staff_meeting.suggested_since_asked(recent)
+    short = staff_meeting.second_opinion(
+        db, role=role[0], thread_id=thread_id, rows=recent, system_stable=system_stable,
+        system_tail=system_tail, invited=role[0] in suggested,
+        can_suggest=[] if suggested else [k for k in staff_meeting.ROLE_ORDER if k not in picked])
+    if short["choice"] != "full":
+        reply_row = models.CoachAIMessage(role="assistant", message=short["reply"], thread_id=thread_id,
+                                          speaker=role[0], depth=short["choice"],
+                                          links=[short["suggestion"]] if short.get("suggestion") else None)
+        db.add(reply_row)
+        db.commit()
+        return {"reply": short["reply"], "message_id": reply_row.id, "speaker": role[0],
+                "depth": short["choice"], "links": reply_row.links or [], "panels": [], "note_ids": [], "staff_notes": [],
+                "up_next": []}
+    if short["need"]:
+        system_tail.append(f"You asked to look this up before answering: {short['need']}")
+    return _staff_meeting_reply(
+        db, text=asked.message, thread_id=thread_id, recent=recent,
+        topics=detect_topics(asked.message, []), thread_obj=thread_obj,
+        system_stable=system_stable, system_tail=system_tail, brief=brief,
+        picked=picked, joining=role[0],
+    )
 
 
 @router.post("/messages")
@@ -1142,9 +1225,16 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
     messages = [{"role": m.role, "content": m.message} for m in recent]
     topics = detect_topics(text, messages[:-1])
 
+    # Staff the coach ticked. Asking them is a conversation, so it never falls
+    # into the register or cancellation shortcuts below.
+    from backend.services import staff_meeting
+    planning = thread_obj and thread_obj.thread_type in ("season_plan", "athlete_planning")
+    picked = [] if planning or not staff_meeting.staff_meeting_enabled() \
+        else staff_meeting.picked_roles(body.get("staff"))
+
     # Cancellation is deterministic and confirmation-gated: chat resolves the
     # occurrence, then the shared calendar dialog performs the actual change.
-    if _is_session_cancellation_request(text):
+    if not picked and _is_session_cancellation_request(text):
         cancellation_data = _resolve_cancellation_request(text, db)
         reply = _cancellation_reply(cancellation_data)
         db.add(models.CoachAIMessage(role="assistant", message=reply, thread_id=thread_id))
@@ -1166,7 +1256,7 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
 
     # Registers are deterministic application state, not a question for the
     # language model. Resolve the exact date/slot and return the register card.
-    if "register" in topics:
+    if not picked and "register" in topics:
         register_data = _resolve_register_request(text, db)
         reply = _register_reply(register_data)
         db.add(models.CoachAIMessage(role="assistant", message=reply, thread_id=thread_id))
@@ -1196,15 +1286,7 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
         from backend.services.claude_service import get_athlete_plan_system_prompt
         system = get_athlete_plan_system_prompt(db)
     else:
-        system = get_system_prompt(
-            db,
-            include_squad_snapshot=False,
-            include_recent_sessions=False,
-            include_active_notes=False,
-            include_approaching_targets=False,
-        )
-        if brief:
-            system += "\n\nPOOLSIDE MODE: The coach is at the pool. Keep all responses under 5 sentences. Use bullet points. Lead with the most actionable finding. No background context, no caveats unless critical."
+        system = _general_system(db, brief)
 
     # Everything appended from here changes between turns — the rolling memory
     # grows, resolved identities follow whoever was named. Kept apart from the
@@ -1223,11 +1305,10 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
 
     # The general chat is a staff meeting: whoever's job it is answers, with
     # their tools, cards and buttons. No keyword routing.
-    from backend.services import staff_meeting
     if not is_season_plan_thread and not is_athlete_plan_thread and staff_meeting.staff_meeting_enabled():
         return _staff_meeting_reply(
             db, text=text, thread_id=thread_id, recent=recent, topics=topics, thread_obj=thread_obj,
-            system_stable=system_stable, system_tail=system_tail, brief=brief,
+            system_stable=system_stable, system_tail=system_tail, brief=brief, picked=picked,
         )
 
     # Build thread context string to pass to specialist skills
@@ -2013,6 +2094,7 @@ async def send_message_with_image(
     image: UploadFile = File(...),
     thread_id: Optional[int] = Form(default=None),
     brief: bool = Form(default=False),
+    staff: str = Form(default=""),
     db: DBSession = Depends(get_db),
 ):
     """Send a message with an attached image. Claude reads the image inline."""
@@ -2054,6 +2136,7 @@ async def send_message_with_image(
             db, text=text, thread_id=thread_id, recent=recent, topics=detect_topics(text, history[-6:]),
             thread_obj=thread_obj, system_stable=get_system_prompt(db), system_tail=system_tail,
             brief=brief, image={"media_type": media_type, "data": image_b64},
+            picked=staff_meeting.picked_roles(staff),
         )
 
     # Always inject session writing context for photo messages

@@ -1475,7 +1475,10 @@ def undo_action(db: DBSession, note_id: int):
     if note.action_status != "applied" or not note.undo:
         raise UndoError("This one can't be undone")
     try:
-        undo(db, note.undo)
+        if "move" in note.undo:
+            _move_back(db, note)
+        else:
+            undo(db, note.undo)
     except UndoError:
         db.rollback()
         raise
@@ -1485,6 +1488,21 @@ def undo_action(db: DBSession, note_id: int):
     note.undo = None
     db.commit()
     return note
+
+
+def _move_back(db: DBSession, note: models.StaffNote) -> None:
+    """Undo a session move by moving the plan back where it was."""
+    from backend.services.staff_actions import ActionError, move_back, moved_to, execute
+    from backend.services.undo import UndoError
+    action = note.proposed_action or {}
+    session = moved_to(action, db)
+    if not session:
+        raise UndoError("That plan has been moved or removed since")
+    back = {"type": "move_session", "payload": {"session_id": session.id, **note.undo["move"]}}
+    try:
+        execute(back, note.role, db)
+    except ActionError as exc:
+        raise UndoError(str(exc))
 
 
 def apply_action(db: DBSession, note_id: int) -> tuple:
@@ -1500,6 +1518,10 @@ def apply_action(db: DBSession, note_id: int) -> tuple:
     if note.action_status != "proposed":
         return note, []
     from backend.services.undo import Recorder
+    from backend.services.staff_actions import move_back
+    # A move rewrites records in bulk, which the recorder can't follow.
+    back = move_back(note.proposed_action, db) if note.proposed_action.get("type") == "move_session" else None
+    is_move = note.proposed_action.get("type") == "move_session"
     try:
         with Recorder(db) as recorder:
             result, handoff = execute(note.proposed_action, note.role, db)
@@ -1519,7 +1541,7 @@ def apply_action(db: DBSession, note_id: int) -> tuple:
     note.action_status = "applied"
     note.action_result = result
     note.status = "resolved"
-    note.undo = recorder.log()
+    note.undo = ({"move": back} if back else None) if is_move else recorder.log()
     db.commit()
 
     follow_ups = []

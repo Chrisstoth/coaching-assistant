@@ -12,9 +12,10 @@ import {
   PLANNING_THREADS, TRY_ASKING, actionCopy, conversationName, conversationTitle,
   recentConversations, relativeTime, startSuggestions,
 } from '../chatStart'
-import StaffVoices, { StaffThinking } from '../components/StaffVoices'
+import StaffVoices, { AllAtOnce, StaffThinking } from '../components/StaffVoices'
 import ReplyPanels from '../components/ReplyPanels'
-import { chatTimeline, replyTopic, staffLabel, staffStyle } from '../staffRoom'
+import StaffPicker, { StaffPickerBar } from '../components/StaffPicker'
+import { chatTimeline, replyTopic, staffLabel, staffStyle, toggleStaff } from '../staffRoom'
 
 // The page fills the space between the header and the bottom bar, so the
 // message box is always in reach and only the conversation scrolls.
@@ -35,6 +36,22 @@ function readPoolside() {
 
 function savePoolside(on) {
   try { localStorage.setItem(POOLSIDE_KEY, on ? '1' : '0') } catch { /* private window */ }
+}
+
+// Who the coach ticked, kept with each conversation.
+const STAFF_KEY = 'lanewatch.chat.staff'
+
+function readStaffPicks() {
+  try { return JSON.parse(localStorage.getItem(STAFF_KEY)) || {} } catch { return {} }
+}
+
+function saveStaffPick(threadId, picked) {
+  try {
+    const all = readStaffPicks()
+    if (picked.length) all[threadId] = picked
+    else delete all[threadId]
+    localStorage.setItem(STAFF_KEY, JSON.stringify(all))
+  } catch { /* private window */ }
 }
 
 const INTENT_LABELS = {
@@ -127,6 +144,11 @@ export default function CoachAI() {
   const [staffThinking, setStaffThinking] = useState(false)
   const activeThreadRef = useRef(null)
 
+  // Staff the coach ticked for this conversation, and who is answering now.
+  const [pickedStaff, setPickedStaff] = useState([])
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [answering, setAnswering] = useState(null)
+
   const fileInputRef = useRef(null)
   const textareaRef = useRef(null)
   const listRef = useRef(null)
@@ -195,6 +217,7 @@ export default function CoachAI() {
     activeThreadRef.current = threadId
     setMessages([])
     setStaffNotes([])
+    setPickedStaff(readStaffPicks()[threadId] || [])
     setThreadLoading(true)
     const token = ++loadToken.current
     api.getAIChatMessages(threadId)
@@ -216,6 +239,7 @@ export default function CoachAI() {
     setActiveThreadId(null)
     activeThreadRef.current = null
     setStaffNotes([])
+    setPickedStaff([])
     setMessages([])
     setThreadLoading(false)
     setVoiceNote('')
@@ -505,6 +529,48 @@ export default function CoachAI() {
     setStaffThinking(false)
   }
 
+  const pickStaff = (picked) => {
+    setPickedStaff(picked)
+    if (activeThreadId) saveStaffPick(activeThreadId, picked)
+  }
+
+  // The rest of the ticked staff answer one at a time, so each reply shows as
+  // soon as it is ready.
+  const hearFrom = async (roles, staff, threadId) => {
+    for (const role of roles) {
+      if (activeThreadRef.current !== threadId) break
+      setAnswering(role)
+      scrollMode.current = 'bottom'
+      try {
+        const res = await api.joinAIChat(threadId, role, staff, poolside)
+        const stored = await api.getAIChatMessages(threadId)
+        if (activeThreadRef.current !== threadId) break
+        scrollMode.current = 'reply'
+        setMessages(stored)
+        const fresh = new Set((res.staff_notes || []).map(n => n.id))
+        if (fresh.size) setStaffNotes(previous => [...previous.filter(n => !fresh.has(n.id)), ...res.staff_notes])
+      } catch {
+        if (activeThreadRef.current !== threadId) break
+        setMessages(previous => [...previous, {
+          role: 'assistant', id: `missed-${role}-${Date.now()}`,
+          message: `${staffLabel(role)} couldn't answer just now. Ask again by name.`,
+        }])
+      }
+    }
+    setAnswering(null)
+  }
+
+  // A colleague one of the staff suggested: tick them and hear them on the
+  // same question.
+  const addSuggested = async (role) => {
+    if (sending || !activeThreadId) return
+    const staff = toggleStaff(pickedStaff, role)
+    pickStaff(staff)
+    setSending(true)
+    await hearFrom([role], staff, activeThreadId)
+    setSending(false)
+  }
+
   // `text` from a chip, the voice or a retry; nothing means what's in the box.
   const send = async (text, { image = null } = {}) => {
     const fromBox = text === undefined
@@ -544,6 +610,8 @@ export default function CoachAI() {
         threadId = thread.id
         setThreads(previous => [{ thread_type: 'general', message_count: 0, ...thread }, ...previous])
         setActiveThreadId(thread.id)
+        activeThreadRef.current = thread.id
+        saveStaffPick(thread.id, pickedStaff)
       } catch {
         markFailed(localId, msg, photo)
         setSending(false)
@@ -559,10 +627,12 @@ export default function CoachAI() {
     } : t)))
 
     const requestStartedAt = Date.now()
+    const threadType = threads.find(t => t.id === threadId)?.thread_type
+    const staff = PLANNING_THREADS[threadType] ? [] : pickedStaff
     try {
       const res = photo
-        ? await api.sendAIChatMessageWithImage(msg, photo.file, threadId, poolside)
-        : await api.sendAIChatMessage(msg, threadId, poolside)
+        ? await api.sendAIChatMessageWithImage(msg, photo.file, threadId, poolside, staff)
+        : await api.sendAIChatMessage(msg, threadId, poolside, null, staff)
       awakeAt.current = Date.now()
       setLastInjected(res.context_injected || [])
       scrollMode.current = 'reply'
@@ -581,7 +651,9 @@ export default function CoachAI() {
         setStaffNotes(previous => [...previous.filter(n => !fresh.has(n.id)), ...res.staff_notes])
       }
       await handleReplyExtras(res, { msg, displayMsg, threadId, history })
-      if (res.speaker) conveneOthers(msg, res.reply, res.speaker, threadId)
+      // With staff ticked, only they talk; otherwise the rest may add something.
+      if (res.up_next?.length) await hearFrom(res.up_next, staff, threadId)
+      else if (res.speaker && !staff.length) conveneOthers(msg, res.reply, res.speaker, threadId)
     } catch (e) {
       const recovered = await recoverSavedReply(threadId, msg, requestStartedAt, Boolean(photo))
       if (!recovered) markFailed(localId, msg, photo)
@@ -865,9 +937,13 @@ export default function CoachAI() {
   // ---- Drawing ----
 
   const activeThread = threads.find(t => t.id === activeThreadId) || null
+  const canPickStaff = !PLANNING_THREADS[activeThread?.thread_type]
   const actionCardClass = ACTION_COLOURS[suggestedAction ? (INTENT_LABELS[suggestedAction.type]?.colour || 'accent') : 'accent']
   const copy = actionCopy(suggestedAction)
   const lastReplyId = [...messages].reverse().find(m => m.role === 'assistant')?.id
+  // Suggestions only stand for the question just asked.
+  const lastAsked = messages.findLastIndex(m => m.role === 'user')
+  const openReplies = new Set(messages.slice(lastAsked + 1).map(m => m.id))
   const refreshStaff = () => loadStaff(activeThreadId)
   const showStart = !loading && !activeThreadId && messages.length === 0
   const listening = recording || transcribing
@@ -901,9 +977,21 @@ export default function CoachAI() {
         </div>
       </div>
       {m.panels?.length > 0 && <ReplyPanels panels={m.panels} />}
-      {m.links?.length > 0 && (
+      {openReplies.has(m.id) && (m.links || []).filter(l => l.ask && !pickedStaff.includes(l.ask)).map(l => (
+        <div key={l.ask} className="flex items-center gap-2 rounded-xl border border-pool-700 bg-pool-800 px-3 py-2">
+          <p className="flex-1 min-w-0 text-xs text-pool-300">
+            <span className="font-semibold" style={{ color: staffStyle(l.ask).colour }}>Bring in {staffStyle(l.ask).name}?</span>{' '}
+            {l.why}
+          </p>
+          <button type="button" onClick={() => addSuggested(l.ask)} disabled={sending}
+            className="shrink-0 text-xs font-semibold bg-accent-600 hover:bg-accent-500 rounded-lg px-3 py-1.5 disabled:opacity-40">
+            Add {staffStyle(l.ask).name}
+          </button>
+        </div>
+      ))}
+      {m.links?.some(l => l.to) && (
         <div className="flex flex-wrap gap-1.5 pl-1">
-          {m.links.map(link => (
+          {m.links.filter(l => l.to).map(link => (
             <button
               key={link.to}
               type="button"
@@ -918,6 +1006,7 @@ export default function CoachAI() {
       {own.length > 0 && (
         <div className="pl-3">
           <StaffVoices notes={own} onChanged={refreshStaff} onActed={refreshStaff} compact />
+          <div className="pt-2"><AllAtOnce notes={own} onChanged={refreshStaff} onActed={refreshStaff} /></div>
         </div>
       )}
       {m.failed && (
@@ -1087,6 +1176,7 @@ export default function CoachAI() {
             <div className="bg-pool-700 rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-2.5">
               <ThinkingDots />
               {waking && <span className="text-xs text-pool-400">Waking the server…</span>}
+              {answering && <span className="text-xs text-pool-400">{staffLabel(answering)} is answering…</span>}
             </div>
           </div>
         )}
@@ -1233,6 +1323,10 @@ export default function CoachAI() {
           </div>
         )}
 
+        {canPickStaff && !listening && (
+          <StaffPickerBar picked={pickedStaff} onOpen={() => setPickerOpen(true)} onChange={pickStaff} />
+        )}
+
         <div className="flex items-end gap-2">
           <div className={`flex-1 min-w-0 min-h-[44px] flex items-end rounded-3xl border transition-colors ${
             recording ? 'bg-red-950/40 border-red-700/60'
@@ -1329,6 +1423,10 @@ export default function CoachAI() {
           )}
         </div>
       </div>
+
+      {pickerOpen && (
+        <StaffPicker picked={pickedStaff} onChange={pickStaff} onClose={() => setPickerOpen(false)} />
+      )}
 
       {sheetOpen && (
         <ConversationsSheet

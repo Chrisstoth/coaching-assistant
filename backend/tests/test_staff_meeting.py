@@ -77,6 +77,202 @@ class StaffMeetingTests(unittest.TestCase):
         with patch("backend.services.staff_meeting._ask", return_value=None):
             self.assertEqual(staff_meeting.choose_lead(self.db, "hello", [], None), staff_meeting.DESK)
 
+    # -- picked by the coach -----------------------------------------------------
+
+    def test_the_ticked_staff_answer_in_turn_and_nobody_else_is_brought_in(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        seen = []
+
+        def model(**kw):
+            seen.append(kw)
+            if kw["operation"].startswith("staff_second_"):
+                return text_reply('{"choice": "view", "view": "I would test it first."}')
+            return text_reply(f"view {len(seen)}")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=model))
+        with TestClient(app) as http, patch("backend.services.claude_service.get_client", return_value=client), \
+                patch("backend.services.staff_meeting._ask") as chair:
+            h = {"Authorization": f"Bearer {http.post('/auth/login', json={'password': 'test-password'}).json()['token']}"}
+            thread = http.post("/ai-chat/threads", headers=h, json={}).json()["id"]
+            picked = ["analyst", "physiologist"]
+            first = http.post("/ai-chat/messages", headers=h, json={
+                "message": "How would you build back-end speed?", "thread_id": thread, "staff": picked}).json()
+            second = http.post("/ai-chat/messages/join", headers=h, json={
+                "thread_id": thread, "role": first["up_next"][0], "staff": picked}).json()
+        chair.assert_not_called()
+        self.assertEqual((first["speaker"], first["up_next"]), ("physiologist", ["analyst"]))
+        self.assertEqual((second["speaker"], second["up_next"]), ("analyst", []))
+        self.assertNotIn("tools", seen[1], "a second opinion carries no tools")
+        self.assertEqual((second["depth"], second["reply"], len(seen)), ("view", "I would test it first.", 2))
+        self.assertNotIn("ask_colleague", [t["name"] for t in seen[0]["tools"]])
+        rows = self.db.query(models.CoachAIMessage).order_by(models.CoachAIMessage.id).all()
+        self.assertEqual([r.speaker for r in rows], [None, "physiologist", "analyst"])
+
+    def test_a_second_opinion_can_stay_quiet_or_ask_to_do_the_full_job(self):
+        def ask(reply):
+            client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: text_reply(reply)))
+            with patch("backend.services.claude_service.get_client", return_value=client):
+                return staff_meeting.second_opinion(self.db, role="analyst", thread_id=None, rows=[],
+                                                    system_stable="principles", system_tail=[])
+
+        self.assertEqual(ask('{"choice": "quiet"}')["choice"], "quiet")
+        self.assertEqual(ask('{"choice": "full", "need": "last month of registers"}')["need"],
+                         "last month of registers")
+        self.assertEqual(ask("not json")["choice"], "full")
+
+    def test_asking_for_the_full_job_gets_the_tools(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        seen = []
+
+        def model(**kw):
+            seen.append(kw)
+            if kw["operation"].startswith("staff_second_"):
+                return text_reply('{"choice": "full", "need": "his splits"}')
+            return text_reply("Checked the splits.")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=model))
+        with TestClient(app) as http, patch("backend.services.claude_service.get_client", return_value=client):
+            h = {"Authorization": f"Bearer {http.post('/auth/login', json={'password': 'test-password'}).json()['token']}"}
+            thread = http.post("/ai-chat/threads", headers=h, json={}).json()["id"]
+            http.post("/ai-chat/messages", headers=h, json={
+                "message": "How is the back end?", "thread_id": thread, "staff": ["physiologist", "analyst"]})
+            out = http.post("/ai-chat/messages/join", headers=h, json={
+                "thread_id": thread, "role": "analyst", "staff": ["physiologist", "analyst"]}).json()
+        self.assertEqual(out["reply"], "Checked the splits.")
+        self.assertIn("tools", seen[-1])
+        self.assertIn("his splits", str(seen[-1]["system"]))
+        last = self.db.query(models.CoachAIMessage).order_by(models.CoachAIMessage.id.desc()).first()
+        self.assertEqual(last.depth, "full")
+
+    def test_a_colleague_can_be_suggested_once_and_answers_when_added(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        seen = []
+
+        def model(**kw):
+            seen.append(kw)
+            if kw["operation"].startswith("staff_second_"):
+                return text_reply('{"choice": "view", "view": "Agreed, with care."}')
+            if len(seen) == 1:
+                return tool_call("suggest_colleague", {"role": "planner", "reason": "Where the taper falls."})
+            return text_reply("Build it gradually.")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=model))
+        with TestClient(app) as http, patch("backend.services.claude_service.get_client", return_value=client):
+            h = {"Authorization": f"Bearer {http.post('/auth/login', json={'password': 'test-password'}).json()['token']}"}
+            thread = http.post("/ai-chat/threads", headers=h, json={}).json()["id"]
+            first = http.post("/ai-chat/messages", headers=h, json={
+                "message": "Back-end speed?", "thread_id": thread, "staff": ["physiologist"]}).json()
+            self.assertEqual(first["links"], [{"ask": "planner", "why": "Where the taper falls."}])
+            added = http.post("/ai-chat/messages/join", headers=h, json={
+                "thread_id": thread, "role": "planner", "staff": ["physiologist", "planner"]}).json()
+        self.assertEqual((added["speaker"], added["reply"], added["links"]), ("planner", "Agreed, with care.", []))
+        self.assertIn("asked for you by name", str(seen[-1]["system"]))
+        self.assertNotIn("suggest one colleague", str(seen[-1]["system"]), "one suggestion per question")
+
+    def test_a_session_card_can_be_read_before_it_is_written_in(self):
+        from backend.routers.staff import session_preview
+
+        session = self.add_session(self.today + timedelta(days=2), text="4x50 Free @1:00")
+        turn = self.turn(role="sessions")
+        turn.run("propose", {"action": {"type": "write_session", "session_id": session.id, "title": "Speed",
+                                        "blocks": [{"name": "Main", "text": "8x100 Free @1:30"}]}, "note": "x"})
+        seen = session_preview(turn.notes[0].id, self.db)
+        self.assertTrue(seen["draft"])
+        self.assertEqual(seen["sheet"]["title"], "Speed")
+        self.assertEqual(seen["sheet"]["blocks"][0]["metres"].replace(",", ""), "800")
+        self.assertIn("8", seen["sheet"]["blocks"][0]["lines"][0])
+        self.db.refresh(session)
+        self.assertIn("4", str(B.builder_for(self.db, session)["blocks"]))
+        self.assertNotIn("Speed", str(B.builder_for(self.db, session).get("title")), "nothing saved by looking")
+
+    def slots(self):
+        day = self.today + timedelta(days=(3 - self.today.weekday()) % 7 or 7)
+        am = models.PoolSlot(day_of_week=3, time="06:00", end_time="07:30", squad="Silver 1", active=True)
+        pm = models.PoolSlot(day_of_week=3, time="18:00", end_time="19:30", squad="Silver 1", active=True)
+        self.db.add_all([am, pm])
+        self.db.commit()
+        return day, am, pm
+
+    def move(self, session, asked=True):
+        turn = self.turn(role="sessions")
+        said = turn.run("propose", {"action": {"type": "move_session", "session_id": session.id, "start_time": "06:00"},
+                                    "note": "Saved to the wrong one.", "coach_asked": asked})
+        return turn, said
+
+    def written_on(self, day, slot):
+        from backend.services import session_moves
+        rows = self.db.query(models.Session).filter(models.Session.date == day,
+                                                    models.Session.pool_slot_id == slot.id).all()
+        return [s for s in rows if session_moves.is_written(s)]
+
+    def test_a_clean_move_happens_at_once_and_can_be_taken_back(self):
+        from backend.services.staff_room import undo_action
+
+        day, am, pm = self.slots()
+        session = self.add_session(day, "18:00", text="8x100 Free @1:30", slot_id=pm.id)
+        turn, said = self.move(session)
+        self.assertIn("Done", said)
+        self.assertEqual(turn.notes[0].id, turn.notes[0].id)
+        note = self.db.query(models.StaffNote).one()
+        self.assertEqual(note.action_status, "applied")
+        self.assertTrue(note.undo)
+        self.assertEqual((len(self.written_on(day, am)), len(self.written_on(day, pm))), (1, 0))
+        undo_action(self.db, note.id)
+        self.db.expire_all()
+        self.assertEqual((len(self.written_on(day, am)), len(self.written_on(day, pm))), (0, 1))
+
+    def test_a_move_waits_for_a_tick_when_unasked_or_something_is_already_there(self):
+        day, am, pm = self.slots()
+        session = self.add_session(day, "18:00", text="8x100 Free @1:30", slot_id=pm.id)
+        _, said = self.move(session, asked=False)
+        self.assertIn("Card up", said)
+        self.add_session(day, "06:00", text="4x50 Kick @1:00", slot_id=am.id)
+        _, said = self.move(session)
+        self.assertIn("Card up", said, "swapping two written sessions is never done unasked")
+        self.assertEqual((len(self.written_on(day, am)), len(self.written_on(day, pm))), (1, 1))
+
+    def test_writing_a_session_always_waits_and_can_be_ticked_with_ready(self):
+        session = self.add_session(self.today + timedelta(days=2))
+        turn = self.turn(role="sessions")
+        turn.run("propose", {"action": {"type": "write_session", "session_id": session.id,
+                                        "blocks": [{"name": "Main", "text": "8x100 Free @1:30"}]},
+                             "note": "x", "coach_asked": True})
+        said = turn.run("propose", {"action": {"type": "mark_ready", "session_id": session.id},
+                                    "note": "x", "coach_asked": True})
+        self.assertIn("Card up", said)
+        self.assertEqual([n.action_status for n in turn.notes], ["proposed", "proposed"])
+        for note in turn.notes:
+            after, _ = apply_action(self.db, note.id)
+            self.assertEqual(after.action_status, "applied", after.action_result)
+
+    def test_changing_a_session_shows_jess_what_is_there_and_keeps_the_rest(self):
+        from backend.services import builder_staff
+
+        session = self.add_session(self.today + timedelta(days=2), text="400 Free easy")
+        current = B.builder_for(self.db, session)
+        kept = current["blocks"][0]["items"]
+        seen = []
+
+        def ask(system, user, operation, max_tokens):
+            seen.append(system)
+            return {"blocks": [{"name": "Main", "text": "\n".join(N.items_to_text(kept, 0, current["effSys"]))},
+                               {"name": "Sprint", "text": "8x25 Free @0:40"}]}
+
+        out = builder_staff.draft(self.db, session, current, "add some sprints", ask=ask)
+        self.assertIn("AS IT STANDS", seen[0])
+        self.assertEqual(out["blocks"][0]["items"], kept)
+
+    def test_naming_one_of_them_gets_only_that_one(self):
+        self.assertEqual(staff_meeting.speakers_for(self.db, "Fiona, why?", ["analyst", "physiologist"]),
+                         ["physiologist"])
+        self.assertEqual(staff_meeting.picked_roles("analyst,physiologist,nobody"), ["physiologist", "analyst"])
+
     # -- cards, buttons, colleagues -------------------------------------------------
 
     def test_a_proposal_becomes_a_card_and_a_bad_one_is_explained(self):

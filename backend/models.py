@@ -1118,6 +1118,7 @@ class CoachAIMessage(Base):
     links = Column(JSON, nullable=True)                  # [{label, to}] buttons to pages of the app
     note_ids = Column(JSON, nullable=True)               # staff notes (cards, a colleague's answer) from this reply
     panels = Column(JSON, nullable=True)                 # tables the app built from its data (panels.py)
+    depth = Column(String, nullable=True)                # a second opinion: quiet / view / full
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     thread = relationship("AIThread", back_populates="messages")

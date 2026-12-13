@@ -18,6 +18,8 @@ the parser checks every line.
 
 from __future__ import annotations
 
+import copy
+
 import json
 import logging
 import re
@@ -370,6 +372,16 @@ def _recent_examples(db: DBSession, squad: Optional[str], before: date, n: int =
     return "\n\n---\n\n".join(out)
 
 
+def _unchanged(standing: list, name: str, text: str, current: dict) -> Optional[list]:
+    """A block handed back word for word keeps its own sets, untouched."""
+    plain = lambda lines: [" ".join(x.split()) for x in lines if x.strip()]  # noqa: E731
+    for block in standing:
+        if (block.get("name") or "").lower() == (name or "").lower() and plain(text.splitlines()) == plain(
+                N.items_to_text(block["items"], 0, current.get("effSys") or N.DEFAULT_SYS)):
+            return copy.deepcopy(block["items"])
+    return None
+
+
 def draft(db: DBSession, session: models.Session, current: dict, brief: str, ask=None) -> dict:
     """Jess's draft as builder blocks, plus the lines that didn't read as sets."""
     from backend.services import session_workshop
@@ -393,6 +405,11 @@ def draft(db: DBSession, session: models.Session, current: dict, brief: str, ask
     examples = _recent_examples(db, session.squad, session.date)
     if examples:
         parts.append("THE COACH'S RECENT SESSIONS (how they write now):\n" + examples)
+    standing = [b for b in current.get("blocks") or [] if b.get("items")]
+    if standing:
+        parts.append("THE SESSION AS IT STANDS. If the brief asks for a change, return the whole session with "
+                     "only that changed, and every other block's lines exactly as here:\n"
+                     + N.session_text({**current, "blocks": standing}, current.get("effSys") or N.DEFAULT_SYS))
     groups = [g.get("name") for g in current.get("groups") or [] if g.get("name")]
     parts.append("THE SESSION'S GROUPS: " + (", ".join(groups) or "one group (everyone)"))
     if current.get("start") and current.get("end"):
@@ -410,7 +427,7 @@ def draft(db: DBSession, session: models.Session, current: dict, brief: str, ask
     for blk in out.get("blocks") or []:
         text = str(blk.get("text") or "")
         nb = N.new_block(str(blk.get("name") or "Block"), [by_name[x.lower()] for x in blk.get("groups") or [] if str(x).lower() in by_name])
-        nb["items"] = N.parse_text(text)
+        nb["items"] = _unchanged(standing, nb["name"], text, current) or N.parse_text(text)
         blocks.append(nb)
         for raw in text.splitlines():
             line = raw.strip()
@@ -418,5 +435,10 @@ def draft(db: DBSession, session: models.Session, current: dict, brief: str, ask
             if line and re.search(r"\d", line) and nodes and all(x["t"] == "line" and N.is_note_line(x) for x in nodes) \
                     and not re.match(r"^\d{1,2}\)", line):
                 flagged.append(line)
+    # The coach's own notes blocks stay where they were.
+    for at, block in enumerate(current.get("blocks") or []):
+        if block.get("kind") == "notes":
+            blocks = [b for b in blocks if b.get("name") != block.get("name")]
+            blocks.insert(min(at, len(blocks)), block)
     return {"title": str(out.get("title") or ""), "aims": [str(a) for a in (out.get("aims") or [])][:2],
             "blocks": blocks, "flagged": flagged, "note": str(out.get("note_for_coach") or "")[:300]}

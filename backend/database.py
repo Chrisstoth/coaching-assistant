@@ -165,6 +165,7 @@ def _apply_migrations():
             add_col("coach_ai_messages", "links", "JSON")
             add_col("coach_ai_messages", "note_ids", "JSON")
             add_col("coach_ai_messages", "panels", "JSON")
+            add_col("coach_ai_messages", "depth", "VARCHAR")
 
         if "training_macros" in insp.get_table_names():
             add_col("training_macros", "season_id", "INTEGER")

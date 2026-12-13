@@ -161,3 +161,11 @@ console.log('Session writer checks passed')
   assert.match(replyTopic('Take Ben out', 'meets', 'Card up'), /Rhys · Meet Manager replied: Card up/)
 }
 console.log('chat timeline ok')
+
+{
+  const { toggleStaff, STAFF_COVERS, STAFF_ORDER } = await import('../src/staffRoom.js')
+  const { deepStrictEqual, ok } = await import('node:assert/strict')
+  deepStrictEqual(toggleStaff(['analyst'], 'physiologist'), ['physiologist', 'analyst'], 'Picked staff keep their usual order.')
+  deepStrictEqual(toggleStaff(['physiologist', 'analyst'], 'analyst'), ['physiologist'])
+  ok(STAFF_ORDER.every(role => STAFF_COVERS[role]), 'Everyone who can be picked says what they cover.')
+}

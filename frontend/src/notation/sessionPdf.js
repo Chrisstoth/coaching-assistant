@@ -36,11 +36,13 @@ export async function sessionPdf(payload, groupId = null) {
   let fonts = null
   try { fonts = await loadPdfFonts() } catch { fonts = null }   // falls back to a standard font
   const one = sessionForGroup(s, groupId)
+  // A preview of a card not yet written in says so on the sheet and in its name.
+  const draft = payload.draft ? 'DRAFT · ' : ''
   const club = payload.club || {}
   const doc = buildSessionPdf(jsPDF, one, club.logo || null, fonts && fonts.regular ? fonts : null,
     new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-    { header: `${payload.squad ? payload.squad + ' · ' : ''}Session plan`, footer: `${club.name ? club.name + ' ' : ''}Session Builder` })
-  return { blob: doc.output('blob'), name: pdfFileName(s, one._group) }
+    { header: `${draft}${payload.squad ? payload.squad + ' · ' : ''}Session plan`, footer: `${club.name ? club.name + ' ' : ''}Session Builder` })
+  return { blob: doc.output('blob'), name: (payload.draft ? 'DRAFT - ' : '') + pdfFileName(s, one._group) }
 }
 
 /* Opens the PDF full screen, outside the app. On a computer it opens in a new tab;

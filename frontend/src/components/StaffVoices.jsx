@@ -3,6 +3,7 @@ import { api } from '../api'
 import { decisionSummary, staffStyle, threadNotes } from '../staffRoom'
 import StaffAvatar from './StaffAvatar'
 import SpeakButton from './SpeakButton'
+import SessionPreview from './SessionPreview'
 
 // The coaching staff speaking. Each note is a named voice - the physiologist,
 // the analyst - with what they raised, any question for the coach, and a reply
@@ -12,8 +13,10 @@ import SpeakButton from './SpeakButton'
 // Approving it runs the change and hands the consequence to a colleague.
 function ActionPreview({ note, onChanged, onActed }) {
   const [busy, setBusy] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
   const action = note.proposed_action
   if (!action) return null
+  const isSession = action.type === 'write_session'
 
   const approve = async () => {
     setBusy(true)
@@ -60,18 +63,30 @@ function ActionPreview({ note, onChanged, onActed }) {
         : 'border-accent-700/60 bg-accent-900/25'
     }`}>
       {status === 'applied' && (
-        <p className="text-xs font-semibold text-green-300">✓ Done. You approved this and it is saved.</p>
+        <p className="text-xs font-semibold text-green-300">✓ Done and saved.</p>
       )}
       {status === 'superseded' && (
         <p className="text-xs font-semibold text-pool-400">Replaced by a newer card. Nothing was saved from this one.</p>
       )}
       <ul className="space-y-0.5">
-        {(action.summary || []).map((line, i) => (
+        {/* A session is read in the viewer; the card just says where it goes. */}
+        {(action.summary || []).slice(0, isSession ? 2 : undefined).map((line, i) => (
           <li key={i} className={`text-xs leading-relaxed ${i === 0 ? 'text-pool-100 font-medium' : 'text-pool-300'}`}>
             {line}
           </li>
         ))}
       </ul>
+
+      {isSession && (status === 'proposed' || status === 'applied') && (
+        <button type="button" onClick={() => setPreviewing(true)}
+          className="w-full py-2 text-xs font-semibold bg-pool-700 border border-pool-600 rounded-lg">
+          Preview the session
+        </button>
+      )}
+      {previewing && (
+        <SessionPreview noteId={note.id} status={status} busy={busy} onApprove={approve}
+          onClose={() => setPreviewing(false)} />
+      )}
 
       {status === 'proposed' && (
         <p className="text-[11px] text-pool-400">Not saved yet. Nothing changes until you tap {action.label || 'Do it'}.</p>
@@ -297,6 +312,55 @@ function VoiceCard({ note, replies, onChanged, onActed, onWorkIn, compact }) {
       )}
     </div>
   )
+}
+
+// One tap for everything a reply asked to change, in the order it was put up,
+// and one to take it all back.
+export function AllAtOnce({ notes, onChanged, onActed }) {
+  const [busy, setBusy] = useState(false)
+  const waiting = notes.filter(n => n.proposed_action && n.action_status === 'proposed')
+  const done = notes.filter(n => n.action_status === 'applied' && n.can_undo)
+
+  const run = async (rows, call, failed) => {
+    setBusy(true)
+    for (const note of rows) {
+      try {
+        const result = await call(note.id)
+        const after = result?.note || result
+        if (after?.action_status === 'failed') { alert(`${failed} ${after.action_result}`); break }
+      } catch (e) {
+        alert(`${failed} ${e.message}`)
+        break
+      }
+    }
+    if (onActed) onActed()
+    onChanged()
+    setBusy(false)
+  }
+
+  const undoAll = () => {
+    if (window.confirm(`Undo all ${done.length}? Everything they changed goes back as it was.`)) {
+      run([...done].reverse(), api.undoStaffAction, "Couldn't undo it all:")
+    }
+  }
+
+  if (waiting.length > 1) {
+    return (
+      <button type="button" disabled={busy} onClick={() => run(waiting, api.applyStaffAction, 'Stopped there:')}
+        className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+        {busy ? 'Working…' : `Do all ${waiting.length}`}
+      </button>
+    )
+  }
+  if (!waiting.length && done.length > 1) {
+    return (
+      <button type="button" disabled={busy} onClick={undoAll}
+        className="text-xs text-pool-300 underline underline-offset-2 disabled:opacity-40">
+        {busy ? 'Undoing…' : `Undo all ${done.length}`}
+      </button>
+    )
+  }
+  return null
 }
 
 // Renders top-level notes with their replies nested beneath them.

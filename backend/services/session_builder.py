@@ -464,6 +464,46 @@ def payload(db: DBSession, session: models.Session) -> dict:
     }
 
 
+def sheet(builder: dict) -> dict:
+    """A session as it reads poolside: each block's lines, metres and time."""
+    sys = builder.get("effSys") or N.DEFAULT_SYS
+    blocks = []
+    for b in builder.get("blocks") or []:
+        groups = ", ".join(N.block_group_names(builder, b))
+        if b.get("kind") == "notes":
+            if N.has_note_text(b):
+                blocks.append({"name": b.get("name") or "Notes", "groups": groups, "metres": "", "time": "",
+                               "lines": str(b["text"]).strip().split("\n")})
+            continue
+        stats = N.stats_of(b.get("items"))
+        blocks.append({"name": b.get("name") or "Block", "groups": groups, "metres": N.fmt_dist(stats["dist"]),
+                       "time": N.time_text(stats), "lines": N.items_to_text(b.get("items"), 0, sys)})
+    return {
+        "title": N.display_title(builder),
+        "aims": [a for a in builder.get("aims") or [] if a and a.strip()],
+        "blocks": blocks,
+        "totals": [{"group": N.group_label(t["g"]), "metres": N.fmt_dist(t["dist"]), "time": N.time_text(t)}
+                   for t in N.totals_for(builder, sys)],
+    }
+
+
+def preview(db: DBSession, session: models.Session, draft: Optional[dict] = None) -> dict:
+    """The session to look over before (or after) writing it in. ``draft`` is a
+    staff card's blocks, title and aims, laid over what is there - nothing is saved."""
+    data = payload(db, session)
+    built = data["session"]
+    if draft:
+        built["blocks"] = copy.deepcopy(draft["blocks"])
+        if draft.get("title"):
+            built["title"] = draft["title"]
+        if draft.get("aims"):
+            built["aims"] = (list(draft["aims"]) + ["", ""])[:2]
+        N.normalize_session(built)
+    data["draft"] = bool(draft)
+    data["sheet"] = sheet(built)
+    return data
+
+
 def _staff_notes(db: DBSession) -> list:
     """What the staff wrote down lately, shown at the top of the builder."""
     try:

@@ -597,7 +597,9 @@ export const api = {
 
   // AI Chat messages (thread-aware)
   getAIChatMessages: (threadId) => request('GET', `/ai-chat/messages${threadId != null ? `?thread_id=${threadId}` : ''}`),
-  sendAIChatMessage: (message, threadId, brief = false, macroId = null) => request('POST', '/ai-chat/messages', { message, thread_id: threadId, brief, ...(macroId ? { macro_id: macroId } : {}) }),
+  sendAIChatMessage: (message, threadId, brief = false, macroId = null, staff = []) => request('POST', '/ai-chat/messages', { message, thread_id: threadId, brief, ...(macroId ? { macro_id: macroId } : {}), ...(staff.length ? { staff } : {}) }),
+  // The next person the coach ticked answers the same message.
+  joinAIChat: (threadId, role, staff, brief = false) => request('POST', '/ai-chat/messages/join', { thread_id: threadId, role, staff, brief }),
   clearAIChat: (threadId) => request('DELETE', `/ai-chat/messages${threadId != null ? `?thread_id=${threadId}` : ''}`),
   getAIContextStatus: () => request('GET', '/ai-chat/context-status'),
 
@@ -622,12 +624,13 @@ export const api = {
   getRegisterAliases: () => request('GET', '/ai-chat/register-aliases'),
   saveRegisterAlias: (heard, swimmerId) => request('POST', '/ai-chat/register-aliases', { heard, swimmer_id: swimmerId }),
   tidyRegisterTalk: (data) => request('POST', '/ai-chat/register-tidy', data),
-  sendAIChatMessageWithImage: (message, imageFile, threadId, brief = false) => {
+  sendAIChatMessageWithImage: (message, imageFile, threadId, brief = false, staff = []) => {
     const fd = new FormData()
     fd.append('message', message || '')
     fd.append('image', imageFile)
     if (threadId != null) fd.append('thread_id', String(threadId))
     if (brief) fd.append('brief', 'true')
+    if (staff.length) fd.append('staff', staff.join(','))
     return request('POST', '/ai-chat/messages-with-image', fd, true)
   },
 
@@ -752,6 +755,7 @@ export const api = {
   replyToStaffNote: (id, text) => request('POST', `/staff/notes/${id}/reply`, { text }),
   updateStaffNote: (id, status) => request('PATCH', `/staff/notes/${id}`, { status }),
   applyStaffAction: (id) => request('POST', `/staff/notes/${id}/apply`, {}),
+  getSessionCardPreview: (id) => request('GET', `/staff/notes/${id}/session-preview`),
   declineStaffAction: (id) => request('POST', `/staff/notes/${id}/decline`, {}),
   undoStaffAction: (id) => request('POST', `/staff/notes/${id}/undo`, {}),
   decideStaffNote: (id, { choice = null, text = null } = {}) =>

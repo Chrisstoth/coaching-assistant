@@ -1110,7 +1110,9 @@ def _v_write_session(p, db):
     for raw in (p.get("blocks") or [])[:12]:
         if not isinstance(raw, dict):
             continue
-        if raw.get("items"):
+        if raw.get("kind") == "notes":
+            blocks.append(dict(raw))
+        elif raw.get("items"):
             blocks.append({**N.new_block(str(raw.get("name") or "Block"), raw.get("groups") or []),
                            **{k: raw[k] for k in ("id", "name", "groups", "items") if k in raw}})
         elif raw.get("text"):
@@ -1155,10 +1157,122 @@ def _h_write_session(c, proposer, db):
                             "Anything in it for the swimmers expected that you would flag?")
 
 
+def pending_draft(db, session_id: int) -> Optional[dict]:
+    """The newest unticked "write it in" card for a session: what's on it."""
+    rows = db.query(models.StaffNote).filter(models.StaffNote.action_status == "proposed") \
+        .order_by(models.StaffNote.id.desc()).limit(100).all()
+    for note in rows:
+        action = note.proposed_action or {}
+        payload = action.get("payload") or {}
+        if action.get("type") == "write_session" and payload.get("session_id") == session_id:
+            return payload
+    return None
+
+
+def _v_move_session(p, db):
+    from datetime import date as Date
+    from backend.services import session_moves as M
+    session = db.get(models.Session, p.get("session_id")) if isinstance(p.get("session_id"), int) else None
+    if not session:
+        raise ActionError("Say which session is moving (its id)")
+    try:
+        day = Date.fromisoformat(str(p.get("date") or session.date.isoformat()))
+    except ValueError:
+        raise ActionError("The date must be YYYY-MM-DD")
+    slot_id = p.get("pool_slot_id")
+    if not slot_id:
+        wanted = str(p.get("start_time") or "")[:5]
+        slots = [s for s in db.query(models.PoolSlot).filter(models.PoolSlot.active.is_(True),
+                                                             models.PoolSlot.day_of_week == day.weekday()).all()
+                 if wanted and (s.time or "").startswith(wanted[:2])]
+        if len(slots) != 1:
+            options = db.query(models.PoolSlot).filter(models.PoolSlot.active.is_(True),
+                                                       models.PoolSlot.day_of_week == day.weekday()).all()
+            raise ActionError("Say which timetable session it goes to. That day has: " + (", ".join(
+                f"pool_slot_id {s.id} at {s.time} ({s.squad or s.label or 'no squad'})" for s in options) or "none"))
+        slot_id = slots[0].id
+    move = {"session_id": session.id, "from_date": session.date, "from_slot_id": session.pool_slot_id,
+            "date": day, "pool_slot_id": slot_id}
+    try:
+        steps = M.resolve(db, [move])
+    except M.MoveError as e:
+        raise ActionError(str(e))
+    if not steps:
+        raise ActionError("It is already on that session")
+    reviewed = M.describe(steps)
+    if p.get("reviewed") is not None and p["reviewed"] != reviewed:
+        raise ActionError("Something changed since this was put up - ask again")
+    return {"session_id": session.id, "date": day.isoformat(), "pool_slot_id": slot_id, "reviewed": reviewed}
+
+
+def _d_move_session(c, db):
+    lines = []
+    for step in c["reviewed"]:
+        lines.append(f"{'Swap back' if step['swapped'] else 'Move'} \"{step['title']}\" from {step['from']} to {step['to']}")
+        lines += step["warnings"]
+    return lines
+
+
+def _a_move_session(c, db):
+    from datetime import date as Date
+    from backend.services import session_moves as M
+    session = db.get(models.Session, c["session_id"])
+    steps = M.resolve(db, [{"session_id": session.id, "from_date": session.date, "from_slot_id": session.pool_slot_id,
+                            "date": Date.fromisoformat(c["date"]), "pool_slot_id": c["pool_slot_id"]}])
+    said = "; ".join(f"\"{s['title']}\" is now on {s['to']}" for s in M.describe(steps))
+    M.apply(db, steps)
+    return said + "."
+
+
+def move_back(action: dict, db) -> Optional[dict]:
+    """What it takes to undo a move, worked out before it is made. None when
+    moving back would not put things as they were (a register or notes are
+    involved, or it left the timetable), so no Undo is offered."""
+    from backend.services import session_moves as M
+    reviewed = (action.get("payload") or {}).get("reviewed") or []
+    session = db.get(models.Session, (action.get("payload") or {}).get("session_id"))
+    if not session or any(s["happened"] or s["warnings"] for s in reviewed) or not M.on_timetable(session):
+        return None
+    return {"date": session.date.isoformat(), "pool_slot_id": session.pool_slot_id}
+
+
+def moved_to(action: dict, db) -> Optional[models.Session]:
+    """The session a moved plan is on now."""
+    payload = action.get("payload") or {}
+    rows = db.query(models.Session).filter(models.Session.date == date.fromisoformat(payload["date"]),
+                                           models.Session.pool_slot_id == payload["pool_slot_id"]).all()
+    from backend.services import session_moves as M
+    written = [s for s in rows if M.is_written(s)]
+    return written[0] if written else None
+
+
+# ---------------------------------------------------------------------------
+# How much checking a change needs. Fixed here, not left to the model: it can
+# ask for a tick, never skip one.
+# ---------------------------------------------------------------------------
+
+def runs_at_once(action: dict, db) -> bool:
+    """Small, easily undone changes the coach asked for, which need no tick.
+    Everything else waits on its card."""
+    from backend.services import session_builder as B
+    kind, payload = action.get("type"), action.get("payload") or {}
+    if kind == "mark_ready":
+        session = db.get(models.Session, payload.get("session_id"))
+        return bool(session) and _has_sets(B.builder_for(db, session))
+    if kind == "add_coaching_note":
+        return True
+    if kind == "move_session":
+        reviewed = payload.get("reviewed") or []
+        return len(reviewed) == 1 and move_back(action, db) is not None
+    return False
+
+
 def _v_mark_ready(p, db):
     from backend.services import session_builder as B
     session = _session(db, p.get("session_id"))
-    if not _has_sets(B.builder_for(db, session)):
+    # A session waiting on its "write it in" card can be readied with it: the
+    # cards are ticked in order, and this is checked again then.
+    if not _has_sets(B.builder_for(db, session)) and not pending_draft(db, session.id):
         raise ActionError(f"Nothing is written for {_session_label(session)} yet")
     return {"session_id": session.id}
 
@@ -1170,7 +1284,10 @@ def _d_mark_ready(c, db):
 
 def _a_mark_ready(c, db):
     from datetime import datetime, timezone
+    from backend.services import session_builder as B
     session = _session(db, c["session_id"])
+    if not _has_sets(B.builder_for(db, session)):
+        raise ActionError(f"Nothing is written for {_session_label(session)} yet - write it in first")
     session.plan_ready_at = session.plan_ready_at or datetime.now(timezone.utc)
     db.commit()
     return f"{_session_label(session)} is marked ready."
@@ -1401,6 +1518,11 @@ ACTIONS = {spec.type: spec for spec in [
                '{"type": "write_session", "session_id": 40, "title": "...", "aims": ["..."], '
                '"blocks": [{"name": "Warm up", "text": "400 Free easy\\n4x50 Kick @1:00"}]}',
                _v_write_session, _d_write_session, _a_write_session, _h_write_session),
+    ActionSpec("move_session", ("sessions",), "Move it",
+               '{"type": "move_session", "session_id": 40, "date": "YYYY-MM-DD (omit if the same day)", '
+               '"pool_slot_id": 3} or "start_time": "06:00" in place of pool_slot_id - moves a written plan to '
+               'another timetable session, for one saved to the wrong one',
+               _v_move_session, _d_move_session, _a_move_session, _no_handoff),
     ActionSpec("mark_ready", ("sessions",), "Mark it ready",
                '{"type": "mark_ready", "session_id": 40}',
                _v_mark_ready, _d_mark_ready, _a_mark_ready, _no_handoff),
@@ -1437,7 +1559,7 @@ def proposal_key(prepared: Optional[dict]) -> Optional[tuple]:
         return (kind, payload.get("swimmer_id"), str(payload.get("title") or "").lower())
     if kind == "clear_right_now_note":
         return (kind, payload.get("note_id"))
-    if kind in ("write_session", "mark_ready", "record_attendance"):
+    if kind in ("write_session", "mark_ready", "record_attendance", "move_session"):
         return (kind, payload.get("session_id"))
     return None
 

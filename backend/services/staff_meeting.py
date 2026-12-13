@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from sqlalchemy.orm import Session as DBSession
@@ -67,7 +67,7 @@ Pick by what the coach means, not by the words used:
 - training load, fatigue, recovery, injury and illness, how a swimmer is adapting: physiologist
 - attendance, who is away, groups, the swimmer as a person, welfare, school: manager
 - the season, blocks, weeks, peaks, tapers: planner
-- writing, changing, copying or readying a session: sessions
+- writing, changing, moving, copying or readying a session: sessions
 The conversation so far was led by: {last}. Keep them if the coach is carrying on the same
 subject; change when the subject has moved.
 
@@ -100,6 +100,132 @@ def choose_lead(db: DBSession, text: str, recent: list, last: Optional[str]) -> 
     return last if last in ROSTER else DESK
 
 
+def picked_roles(value) -> list:
+    """The staff the coach ticked for this conversation, in the roster's order.
+    Takes a list, or "physiologist,analyst" from a form."""
+    if isinstance(value, str):
+        value = value.split(",")
+    wanted = {str(v).strip().lower() for v in value or []}
+    return [role for role in ROLE_ORDER if role in wanted]
+
+
+def speakers_for(db: DBSession, text: str, picked: list) -> list:
+    """With staff ticked, who answers this message: anyone the coach names in
+    it, else everyone ticked."""
+    return addressed_roles(text, db) or list(picked)
+
+
+_PICKED = """THE COACH CHOSE WHO IS IN THIS CONVERSATION: {names}.
+- It is a conversation: answer the question from your own expertise, and give your opinion. Do not
+  stop at what the app holds.
+- Keep to your own remit; the others answer for theirs."""
+
+_SECOND = """A SECOND OPINION
+The head coach asked several of their staff. You are {who}. Your remit: {remit}
+A colleague has already answered the coach's last message. Choose ONE:
+- "quiet": that answer covers it and you have nothing of substance to add from your remit.
+- "view": you can add something, or disagree, using what is in front of you. This is the usual choice.
+  Say it to the coach in two to four sentences, in plain coaching language, without repeating what has
+  been said, without your name, and without inventing data.
+- "full": only if a specific fact you do not have would change what you say and the app would hold it
+  (attendance, sessions, times, load, the plan, a gala), or the coach asked for a table or a change
+  that is yours. Name exactly what you need.
+You cannot look anything up or change anything in this step.
+Return JSON only: {{"choice": "quiet" | "view" | "full", "view": "what you say, or null",
+"need": "what you need to look up, or null"}}"""
+
+
+def second_opinion(db: DBSession, *, role: str, thread_id: Optional[int], rows: list, system_stable: str,
+                   system_tail: list, can_suggest: Optional[list] = None, invited: bool = False) -> dict:
+    """A colleague's short, tool-free look at an answer: stay quiet, give a view,
+    or ask to do the full job. Anything unreadable counts as asking for it."""
+    from backend.routers.ai_chat import _cacheable_system
+    from backend.services.claude_service import MODEL, get_client, response_text
+    from backend.services.staff_room import _parse_json
+
+    messages = history_for_model(rows)
+    subject = subject_for(db, messages)
+    r = ROSTER[role]
+    talk = "\n\n".join(f"{'COACH' if m['role'] == 'user' else 'STAFF'}: {str(m['content'])[:2000]}"
+                       for m in messages[-8:])
+    facts = "\n\n".join(part for part in (briefing(db, subject, thread_id), role_context(role, db, subject)) if part)
+    # The coach's principles stay in the cached half, shared by everyone asked.
+    ask = _SECOND.format(who=r.label, remit=r.remit)
+    if can_suggest:
+        ask += _SUGGEST.format(names=", ".join(f"{k} ({ROSTER[k].title})" for k in can_suggest))
+        ask += '\nAdd to the JSON: "suggest": {"role": "role key", "reason": "what they would add"} or null.'
+    if invited:
+        ask += "\nThe coach has just asked for you by name, so do not choose \"quiet\"."
+    system = _cacheable_system(system_stable, list(system_tail) + [ask])
+    response = get_client().messages.create(
+        operation=f"staff_second_{role}", model=MODEL, effort="low", max_tokens=1200, system=system,
+        messages=[{"role": "user", "content": f"THE CONVERSATION:\n{talk}\n\nWHAT YOU HAVE:\n{facts}"}],
+    )
+    try:
+        raw = _parse_json(response_text(response)) or {}
+    except ValueError:
+        raw = {}
+    choice = str(raw.get("choice") or "").strip().lower()
+    view = clean_reply(str(raw.get("view") or "").strip())
+    if choice == "quiet" and not invited:
+        return {"choice": "quiet", "reply": "Nothing to add to that.", "swimmer_ids": subject.swimmer_ids}
+    if choice == "view" and view and view.lower() != "null":
+        wanted = raw.get("suggest") if isinstance(raw.get("suggest"), dict) else {}
+        return {"choice": "view", "reply": view, "swimmer_ids": subject.swimmer_ids,
+                "suggestion": _suggestion(wanted.get("role"), wanted.get("reason"), can_suggest or [])}
+    need = str(raw.get("need") or "").strip()
+    return {"choice": "full", "need": "" if need.lower() == "null" else need[:400]}
+
+
+def _suggestion(role, reason, allowed: list) -> Optional[dict]:
+    """A colleague the coach could add: offered as a button, never brought in."""
+    role = str(role or "").strip().lower()
+    reason = " ".join(str(reason or "").split())[:200]
+    return {"ask": role, "why": reason} if role in allowed and reason else None
+
+
+def suggested_since_asked(rows: list) -> list:
+    """The roles already suggested in answer to the coach's last message."""
+    found = []
+    for row in reversed(rows):
+        if row.role == "user":
+            break
+        found += [link["ask"] for link in row.links or [] if link.get("ask")]
+    return found
+
+
+_SUGGEST = """
+
+You may also suggest one colleague the coach has not included, if their remit would change the answer.
+Give the specific thing they would add; a general "might have a view" does not count. Usually suggest
+nobody. Colleagues you can suggest: {names}."""
+
+
+def _suggest_tool(roles: list) -> dict:
+    return {
+        "name": "suggest_colleague",
+        "description": (
+            "Put a button under your reply that lets the coach add one colleague who is not in this "
+            "conversation. Only when they would change the answer: name the specific thing they would add. "
+            "Usually do not use it. It does not bring them in. Colleagues: "
+            + ", ".join(f"{k} ({ROSTER[k].name}: {ROSTER[k].title})" for k in roles)
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "role": {"type": "string", "enum": roles},
+                "reason": {"type": "string", "description": "One short line: what they would add."},
+            },
+            "required": ["role", "reason"],
+        },
+    }
+
+
+_JOIN = ("(Staff meeting, not the coach speaking.) Your turn to answer the coach's last message. "
+         "Your colleagues have already answered above: add your own view from your remit, say where "
+         "you disagree, and do not repeat them.")
+
+
 # ---------------------------------------------------------------------------
 # What they are told
 # ---------------------------------------------------------------------------
@@ -117,8 +243,11 @@ How you work:
   sessions - use show: the app puts the real table under your reply. Then do not re-type it; say what
   matters in a sentence or two. Never write a schedule, list of times or results out yourself.
 - Never do sums in your head: use calculate for conversions, splits, percentages, send-offs and totals.
-- To change anything, use propose: it puts a card in front of the coach, who ticks it. Say "I've put up
-  a card" - never that it is done. Propose only what the coach asked for or what clearly follows.
+- To change anything, use propose: it puts a card in front of the coach, who ticks it. A few small,
+  easily undone ones happen straight away when the coach asked for them; the tool tells you. Say "done"
+  only when it says so, otherwise "I've put up a card". Propose only what the coach asked for or what
+  clearly follows. Several changes asked at once: propose them all, in the order they must happen (a
+  move first), and the coach ticks them together.
 - If part of it is a colleague's job, use ask_colleague (once per message): their answer appears to the
   coach under their own name, so do not repeat it, just build on it.
 - Add a button with open_page when a page would help: the session in the Session Builder, the swimmer,
@@ -153,9 +282,21 @@ ROLE_HINTS = {
     "analyst": ("show race_compare to put a race beside the PB lap by lap, pbs for a swimmer's bests, "
                 "gala_results for a gala; calculate for conversions and target splits."),
     "physiologist": "show right_now for who is injured, ill or away.",
-    "sessions": "show sessions for what is written and ready; calculate for send-offs and set distances.",
+    "sessions": ("show sessions for what is written and ready; calculate for send-offs and set distances. "
+                 "To change what is written (or a draft still on its card) use draft_session with only the "
+                 "change as the brief. A plan saved to the wrong session: propose move_session. 'The session "
+                 "we just did' is the latest one before the time now - look it up, and ask only if two fit."),
     "planner": "show sessions for the weeks ahead; calculate for any sums.",
 }
+
+
+def _time_now() -> str:
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("Europe/London"))
+    except Exception:  # noqa: BLE001 - no time zone data: the server's clock
+        now = datetime.now()
+    return f"TIME NOW: {now.strftime('%H:%M')}"
 
 
 def lead_system(role: str) -> str:
@@ -203,7 +344,8 @@ def _propose_tool(role: str) -> Optional[dict]:
     return {
         "name": "propose",
         "description": (
-            "Put a change in front of the coach as a card they tick; nothing changes until they do. "
+            "Put a change in front of the coach as a card they tick; nothing changes until they do, except "
+            "small undoable ones the coach asked for, which the answer will say are done. "
             "Use ids from your tools. If the answer says the card could not be made, fix it and try again "
             "or tell the coach what is missing. Your actions:\n" + kinds
         ),
@@ -212,6 +354,9 @@ def _propose_tool(role: str) -> Optional[dict]:
             "properties": {
                 "action": {"type": "object", "description": "One action object as described."},
                 "note": {"type": "string", "description": "One line for the card: what and why."},
+                "coach_asked": {"type": "boolean", "description": (
+                    "True only if the coach told you to make this change. False if it is your idea, or you "
+                    "are not certain which swimmer or session they meant.")},
             },
             "required": ["action", "note"],
         },
@@ -274,7 +419,8 @@ _SKILLS = {
     ],
     "sessions": [
         {"name": "draft_session",
-         "description": ("Write a session from the coach's brief into the Session Builder notation, in the "
+         "description": ("Write a session from the coach's brief, or change the one already there or on its "
+                         "card (the brief is then just the change), in the Session Builder notation and the "
                          "coach's style, and put it up as a card to write into the session. Give the session "
                          "id, or its date (and start time if there are two that day)."),
          "input_schema": {"type": "object", "properties": {
@@ -315,11 +461,13 @@ class Turn:
         self.extra: list = []           # a specialist job's full write-up, shown after the reply
         self.skill_result: Optional[dict] = None
         self.consulted = False
+        self.can_suggest: list = []
+        self.suggestion: Optional[dict] = None
         self.tools_called: set = set()
 
     # -- proposals -----------------------------------------------------------
 
-    def _card(self, role: str, action: dict, note: str) -> str:
+    def _card(self, role: str, action: dict, note: str, coach_asked: bool = False) -> str:
         from backend.services.staff_actions import ACTIONS, actions_for
         from backend.services.staff_room import Contribution
         spec = ACTIONS.get(str((action or {}).get("type") or ""))
@@ -337,6 +485,17 @@ class Turn:
         self.db.commit()
         self.notes.append(stored)
         summary = "; ".join(stored.proposed_action.get("summary") or [])
+        from backend.services.staff_actions import moved_to, runs_at_once
+        if coach_asked and runs_at_once(stored.proposed_action, self.db):
+            from backend.services.staff_room import apply_action as run_now
+            done, _ = run_now(self.db, stored.id)
+            if done.action_status != "applied":
+                return f"It could not be done: {done.action_result}"
+            now = ""
+            if done.proposed_action.get("type") == "move_session":
+                on = moved_to(done.proposed_action, self.db)
+                now = f" The plan is now session id {on.id}; use that id for anything more on it." if on else ""
+            return f"Done, with an Undo button for the coach: {done.action_result}{now}"
         return f"Card up in the chat, under your reply, for the coach to tick - '{stored.proposed_action['label']}': {summary[:600]}"
 
     # -- buttons ---------------------------------------------------------------
@@ -426,6 +585,14 @@ class Turn:
         card = f" They put up a card: {note.proposed_action['label']}." if note.proposed_action else ""
         return f"{ROSTER[target].name} says (the coach sees this): {note.message}{card}"
 
+    def suggest_colleague(self, args: dict) -> str:
+        if self.suggestion:
+            return "You have suggested someone already; one is enough."
+        self.suggestion = _suggestion(args.get("role"), args.get("reason"), self.can_suggest)
+        if not self.suggestion:
+            return "Suggest a colleague who is not in the conversation, with what they would add."
+        return "Offered to the coach as a button. Do not mention it again in your reply."
+
     # -- specialist jobs ----------------------------------------------------------
 
     def _shown(self, reply: str, result: Optional[dict] = None) -> str:
@@ -485,6 +652,12 @@ class Turn:
             return problem
         brief = str(args.get("brief") or self.text).strip()
         current = B.builder_for(self.db, session)
+        # A change to a draft not written in yet starts from that draft.
+        from backend.services.staff_actions import pending_draft
+        waiting = pending_draft(self.db, session.id)
+        if waiting:
+            current["blocks"] = waiting["blocks"]
+            current["title"] = waiting.get("title") or current.get("title")
         draft = builder_staff.draft(self.db, session, current, brief)
         if not any(b.get("items") for b in draft.get("blocks") or []):
             return "The draft came back empty; ask the coach for a clearer brief."
@@ -538,7 +711,8 @@ class Turn:
         self.tools_called.add(name)
         try:
             if name == "propose":
-                return self._card(self.role, args.get("action") or {}, str(args.get("note") or ""))
+                return self._card(self.role, args.get("action") or {}, str(args.get("note") or ""),
+                                  args.get("coach_asked") is True)
             if name == "show":
                 return self.show(args)
             if name == "add_job":
@@ -550,6 +724,8 @@ class Turn:
                 return staff_tools._dump(jobs.round_up(self.db))
             if name == "open_page":
                 return self.open_page(str(args.get("page") or ""), args.get("id"), str(args.get("label") or ""))
+            if name == "suggest_colleague":
+                return self.suggest_colleague(args)
             if name == "ask_colleague":
                 return self.ask_colleague(str(args.get("role") or ""), str(args.get("question") or ""))
             if any(name == tool["name"] for tool in _SKILLS.get(self.role, [])):
@@ -666,13 +842,14 @@ def _with_image(messages: list, image: dict) -> list:
 
 def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], messages: list,
              system_stable: str, system_tail: list, model: str, effort, max_tokens: int,
-             brief: bool = False, image: Optional[dict] = None) -> dict:
+             brief: bool = False, image: Optional[dict] = None, picked: Optional[list] = None,
+             can_suggest: Optional[list] = None) -> dict:
     """One member of staff answers the coach, using their tools."""
     from backend.services.claude_service import get_client
     from backend.routers.ai_chat import _cacheable_system
 
     subject = subject_for(db, messages)
-    tail = list(system_tail) + [lead_system(role)]
+    tail = list(system_tail) + [_time_now(), lead_system(role)]
     if role in ROSTER:
         own = role_context(role, db, subject)
         if own:
@@ -686,10 +863,20 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
         tail.append("POOLSIDE: the coach is at the pool. Three sentences at most.")
     if image:
         tail.append(PHOTO)
+    if picked:
+        tail.append(_PICKED.format(names=", ".join(ROSTER[k].label for k in picked)))
     system = _cacheable_system(system_stable, tail)
     tools = tools_for(role)
+    if picked:
+        # Nobody the coach didn't tick gets brought in.
+        tools = [t for t in tools if t["name"] != "ask_colleague"]
     turn = Turn(db, role, text, thread_id, subject)
+    if can_suggest:
+        turn.can_suggest = [k for k in can_suggest if k != role]
+        tools.append(_suggest_tool(turn.can_suggest))
     loop = _with_image(list(messages), image)
+    if loop and loop[-1]["role"] == "assistant":
+        loop.append({"role": "user", "content": _JOIN})
     response = get_client().messages.create(operation=f"staff_meeting_{role}", model=model, effort=effort,
                                             max_tokens=max_tokens, system=system, messages=loop, tools=tools)
     done = set()
@@ -732,7 +919,7 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
     return {
         "reply": reply,
         "speaker": role if role in ROSTER else None,
-        "links": turn.links,
+        "links": turn.links + ([turn.suggestion] if turn.suggestion else []),
         "panels": turn.panels,
         "notes": turn.notes,
         "skill_result": turn.skill_result,

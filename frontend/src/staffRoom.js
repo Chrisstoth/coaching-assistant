@@ -16,6 +16,24 @@ export const STAFF_STYLES = {
 
 export const STAFF_ORDER = ['physiologist', 'analyst', 'planner', 'manager', 'meets', 'sessions']
 
+// What each one is for, shown when the coach picks who to ask.
+export const STAFF_COVERS = {
+  physiologist: 'Training load, energy systems, recovery, injury and illness',
+  analyst: 'Times, splits, PBs, targets and qualifying',
+  planner: 'The season, blocks, weeks, peaks and tapers',
+  manager: 'Attendance, groups, welfare and the swimmer as a person',
+  meets: 'Galas: entries, schedules and results',
+  sessions: 'Writing and changing sessions',
+}
+
+// Tick or untick someone, keeping the staff's usual order.
+export function toggleStaff(picked, role) {
+  const wanted = new Set(picked)
+  if (wanted.has(role)) wanted.delete(role)
+  else wanted.add(role)
+  return STAFF_ORDER.filter(key => wanted.has(key))
+}
+
 // A disagreement put to the coach. Not a member of staff, so never in
 // STAFF_ORDER: nobody can be asked to "speak" as the chair.
 export const DECISION_STYLE = { title: 'Your call', initials: '?', colour: '#eab308' }

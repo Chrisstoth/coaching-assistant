@@ -154,6 +154,23 @@ def update_note(note_id: int, body: NoteUpdate, db: Session = Depends(get_db)):
     return note_out(note)
 
 
+@router.get("/notes/{note_id}/session-preview")
+def session_preview(note_id: int, db: Session = Depends(get_db)):
+    """The session on a "write it in" card, to read through before ticking it."""
+    from backend import models
+    from backend.services import session_builder as B
+    note = db.get(models.StaffNote, note_id)
+    action = (note.proposed_action or {}) if note else {}
+    if action.get("type") != "write_session":
+        raise HTTPException(status_code=404, detail="There is no session on that card")
+    params = action.get("payload") or {}
+    session = db.get(models.Session, params.get("session_id"))
+    if not session:
+        raise HTTPException(status_code=404, detail="That session is no longer there")
+    # Once written in, show what the session holds now.
+    return B.preview(db, session, None if note.action_status == "applied" else params)
+
+
 @router.post("/notes/{note_id}/apply")
 def apply(note_id: int, db: Session = Depends(get_db)):
     """The coach approved what a specialist proposed."""
