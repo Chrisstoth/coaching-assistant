@@ -136,7 +136,8 @@ Return JSON only: {{"choice": "quiet" | "view" | "full", "view": "what you say, 
 
 
 def second_opinion(db: DBSession, *, role: str, thread_id: Optional[int], rows: list, system_stable: str,
-                   system_tail: list, can_suggest: Optional[list] = None, invited: bool = False) -> dict:
+                   system_tail: list, can_suggest: Optional[list] = None, invited: bool = False,
+                   spoken: bool = False) -> dict:
     """A colleague's short, tool-free look at an answer: stay quiet, give a view,
     or ask to do the full job. Anything unreadable counts as asking for it."""
     from backend.routers.ai_chat import _cacheable_system
@@ -156,6 +157,9 @@ def second_opinion(db: DBSession, *, role: str, thread_id: Optional[int], rows: 
         ask += '\nAdd to the JSON: "suggest": {"role": "role key", "reason": "what they would add"} or null.'
     if invited:
         ask += "\nThe coach has just asked for you by name, so do not choose \"quiet\"."
+    if spoken:
+        ask += ("\nYour view is read out to the coach in your voice: one or two short sentences, as you would "
+                "say them, with no lists or symbols.")
     system = _cacheable_system(system_stable, list(system_tail) + [ask])
     response = get_client().messages.create(
         operation=f"staff_second_{role}", model=MODEL, effort="low", max_tokens=1200, system=system,
@@ -288,6 +292,12 @@ ROLE_HINTS = {
                  "we just did' is the latest one before the time now - look it up, and ask only if two fit."),
     "planner": "show sessions for the weeks ahead; calculate for any sums.",
 }
+
+
+SPOKEN = ("SPOKEN: the coach is listening, not reading - your reply is read out in your voice. Two or three "
+          "short sentences, said the way you would say it on the poolside: no lists, headings, symbols or "
+          "brackets, and times said as you would say them. A table you show stays on the screen: say it is "
+          "there rather than reading it out. A card you put up is read out after you, so don't describe it.")
 
 
 def _time_now() -> str:
@@ -843,7 +853,7 @@ def _with_image(messages: list, image: dict) -> list:
 def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], messages: list,
              system_stable: str, system_tail: list, model: str, effort, max_tokens: int,
              brief: bool = False, image: Optional[dict] = None, picked: Optional[list] = None,
-             can_suggest: Optional[list] = None) -> dict:
+             can_suggest: Optional[list] = None, spoken: bool = False) -> dict:
     """One member of staff answers the coach, using their tools."""
     from backend.services.claude_service import get_client
     from backend.routers.ai_chat import _cacheable_system
@@ -859,7 +869,9 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
         mine = jobs_for_prompt(db, role)
         if mine:
             tail.append(mine)
-    if brief:
+    if spoken:
+        tail.append(SPOKEN)
+    elif brief:
         tail.append("POOLSIDE: the coach is at the pool. Three sentences at most.")
     if image:
         tail.append(PHOTO)

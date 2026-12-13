@@ -110,6 +110,43 @@ class StaffMeetingTests(unittest.TestCase):
         rows = self.db.query(models.CoachAIMessage).order_by(models.CoachAIMessage.id).all()
         self.assertEqual([r.speaker for r in rows], [None, "physiologist", "analyst"])
 
+    def test_talk_mode_asks_for_replies_that_are_said_not_written(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        seen = []
+
+        def model(**kw):
+            seen.append(kw)
+            if kw["operation"].startswith("staff_second_"):
+                return text_reply('{"choice": "view", "view": "Keep it short."}')
+            return text_reply("Easy 400 to start.")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=model))
+        with TestClient(app) as http, patch("backend.services.claude_service.get_client", return_value=client):
+            h = {"Authorization": f"Bearer {http.post('/auth/login', json={'password': 'test-password'}).json()['token']}"}
+            thread = http.post("/ai-chat/threads", headers=h, json={}).json()["id"]
+            staff = ["physiologist", "sessions"]
+            http.post("/ai-chat/messages", headers=h, json={
+                "message": "Warm-up ideas?", "thread_id": thread, "staff": staff, "spoken": True})
+            http.post("/ai-chat/messages/join", headers=h, json={
+                "thread_id": thread, "role": "sessions", "staff": staff, "spoken": True})
+            http.post("/ai-chat/messages", headers=h, json={
+                "message": "And a swim-down?", "thread_id": thread, "staff": ["physiologist"]})
+        self.assertIn("SPOKEN", str(seen[0]["system"]))
+        self.assertIn("read out to the coach", str(seen[1]["system"]))
+        self.assertNotIn("SPOKEN", str(seen[2]["system"]), "typed replies stay written")
+
+    def test_transcription_is_given_the_squads_names(self):
+        from backend.routers.ai_chat import spelling_hint
+        self.db.add(models.Swimmer(name="Someone Gone", squad="Silver 1", status="left", active=False))
+        self.db.commit()
+        hint = spelling_hint(self.db)
+        self.assertIn("Benedict Example", hint)
+        self.assertNotIn("Someone Gone", hint)
+        self.assertIn("Jess", hint)
+        self.assertLessEqual(len(hint), 800)
+
     def test_a_second_opinion_can_stay_quiet_or_ask_to_do_the_full_job(self):
         def ask(reply):
             client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: text_reply(reply)))

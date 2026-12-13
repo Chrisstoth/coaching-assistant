@@ -1069,7 +1069,7 @@ def _cancellation_reply(result: dict) -> str:
 
 def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, topics: set, thread_obj,
                          system_stable: str, system_tail: list, brief: bool, image: Optional[dict] = None,
-                         picked: Optional[list] = None, joining: Optional[str] = None) -> dict:
+                         picked: Optional[list] = None, joining: Optional[str] = None, spoken: bool = False) -> dict:
     """The coach's message answered by the member of staff whose job it is."""
     from backend.services import staff_meeting
     from backend.services.staff_room import note_out
@@ -1093,8 +1093,8 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
     result = staff_meeting.run_turn(
         db, role=lead, text=text, thread_id=thread_id, messages=messages,
         system_stable=system_stable, system_tail=system_tail, model=model, effort=effort,
-        max_tokens=900 if brief else 1600, brief=brief, image=image, picked=picked,
-        can_suggest=can_suggest,
+        max_tokens=900 if brief or spoken else 1600, brief=brief, image=image, picked=picked,
+        can_suggest=can_suggest, spoken=spoken,
     )
     reply_row = models.CoachAIMessage(role="assistant", message=result["reply"], thread_id=thread_id,
                                       speaker=result["speaker"], links=result["links"] or None,
@@ -1145,7 +1145,8 @@ def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
     """The next member of staff the coach ticked answers the same message."""
     from backend.services import staff_meeting
     thread_id = body.get("thread_id")
-    brief = bool(body.get("brief", False))
+    spoken = bool(body.get("spoken", False))
+    brief = bool(body.get("brief", False)) or spoken
     role = staff_meeting.picked_roles([body.get("role")])
     thread_obj = db.query(models.AIThread).filter(models.AIThread.id == thread_id).first() if thread_id else None
     if not role or not thread_obj:
@@ -1175,7 +1176,7 @@ def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
     suggested = staff_meeting.suggested_since_asked(recent)
     short = staff_meeting.second_opinion(
         db, role=role[0], thread_id=thread_id, rows=recent, system_stable=system_stable,
-        system_tail=system_tail, invited=role[0] in suggested,
+        system_tail=system_tail, invited=role[0] in suggested, spoken=spoken,
         can_suggest=[] if suggested else [k for k in staff_meeting.ROLE_ORDER if k not in picked])
     if short["choice"] != "full":
         reply_row = models.CoachAIMessage(role="assistant", message=short["reply"], thread_id=thread_id,
@@ -1192,7 +1193,7 @@ def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
         db, text=asked.message, thread_id=thread_id, recent=recent,
         topics=detect_topics(asked.message, []), thread_obj=thread_obj,
         system_stable=system_stable, system_tail=system_tail, brief=brief,
-        picked=picked, joining=role[0],
+        picked=picked, joining=role[0], spoken=spoken,
     )
 
 
@@ -1200,7 +1201,9 @@ def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
 def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
     text = body.get("message", "").strip()
     thread_id = body.get("thread_id")
-    brief = body.get("brief", False)
+    # Talk mode: the reply is read out, so it is short and said, not written.
+    spoken = bool(body.get("spoken", False))
+    brief = body.get("brief", False) or spoken
     try:
         selected_macro_id = int(body.get("macro_id")) if body.get("macro_id") else None
     except (TypeError, ValueError):
@@ -1309,6 +1312,7 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
         return _staff_meeting_reply(
             db, text=text, thread_id=thread_id, recent=recent, topics=topics, thread_obj=thread_obj,
             system_stable=system_stable, system_tail=system_tail, brief=brief, picked=picked,
+            spoken=spoken,
         )
 
     # Build thread context string to pass to specialist skills
@@ -2095,6 +2099,7 @@ async def send_message_with_image(
     thread_id: Optional[int] = Form(default=None),
     brief: bool = Form(default=False),
     staff: str = Form(default=""),
+    spoken: bool = Form(default=False),
     db: DBSession = Depends(get_db),
 ):
     """Send a message with an attached image. Claude reads the image inline."""
@@ -2135,8 +2140,8 @@ async def send_message_with_image(
         return _staff_meeting_reply(
             db, text=text, thread_id=thread_id, recent=recent, topics=detect_topics(text, history[-6:]),
             thread_obj=thread_obj, system_stable=get_system_prompt(db), system_tail=system_tail,
-            brief=brief, image={"media_type": media_type, "data": image_b64},
-            picked=staff_meeting.picked_roles(staff),
+            brief=brief or spoken, image={"media_type": media_type, "data": image_b64},
+            picked=staff_meeting.picked_roles(staff), spoken=spoken,
         )
 
     # Always inject session writing context for photo messages
@@ -2618,14 +2623,34 @@ Return only valid JSON."""
     }
 
 
+def spelling_hint(db: DBSession) -> str:
+    """What the coach is likely to say, so it is written down right: the squad's
+    names, the staff's and the pool's words."""
+    names = [n for (n,) in db.query(models.Swimmer.name).filter(models.Swimmer.active.is_(True))
+             .order_by(models.Swimmer.name).all() if n]
+    from backend.services.staff_room import ROSTER
+    staff = ", ".join(r.name for r in ROSTER.values())
+    words = "IM, free, back, breast, fly, kick, pull, drill, aerobic, threshold, PB, taper, gala, set, rep, send-off"
+    hint = f"Swimming coach talking. Staff: {staff}. Words: {words}. Swimmers: {', '.join(names)}."
+    return hint[:800]
+
+
 @router.post("/transcribe")
-async def transcribe_audio(audio: UploadFile = File(...), prompt: Optional[str] = Form(None)):
+async def transcribe_audio(audio: UploadFile = File(...), prompt: Optional[str] = Form(None),
+                           db: DBSession = Depends(get_db)):
     """Transcribe an audio file using OpenAI Whisper. Returns {text: '...'}.
 
     `prompt` is optional context for spelling, e.g. the squad's names and the
-    session's group names when the coach is taking a register by voice."""
+    session's group names when the coach is taking a register by voice. Without
+    one, the squad's names, the staff's and swimming words are given."""
     import io, os
     import openai as _openai
+
+    if not (prompt and prompt.strip()):
+        try:
+            prompt = spelling_hint(db)
+        except Exception:  # noqa: BLE001 - still worth writing down without names
+            prompt = None
 
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:

@@ -46,6 +46,9 @@ let holding = false         // more lines are still on their way (a reply being 
 const listeners = new Set()
 const finishedListeners = new Set()
 const cache = new Map()     // speaker|text -> promise of an object URL for its audio
+let announced = false       // "finished" already told for what is queued now
+let ending = false          // the last line's last moments: the mic may open
+let current = null          // { el, run } of the line playing now
 
 // The leveller: every voice is evened out and brought up to one strong,
 // steady loudness before it reaches the coach's ears - like radio. Each
@@ -117,6 +120,8 @@ export function onSpeaking(listener) {
 
 // Called when everything queued has been said - not when it was stopped -
 // so hands-free listening can begin once the staff have finished talking.
+// It comes a moment before the last word ends (see EARLY_MS), so the mic is
+// open by the time the voice stops, not a beat after.
 export function onFinished(listener) {
   finishedListeners.add(listener)
   return () => finishedListeners.delete(listener)
@@ -128,7 +133,13 @@ export function speakingNow() {
 
 // Anything being said, or still to come.
 export function isBusy() {
-  return running || holding
+  return (running && !ending) || holding
+}
+
+function announceFinished() {
+  if (announced) return
+  announced = true
+  for (const listener of finishedListeners) listener()
 }
 
 // Call from a tap before any automatic speaking.
@@ -152,6 +163,8 @@ export function stop() {
   queue = []
   running = false
   holding = false
+  ending = false
+  announced = false
   playing = null
   for (const el of [audio, leveller ? leveller.element : null]) {
     if (!el) continue
@@ -162,13 +175,18 @@ export function stop() {
   notify()
 }
 
-// A little quicker than the voices' natural pace: conversation, not narration.
-const PLAYBACK_RATE = 1.08
+// Quicker than the voices' natural pace: conversation, not narration.
+const PLAYBACK_RATE = 1.15
+
+// How long before the last word ends to say "finished": about what a phone
+// takes to open the mic, so listening starts as the voice stops. The clips end
+// in a little silence, which this mostly falls in.
+const EARLY_MS = 450
 
 // Lines are spoken a sentence or two at a time. Every piece is requested at
 // once, so the first sentence plays while the rest are still being made, and
 // the next speaker's audio is ready the moment the last one stops.
-const FIRST_PIECE = 140
+const FIRST_PIECE = 90
 const PIECE = 260
 
 export function pieces(text) {
@@ -212,12 +230,27 @@ export function say(items) {
   next(generation)
 }
 
+// The last line is playing and nothing more is coming: say "finished" a
+// moment before it ends.
+function finishEarly(el, run, url) {
+  const left = ((el.duration - el.currentTime) / (el.playbackRate || 1)) * 1000 - EARLY_MS
+  if (!Number.isFinite(left)) return
+  window.setTimeout(() => {
+    if (run !== generation || queue.length || holding || el.src !== url || el.paused) return
+    ending = true
+    announceFinished()
+  }, Math.max(0, left))
+}
+
 // While a reply is still being written, running out of lines is a pause, not
 // the end: hands-free must not open the mic between two sentences.
 // Returns a token for the reply's lines: once anything stops the speaking
 // (the coach tapping "My turn"), the rest of that reply stays quiet.
 export function hold() {
   holding = true
+  // A new turn: its end is told even if nothing in it is said.
+  announced = false
+  ending = false
   return generation
 }
 
@@ -226,6 +259,8 @@ export function hold() {
 export function enqueue(items, token = generation) {
   if (token !== generation) return
   queue.push(...queued(items))
+  announced = false
+  ending = false
   if (!running) {
     running = true
     next(generation)
@@ -235,9 +270,9 @@ export function enqueue(items, token = generation) {
 export function release(token = generation) {
   if (token !== generation) return
   holding = false
-  if (!running) {
-    for (const listener of finishedListeners) listener()
-  }
+  if (!running) announceFinished()
+  // Already on the last line: it is the end, so "finished" comes early too.
+  else if (!queue.length && current && current.run === generation) finishEarly(current.el, current.run, current.el.src)
 }
 
 function fetchAudio(text, speaker) {
@@ -278,9 +313,7 @@ async function next(run) {
     running = false
     playing = null
     notify()
-    if (!holding) {
-      for (const listener of finishedListeners) listener()
-    }
+    if (!holding) announceFinished()
     return
   }
   if (!playing || playing.key !== item.key || playing.speaker !== item.speaker) {
@@ -306,6 +339,8 @@ async function next(run) {
       el.onended = null
       throw e
     }
+    current = { el, run }
+    if (!queue.length && !holding) finishEarly(el, run, el.src)
   }
   const level = leveller || null
   if (level && level.context.state !== 'running') {

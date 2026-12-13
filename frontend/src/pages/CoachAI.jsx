@@ -7,7 +7,11 @@ import SpeakButton from '../components/SpeakButton'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 import useWhisperVoice, { primeMicrophone } from '../hooks/useWhisperVoice'
 import { deskWeekStarts } from '../sessionProximity'
-import { stop as stopSpeaking } from '../staffSpeech'
+import {
+  enqueue, hold, isBusy, onFinished, release, say, stop as stopSpeaking, unlock as unlockSpeech,
+} from '../staffSpeech'
+import useWakeLock from '../hooks/useWakeLock'
+import { cardsLine, spokenText, voiceAnswer, voiceCards } from '../talkMode'
 import {
   PLANNING_THREADS, TRY_ASKING, actionCopy, conversationName, conversationTitle,
   recentConversations, relativeTime, startSuggestions,
@@ -138,6 +142,15 @@ export default function CoachAI() {
   const [handsFree, setHandsFree] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
 
+  // Talk mode: the staff answer aloud, the mic opens again as they finish, and
+  // the cards they put up are read out to be agreed by voice.
+  const [talk, setTalk] = useState(false)
+  const talkRef = useRef(false)
+  talkRef.current = talk
+  const heardCards = useRef([])        // cards just read out, waiting on "do it"
+  const answerCardsRef = useRef(null)
+  useWakeLock(talk)
+
   // The staff: cards and points they raised in this conversation, and whether
   // the rest of them are still deciding if they have anything to add.
   const [staffNotes, setStaffNotes] = useState([])
@@ -170,6 +183,17 @@ export default function CoachAI() {
   // If they'd already typed something, or listening ended unsure, the words go
   // in the box to check instead.
   const onVoiceResult = useCallback((transcript, { unsure } = {}) => {
+    // A card was just read out: a plain "do it" or "not yet" answers it.
+    // Anything else is the coach carrying on, and the card stays on screen.
+    const cards = heardCards.current
+    heardCards.current = []
+    if (cards.length && !unsure && !sendingRef.current) {
+      const answer = voiceAnswer(transcript)
+      if (answer) {
+        answerCardsRef.current?.(cards, answer)
+        return
+      }
+    }
     if (unsure || inputRef.current.trim() || sendingRef.current) {
       setInput(previous => (previous ? `${previous} ${transcript}` : transcript))
       setVoiceNote(unsure ? "Here's what I heard. Check it, then send." : '')
@@ -536,13 +560,20 @@ export default function CoachAI() {
 
   // The rest of the ticked staff answer one at a time, so each reply shows as
   // soon as it is ready.
-  const hearFrom = async (roles, staff, threadId) => {
+  // In Talk mode each reply is read out as it comes (`voice` is the turn's
+  // token from hold()). Returns the cards they put up.
+  const hearFrom = async (roles, staff, threadId, voice = null) => {
+    const cards = []
     for (const role of roles) {
       if (activeThreadRef.current !== threadId) break
       setAnswering(role)
       scrollMode.current = 'bottom'
       try {
-        const res = await api.joinAIChat(threadId, role, staff, poolside)
+        const res = await api.joinAIChat(threadId, role, staff, poolside, voice !== null)
+        if (voice !== null && res.depth !== 'quiet') {
+          enqueue({ text: spokenText(res.reply), speaker: role, key: `chat-${res.message_id}` }, voice)
+        }
+        cards.push(...(res.staff_notes || []))
         const stored = await api.getAIChatMessages(threadId)
         if (activeThreadRef.current !== threadId) break
         scrollMode.current = 'reply'
@@ -558,6 +589,88 @@ export default function CoachAI() {
       }
     }
     setAnswering(null)
+    return cards
+  }
+
+  // Talk mode, once everyone has answered: read out the cards, and remember
+  // which a "do it" would agree to. Then the mic can open.
+  const finishSpeaking = (voice, cards) => {
+    if (voice === null) return
+    const line = cardsLine(cards)
+    if (line) {
+      const by = voiceCards(cards).waiting[0]?.role || 'interviewer'
+      enqueue({ text: line, speaker: by, key: 'cards' }, voice)
+    }
+    heardCards.current = voiceCards(cards).agree
+    release(voice)
+  }
+
+  // "Do it" or "not yet", said to the cards just read out. Nothing else is
+  // ever agreed by voice.
+  answerCardsRef.current = async (cards, answer) => {
+    const by = cards[0]?.role || 'interviewer'
+    if (answer === 'no') {
+      say({ text: "Okay, I've left it on the screen.", speaker: by })
+      return
+    }
+    let failed = null
+    for (const note of cards) {
+      try {
+        const res = await api.applyStaffAction(note.id)
+        if (res?.note?.action_status === 'failed') { failed = res.note.action_result; break }
+      } catch (e) {
+        failed = e.message
+        break
+      }
+    }
+    await loadStaff(activeThreadRef.current)
+    say({
+      text: failed ? `That didn't go through. ${failed}` : "Done. There's an undo on the screen if you need it.",
+      speaker: by,
+    })
+  }
+
+  // The mic opens when the staff have finished speaking - unless a reply is
+  // still on its way or the coach is already talking.
+  const listenRef = useRef(null)
+  const listenWhenFree = useRef(false)
+  listenRef.current = () => {
+    if (!talkRef.current || recording || transcribing) return
+    if (sendingRef.current || isBusy()) {
+      listenWhenFree.current = true
+      return
+    }
+    listenWhenFree.current = false
+    setVoiceNote('')
+    setHandsFree(true)
+    startVoice({ autoStop: true })
+  }
+  useEffect(() => onFinished(() => listenRef.current()), [])
+  useEffect(() => {
+    if (listenWhenFree.current && !sending) listenRef.current()
+  }, [sending])
+  useEffect(() => () => stopSpeaking(), [])
+
+  const toggleTalk = () => {
+    if (talk) {
+      setTalk(false)
+      talkRef.current = false
+      heardCards.current = []
+      listenWhenFree.current = false
+      stopSpeaking()
+      if (recording) cancelVoice()
+      return
+    }
+    // Both started from this tap, as phones require.
+    unlockSpeech()
+    primeMicrophone()
+    setTalk(true)
+    talkRef.current = true
+    setVoiceNote('')
+    if (!recording && !transcribing && !sending) {
+      setHandsFree(true)
+      startVoice({ autoStop: true })
+    }
   }
 
   // A colleague one of the staff suggested: tick them and hear them on the
@@ -567,7 +680,9 @@ export default function CoachAI() {
     const staff = toggleStaff(pickedStaff, role)
     pickStaff(staff)
     setSending(true)
-    await hearFrom([role], staff, activeThreadId)
+    const voice = talkRef.current ? (stopSpeaking(), hold()) : null
+    const cards = await hearFrom([role], staff, activeThreadId, voice)
+    finishSpeaking(voice, cards)
     setSending(false)
   }
 
@@ -586,6 +701,9 @@ export default function CoachAI() {
       setAttachedImage(null)
     }
     setSending(true)
+    // Talk mode: whatever was still being said stops; this reply is read out.
+    heardCards.current = []
+    const voice = talkRef.current ? (stopSpeaking(), hold()) : null
     setSuggestedAction(null)
     setActionResult(null)
     setTargetDraft(null)
@@ -614,6 +732,10 @@ export default function CoachAI() {
         saveStaffPick(thread.id, pickedStaff)
       } catch {
         markFailed(localId, msg, photo)
+        if (voice !== null) {
+          enqueue({ text: "That didn't send. Try again in a moment.", speaker: 'interviewer' }, voice)
+          release(voice)
+        }
         setSending(false)
         return
       }
@@ -629,10 +751,16 @@ export default function CoachAI() {
     const requestStartedAt = Date.now()
     const threadType = threads.find(t => t.id === threadId)?.thread_type
     const staff = PLANNING_THREADS[threadType] ? [] : pickedStaff
+    let cards = []
     try {
+      const spoken = voice !== null
       const res = photo
-        ? await api.sendAIChatMessageWithImage(msg, photo.file, threadId, poolside, staff)
-        : await api.sendAIChatMessage(msg, threadId, poolside, null, staff)
+        ? await api.sendAIChatMessageWithImage(msg, photo.file, threadId, poolside, staff, spoken)
+        : await api.sendAIChatMessage(msg, threadId, poolside, null, staff, spoken)
+      if (spoken && res.reply) {
+        enqueue({ text: spokenText(res.reply), speaker: res.speaker || 'interviewer', key: `chat-${res.message_id}` }, voice)
+      }
+      cards = [...(res.staff_notes || [])]
       awakeAt.current = Date.now()
       setLastInjected(res.context_injected || [])
       scrollMode.current = 'reply'
@@ -652,12 +780,16 @@ export default function CoachAI() {
       }
       await handleReplyExtras(res, { msg, displayMsg, threadId, history })
       // With staff ticked, only they talk; otherwise the rest may add something.
-      if (res.up_next?.length) await hearFrom(res.up_next, staff, threadId)
+      if (res.up_next?.length) cards.push(...await hearFrom(res.up_next, staff, threadId, voice))
       else if (res.speaker && !staff.length) conveneOthers(msg, res.reply, res.speaker, threadId)
     } catch (e) {
       const recovered = await recoverSavedReply(threadId, msg, requestStartedAt, Boolean(photo))
-      if (!recovered) markFailed(localId, msg, photo)
+      if (!recovered) {
+        markFailed(localId, msg, photo)
+        if (voice !== null) enqueue({ text: "That didn't come through. Say it again.", speaker: 'interviewer' }, voice)
+      }
     }
+    finishSpeaking(voice, cards)
     setSending(false)
   }
   sendRef.current = send
@@ -698,6 +830,9 @@ export default function CoachAI() {
     }
     setVoiceNote('')
     clearVoiceError()
+    // The coach's turn: the staff stop talking.
+    stopSpeaking()
+    heardCards.current = []
     event.currentTarget.setPointerCapture?.(event.pointerId)
     primeMicrophone()
     const press = { at: Date.now(), up: 0, started: false }
@@ -1038,8 +1173,22 @@ export default function CoachAI() {
           <p className="text-sm font-semibold text-pool-100 truncate">
             {activeThread ? conversationTitle(activeThread) : 'LaneWatch AI'}
           </p>
-          {poolside && <p className="text-[10px] text-amber-400 font-medium leading-tight">Poolside · short replies</p>}
+          {talk ? <p className="text-[10px] text-green-400 font-medium leading-tight">Talk · replies read out</p>
+            : poolside && <p className="text-[10px] text-amber-400 font-medium leading-tight">Poolside · short replies</p>}
         </div>
+        {voiceSupported && (
+          <button
+            type="button"
+            onClick={toggleTalk}
+            className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-colors ${
+              talk ? 'bg-green-700 text-white' : 'bg-pool-700 text-pool-400 hover:text-pool-200'
+            }`}
+            aria-pressed={talk}
+            title="Talk: the staff answer aloud and the mic opens again after them"
+          >
+            {talk ? 'Talking' : 'Talk'}
+          </button>
+        )}
         <button
           type="button"
           onClick={togglePoolside}
