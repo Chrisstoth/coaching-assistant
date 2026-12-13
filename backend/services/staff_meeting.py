@@ -25,8 +25,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
-from typing import Optional
+from typing import Callable, Optional
 
 from sqlalchemy.orm import Session as DBSession
 
@@ -38,6 +40,21 @@ from backend.services.staff_room import (
 )
 
 DESK = "desk"
+
+# A reply sent as it is written (Talk mode): where each finished sentence goes.
+# Set for the request by ``live``; nothing else changes.
+_live: ContextVar = ContextVar("staff_meeting_live", default=None)
+
+
+@contextmanager
+def live(emit: Callable[[dict], None]):
+    """While this is open, whoever answers sends each sentence to ``emit`` as
+    {"type": "sentence", "text": ..., "speaker": ...} the moment it is written."""
+    token = _live.set(emit)
+    try:
+        yield
+    finally:
+        _live.reset(token)
 MAX_ROUNDS = 5
 
 
@@ -294,10 +311,12 @@ ROLE_HINTS = {
 }
 
 
-SPOKEN = ("SPOKEN: the coach is listening, not reading - your reply is read out in your voice. Two or three "
-          "short sentences, said the way you would say it on the poolside: no lists, headings, symbols or "
-          "brackets, and times said as you would say them. A table you show stays on the screen: say it is "
-          "there rather than reading it out. A card you put up is read out after you, so don't describe it.")
+SPOKEN = ("SPOKEN: the coach is listening, not reading - your reply is read out in your voice as you write "
+          "it. Two or three short sentences, said the way you would say it on the poolside: no lists, headings, "
+          "symbols or brackets, and times said as you would say them. If you need to look something up first, "
+          "start with a few words saying what you are checking (\"I'll check Thursday's session.\"), then look. "
+          "A table you show stays on the screen: say it is there rather than reading it out. A card you put up "
+          "is read out after you, so don't describe it.")
 
 
 def _time_now() -> str:
@@ -889,13 +908,41 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
     loop = _with_image(list(messages), image)
     if loop and loop[-1]["role"] == "assistant":
         loop.append({"role": "user", "content": _JOIN})
-    response = get_client().messages.create(operation=f"staff_meeting_{role}", model=model, effort=effort,
-                                            max_tokens=max_tokens, system=system, messages=loop, tools=tools)
-    done = set()
-    said = []   # what they write between look-ups counts as part of the answer
 
     def words(resp) -> str:
         return "\n".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
+
+    # Talk mode: each sentence goes out as soon as it is written - the words
+    # before a look-up ("I'll check...") as well as the answer.
+    emit = _live.get()
+    sentences = None
+    if emit:
+        from backend.services.interview_live import Sentences
+        sentences = Sentences()
+    speaker = role if role in ROSTER else None
+
+    def hear(text: str, end: bool = False) -> None:
+        for sentence in sentences.feed(text) + (sentences.flush() if end else []):
+            sentence = clean_reply(sentence)
+            if sentence:
+                emit({"type": "sentence", "text": sentence, "speaker": speaker})
+
+    def ask(operation: str, **kw):
+        if not emit:
+            return get_client().messages.create(operation=operation, **kw)
+        streaming = getattr(get_client().messages, "create_streaming", None)
+        if streaming:
+            resp = streaming(operation=operation, on_text=hear, **kw)
+        else:
+            resp = get_client().messages.create(operation=operation, **kw)
+            hear(words(resp))
+        hear("", end=True)
+        return resp
+
+    response = ask(f"staff_meeting_{role}", model=model, effort=effort,
+                   max_tokens=max_tokens, system=system, messages=loop, tools=tools)
+    done = set()
+    said = []   # what they write between look-ups counts as part of the answer
 
     for _ in range(MAX_ROUNDS):
         if response.stop_reason != "tool_use":
@@ -909,8 +956,8 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
             done.add(key)
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
         loop += [{"role": "assistant", "content": response.content}, {"role": "user", "content": results}]
-        response = get_client().messages.create(operation=f"staff_meeting_{role}_tools", model=model, effort=effort,
-                                                max_tokens=max_tokens, system=system, messages=loop, tools=tools)
+        response = ask(f"staff_meeting_{role}_tools", model=model, effort=effort,
+                       max_tokens=max_tokens, system=system, messages=loop, tools=tools)
     if response.stop_reason == "tool_use":
         # Out of rounds: answer with what has been found.
         if words(response):
@@ -919,9 +966,9 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
                  {"role": "user", "content": [{"type": "tool_result", "tool_use_id": b.id,
                                                "content": "No more look-ups this time; answer now."}
                                               for b in response.content if b.type == "tool_use"]}]
-        response = get_client().messages.create(operation=f"staff_meeting_{role}_final", model=model, effort=effort,
-                                                max_tokens=max_tokens, system=system, messages=loop, tools=tools,
-                                                tool_choice={"type": "none"})
+        response = ask(f"staff_meeting_{role}_final", model=model, effort=effort,
+                       max_tokens=max_tokens, system=system, messages=loop, tools=tools,
+                       tool_choice={"type": "none"})
     reply = clean_reply("\n\n".join(part for part in [*said, words(response)] if part))
     if not reply:
         reply = ("I've put that up for you." if turn.notes else "Here it is." if turn.panels

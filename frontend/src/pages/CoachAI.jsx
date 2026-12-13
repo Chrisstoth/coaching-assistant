@@ -560,8 +560,27 @@ export default function CoachAI() {
 
   // The rest of the ticked staff answer one at a time, so each reply shows as
   // soon as it is ready.
-  // In Talk mode each reply is read out as it comes (`voice` is the turn's
-  // token from hold()). Returns the cards they put up.
+  // Talk mode: ask the live route and read each sentence out as it is written.
+  // A server without it is asked the ordinary way. Returns the reply, and
+  // whether any of it has been read out already.
+  const askAloud = async (live, plain, voice) => {
+    let heard = false
+    const onEvent = (event) => {
+      if (event.type !== 'sentence' || !event.text) return
+      heard = true
+      enqueue({ text: event.text, speaker: event.speaker || 'interviewer', key: 'live' }, voice)
+    }
+    try {
+      const res = await live(onEvent)
+      return { res, heard }
+    } catch (e) {
+      if (heard || (e.status !== 404 && e.status !== 405)) throw e
+      return { res: await plain(), heard: false }
+    }
+  }
+
+  // In Talk mode each reply is read out as it is written (`voice` is the
+  // turn's token from hold()). Returns the cards they put up.
   const hearFrom = async (roles, staff, threadId, voice = null) => {
     const cards = []
     for (const role of roles) {
@@ -569,8 +588,17 @@ export default function CoachAI() {
       setAnswering(role)
       scrollMode.current = 'bottom'
       try {
-        const res = await api.joinAIChat(threadId, role, staff, poolside, voice !== null)
-        if (voice !== null && res.depth !== 'quiet') {
+        let res
+        let heard = false
+        if (voice !== null) {
+          ({ res, heard } = await askAloud(
+            onEvent => api.joinAIChatLive(threadId, role, staff, poolside, onEvent),
+            () => api.joinAIChat(threadId, role, staff, poolside, true), voice))
+        } else {
+          res = await api.joinAIChat(threadId, role, staff, poolside, false)
+        }
+        // A short view or a quiet one arrives whole.
+        if (voice !== null && !heard && res.depth !== 'quiet') {
           enqueue({ text: spokenText(res.reply), speaker: role, key: `chat-${res.message_id}` }, voice)
         }
         cards.push(...(res.staff_notes || []))
@@ -754,10 +782,18 @@ export default function CoachAI() {
     let cards = []
     try {
       const spoken = voice !== null
-      const res = photo
-        ? await api.sendAIChatMessageWithImage(msg, photo.file, threadId, poolside, staff, spoken)
-        : await api.sendAIChatMessage(msg, threadId, poolside, null, staff, spoken)
-      if (spoken && res.reply) {
+      let res
+      let heard = false
+      if (photo) {
+        res = await api.sendAIChatMessageWithImage(msg, photo.file, threadId, poolside, staff, spoken)
+      } else if (spoken) {
+        ({ res, heard } = await askAloud(
+          onEvent => api.sendAIChatMessageLive(msg, threadId, poolside, staff, onEvent),
+          () => api.sendAIChatMessage(msg, threadId, poolside, null, staff, true), voice))
+      } else {
+        res = await api.sendAIChatMessage(msg, threadId, poolside, null, staff, false)
+      }
+      if (spoken && res.reply && !heard) {
         enqueue({ text: spokenText(res.reply), speaker: res.speaker || 'interviewer', key: `chat-${res.message_id}` }, voice)
       }
       cards = [...(res.staff_notes || [])]

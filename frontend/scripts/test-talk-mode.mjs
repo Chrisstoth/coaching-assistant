@@ -43,6 +43,12 @@ assert.equal(spokenText('**Two** things:\n- easy 200\n- [the session](/sessions/
 const chat = await readFile(new URL('../src/pages/CoachAI.jsx', import.meta.url), 'utf8')
 assert.match(chat, /onFinished\(\(\) => listenRef\.current\(\)\)/, 'the mic opens when the staff finish speaking')
 assert.match(chat, /useWakeLock\(talk\)/, 'the screen stays on in Talk mode')
+assert.match(chat, /api\.sendAIChatMessageLive\(/, 'Talk mode reads the reply out as it is written')
+assert.match(chat, /api\.joinAIChatLive\(/, 'and each ticked colleague the same way')
+assert.match(chat, /e\.status !== 404 && e\.status !== 405/, 'a server without the live route is asked the ordinary way')
+const api = await readFile(new URL('../src/api.js', import.meta.url), 'utf8')
+assert.match(api, /\/ai-chat\/messages-live/)
+assert.match(api, /\/ai-chat\/messages\/join-live/)
 const speech = await readFile(new URL('../src/staffSpeech.js', import.meta.url), 'utf8')
 assert.match(speech, /function finishEarly/, '"finished" comes as the last word ends, not after it')
 

@@ -137,6 +137,74 @@ class StaffMeetingTests(unittest.TestCase):
         self.assertIn("read out to the coach", str(seen[1]["system"]))
         self.assertNotIn("SPOKEN", str(seen[2]["system"]), "typed replies stay written")
 
+    def live_events(self, http, h, path, body):
+        import json
+        res = http.post(path, headers=h, json=body)
+        self.assertEqual(res.status_code, 200)
+        return [json.loads(line) for line in res.text.splitlines() if line.strip()]
+
+    def test_talk_mode_sends_each_sentence_as_it_is_written(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        calls = []
+
+        def streaming(*, on_text, **kw):
+            calls.append(kw)
+            if len(calls) == 1:
+                for piece in ["[Jess, Session Writer] I'll check ", "Thursday's session. "]:
+                    on_text(piece)
+                return SimpleNamespace(content=[SimpleNamespace(type="text", text="I'll check Thursday's session."),
+                                                SimpleNamespace(type="tool_use", name="calculate",
+                                                                input={"expression": "8*100"}, id="t1")],
+                                       stop_reason="tool_use")
+            for piece in ["It's 800 metres", " of main set. Easy ", "swim down after."]:
+                on_text(piece)
+            return text_reply("It's 800 metres of main set. Easy swim down after.")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create_streaming=streaming,
+                                                          create=lambda **kw: text_reply("unused")))
+        with TestClient(app) as http, patch("backend.services.claude_service.get_client", return_value=client):
+            h = {"Authorization": f"Bearer {http.post('/auth/login', json={'password': 'test-password'}).json()['token']}"}
+            thread = http.post("/ai-chat/threads", headers=h, json={}).json()["id"]
+            events = self.live_events(http, h, "/ai-chat/messages-live", {
+                "message": "How long is Thursday's main set?", "thread_id": thread,
+                "staff": ["sessions"], "spoken": True})
+        said = [e["text"] for e in events if e["type"] == "sentence"]
+        self.assertEqual(said, ["I'll check Thursday's session.", "It's 800 metres of main set.",
+                                "Easy swim down after."])
+        self.assertEqual({e["speaker"] for e in events if e["type"] == "sentence"}, {"sessions"})
+        self.assertEqual(events[-1]["type"], "done")
+        self.assertEqual(events[-1]["result"]["speaker"], "sessions")
+        self.assertIn("800 metres", events[-1]["result"]["reply"])
+        saved = self.db.query(models.CoachAIMessage).filter(models.CoachAIMessage.role == "assistant").one()
+        self.assertIn("800 metres", saved.message)
+
+    def test_a_live_second_opinion_arrives_whole_and_errors_are_told(self):
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        def model(**kw):
+            if kw["operation"].startswith("staff_second_"):
+                return text_reply('{"choice": "view", "view": "Keep the kick short."}')
+            return text_reply("Easy 400 to start.")
+
+        client = SimpleNamespace(messages=SimpleNamespace(create=model))
+        with TestClient(app) as http, patch("backend.services.claude_service.get_client", return_value=client):
+            h = {"Authorization": f"Bearer {http.post('/auth/login', json={'password': 'test-password'}).json()['token']}"}
+            thread = http.post("/ai-chat/threads", headers=h, json={}).json()["id"]
+            staff = ["physiologist", "sessions"]
+            first = self.live_events(http, h, "/ai-chat/messages-live", {
+                "message": "Warm-up?", "thread_id": thread, "staff": staff, "spoken": True})
+            joined = self.live_events(http, h, "/ai-chat/messages/join-live", {
+                "thread_id": thread, "role": "sessions", "staff": staff, "spoken": True})
+            refused = self.live_events(http, h, "/ai-chat/messages/join-live", {"thread_id": thread})
+        self.assertEqual([e["text"] for e in first if e["type"] == "sentence"], ["Easy 400 to start."],
+                         "without streaming the reply still goes out a sentence at a time")
+        self.assertEqual([e["type"] for e in joined], ["done"])
+        self.assertEqual(joined[0]["result"]["reply"], "Keep the kick short.")
+        self.assertEqual((refused[0]["type"], refused[0]["status"]), ("error", 400))
+
     def test_transcription_is_given_the_squads_names(self):
         from backend.routers.ai_chat import spelling_hint
         self.db.add(models.Swimmer(name="Someone Gone", squad="Silver 1", status="left", active=False))

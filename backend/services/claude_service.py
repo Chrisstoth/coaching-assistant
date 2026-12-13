@@ -43,6 +43,11 @@ class _MessagesProxy:
         operation = kwargs.pop("operation", None) or inspect.currentframe().f_back.f_code.co_name
         return create_message(operation=operation, **kwargs)
 
+    def create_streaming(self, *, on_text, **kwargs):
+        """``create``, with the reply's text handed to ``on_text`` as it is written."""
+        operation = kwargs.pop("operation", None) or inspect.currentframe().f_back.f_code.co_name
+        return stream_message(operation=operation, on_text=on_text, **kwargs)
+
 
 class _ClientProxy:
     messages = _MessagesProxy()
@@ -193,6 +198,31 @@ def stream_message_text(*, model: Optional[str] = None, operation: str,
         cache_read_tokens=_usage_value(usage, "cache_read_input_tokens"),
         cache_write_tokens=_usage_value(usage, "cache_creation_input_tokens"),
     )
+
+
+def stream_message(*, model: Optional[str] = None, operation: str, effort: Optional[str] = None,
+                   on_text, **kwargs):
+    """Like ``create_message``, but each piece of the reply's text goes to
+    ``on_text`` as it is written. Returns the whole message, tool calls and
+    all, so a tool loop carries on as usual."""
+    selected_model = model or MODEL
+    if selected_model == MODEL and selected_model.startswith("claude-sonnet-5"):
+        kwargs.setdefault("output_config", {"effort": effort or PRIMARY_EFFORT})
+    with _get_raw_client().messages.stream(model=selected_model, **kwargs) as stream:
+        for text in stream.text_stream:
+            on_text(text)
+        final = stream.get_final_message()
+    usage = getattr(final, "usage", None)
+    record_ai_usage(
+        "anthropic",
+        selected_model,
+        operation,
+        input_tokens=_usage_value(usage, "input_tokens"),
+        output_tokens=_usage_value(usage, "output_tokens"),
+        cache_read_tokens=_usage_value(usage, "cache_read_input_tokens"),
+        cache_write_tokens=_usage_value(usage, "cache_creation_input_tokens"),
+    )
+    return final
 
 
 def _finish_tracked_ai_operation(operation_id: Optional[int], status: str, *, result=None, error=None):

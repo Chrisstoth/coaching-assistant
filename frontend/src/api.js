@@ -150,6 +150,46 @@ export async function liveFetch(path, init) {
   return fetch(`${BASE}${path}`, options)
 }
 
+// A chat reply in Talk mode, as it is written: `onEvent` hears each sentence
+// ({type: 'sentence', text, speaker}); the promise resolves with what the
+// ordinary route returns. Errors carry the server's status, so a server
+// without the live route (404/405) can be asked the ordinary way.
+async function chatLive(path, body, onEvent = () => {}) {
+  const res = await liveFetch(path, { method: 'POST', body: JSON.stringify(body) })
+  if (res.status === 401) {
+    clearToken()
+    window.location.href = '/login'
+    throw Object.assign(new Error('Session expired. Sign in again.'), { status: 401 })
+  }
+  if (!res.ok || !res.body) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw Object.assign(new Error(typeof err.detail === 'string' ? err.detail : `HTTP ${res.status}`),
+      { status: res.status })
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (value) buffer += decoder.decode(value, { stream: true })
+    let newline
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim()
+      buffer = buffer.slice(newline + 1)
+      if (!line) continue
+      const event = JSON.parse(line)
+      if (event.type === 'done') return event.result
+      if (event.type === 'error') {
+        throw Object.assign(new Error(typeof event.detail === 'string' ? event.detail : 'The reply did not complete.'),
+          { status: event.status || 502 })
+      }
+      onEvent(event)
+    }
+    if (done) break
+  }
+  throw Object.assign(new Error('The reply was cut off.'), { status: 502 })
+}
+
 // One interview turn, as it happens. `onEvent` hears each event (a staff note,
 // each sentence of the reply); the promise resolves with the final one.
 async function profileWizardChatLive(swimmerId, messages, { retry = false, spoken = false } = {}, onEvent = () => {}) {
@@ -601,6 +641,11 @@ export const api = {
   sendAIChatMessage: (message, threadId, brief = false, macroId = null, staff = [], spoken = false) => request('POST', '/ai-chat/messages', { message, thread_id: threadId, brief, ...(macroId ? { macro_id: macroId } : {}), ...(staff.length ? { staff } : {}), ...(spoken ? { spoken } : {}) }),
   // The next person the coach ticked answers the same message.
   joinAIChat: (threadId, role, staff, brief = false, spoken = false) => request('POST', '/ai-chat/messages/join', { thread_id: threadId, role, staff, brief, ...(spoken ? { spoken } : {}) }),
+  // Talk mode: the same two, read out as they are written.
+  sendAIChatMessageLive: (message, threadId, brief, staff, onEvent) => chatLive('/ai-chat/messages-live',
+    { message, thread_id: threadId, brief, spoken: true, ...(staff.length ? { staff } : {}) }, onEvent),
+  joinAIChatLive: (threadId, role, staff, brief, onEvent) => chatLive('/ai-chat/messages/join-live',
+    { thread_id: threadId, role, staff, brief, spoken: true }, onEvent),
   clearAIChat: (threadId) => request('DELETE', `/ai-chat/messages${threadId != null ? `?thread_id=${threadId}` : ''}`),
   getAIContextStatus: () => request('GET', '/ai-chat/context-status'),
 

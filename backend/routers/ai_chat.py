@@ -1197,6 +1197,63 @@ def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
     )
 
 
+def _live_reply(work):
+    """Talk mode: the same reply as the ordinary route, sent as it is written -
+    each sentence as {"type": "sentence", ...} the moment it is ready, then
+    {"type": "done", "result": <what the ordinary route returns>}. One JSON
+    object per line.
+
+    The work runs on its own thread with its own database session, so it
+    finishes and saves the reply even if the phone drops out; the page then
+    finds it the usual way."""
+    import json
+    import logging
+    import queue
+    import threading
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import StreamingResponse
+    from backend.database import SessionLocal
+    from backend.services import staff_meeting
+
+    events: "queue.Queue[dict]" = queue.Queue()
+
+    def run():
+        with SessionLocal() as own_db:
+            try:
+                with staff_meeting.live(events.put):
+                    result = work(own_db)
+                events.put({"type": "done", "result": jsonable_encoder(result)})
+            except HTTPException as exc:
+                events.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
+            except Exception:  # noqa: BLE001 - told to the page, which recovers the saved reply
+                logging.getLogger(__name__).exception("Live chat reply failed")
+                events.put({"type": "error", "status": 500, "detail": "The reply did not complete."})
+
+    threading.Thread(target=run, daemon=True).start()
+
+    def stream():
+        while True:
+            event = events.get()
+            yield json.dumps(event, default=str) + "\n"
+            if event["type"] in ("done", "error"):
+                return
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.post("/messages-live")
+def send_message_live(body: dict = Body(...)):
+    """``/messages``, sent as it is written (Talk mode)."""
+    return _live_reply(lambda own_db: send_message(body, own_db))
+
+
+@router.post("/messages/join-live")
+def join_conversation_live(body: dict = Body(...)):
+    """``/messages/join``, sent as it is written (Talk mode)."""
+    return _live_reply(lambda own_db: join_conversation(body, own_db))
+
+
 @router.post("/messages")
 def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
     text = body.get("message", "").strip()
