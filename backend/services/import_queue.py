@@ -17,7 +17,9 @@ for the same date, time of day and squad is never imported twice.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
@@ -56,6 +58,80 @@ def scan(db: DBSession, roots) -> dict:
     return {"found": len(files), "added": added, "skipped": dict(skipped)}
 
 
+UPLOAD_TYPES = {".pdf", ".docx", ".txt", ".rtf", ".xlsx"}
+
+
+def _words(name: str, data: bytes) -> str:
+    ext = Path(name).suffix.lower()
+    if ext == ".pdf":
+        return H.pdf_text(data)
+    if ext == ".docx":
+        return H.docx_text(data)
+    if ext == ".rtf":
+        return H.rtf_text(data)
+    if ext == ".xlsx":
+        return H.xlsx_text(H.read_cells(data))
+    return data.decode("utf-8-sig", errors="ignore")
+
+
+def upload(db: DBSession, files: list, camp: Optional[str] = None, squad: Optional[str] = None,
+           today: Optional[date] = None) -> dict:
+    """Session files sent from the coach's phone or computer, as [(name, bytes)].
+
+    The sheets of one session - one per group or lane, as the Session Builder
+    prints them - go in together as one item, so Maggie reads the whole session
+    with its groups. Which session a sheet belongs to comes from the sheet's own
+    heading (day, AM/PM, times), else its file name."""
+    sessions: dict = {}
+    unread = []
+    for name, data in files:
+        name = Path(name or "file").name
+        if Path(name).suffix.lower() not in UPLOAD_TYPES:
+            unread.append(f"{name}: not a file Maggie can read")
+            continue
+        try:
+            text = _words(name, data).strip()
+        except Exception:  # noqa: BLE001 - one bad file never stops the rest
+            text = ""
+        if not text:
+            unread.append(f"{name}: no words in it")
+            continue
+        head = H.sheet_header(text, name, today)
+        day = head["date"] or H.guess_date(Path(name).stem, None)
+        slot = head["slot"]
+        if not slot:
+            m = re.search(r"\b(AM|PM)\b", Path(name).stem.replace("-", " "), re.I)
+            slot = m.group(1).upper() if m else None
+        if not day:
+            unread.append(f"{name}: no date on the sheet or in its name")
+            continue
+        entry = sessions.setdefault((day, slot), {"sheets": [], "head": head})
+        if text not in [t for _, t, _ in entry["sheets"]]:          # the same sheet twice counts once
+            entry["sheets"].append((name, text, head))
+    known = {sha for (sha,) in db.query(models.ImportItem.sha1).filter(models.ImportItem.club == CLUB)}
+    added, already = 0, 0
+    for (day, slot), entry in sorted(sessions.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        sheets = sorted(entry["sheets"], key=lambda x: x[0])
+        combined = "\n\n".join(f"=== SHEET {i + 1} of {len(sheets)}: {h['group'] or name} ===\n{t}"
+                                for i, (name, t, h) in enumerate(sheets))
+        sha = hashlib.sha1(combined.encode("utf-8")).hexdigest()
+        if sha in known:
+            already += 1
+            continue
+        known.add(sha)
+        head = entry["head"]
+        label = sheets[0][0] + (f" (+{len(sheets) - 1} more sheets)" if len(sheets) > 1 else "")
+        db.add(models.ImportItem(
+            club=CLUB, path=f"uploaded/{label}", sha1=sha, period=H.season_of_date(day),
+            camp=(camp or "").strip() or None, squad=(squad or "").strip() or head.get("squad"), file_date=day, slot=slot,
+            status="new", text=combined,
+            meta={"files": [n for n, _, _ in sheets], "start": head["start"], "end": head["end"],
+                  "venue": head["venue"], "groups": [h["group"] for _, _, h in sheets if h["group"]]}))
+        added += 1
+    db.commit()
+    return {"sessions": added, "already": already, "unread": unread}
+
+
 def _info(item: models.ImportItem) -> H.FileInfo:
     p = Path(item.path)
     return H.FileInfo(path=p, period=item.period or "unknown", squad=item.squad, camp=item.camp, week_code=item.week_code,
@@ -82,11 +158,20 @@ def _existing_session(db: DBSession, d: Optional[date], slot: Optional[str], squ
 def process(db: DBSession, item: models.ImportItem, use_ai: bool = True) -> str:
     """Read one queued file and either import it or leave it for the coach."""
     info = _info(item)
-    if not info.path.exists():
+    meta = item.meta or {}
+    if item.text is None and not info.path.exists():
         item.status, item.error = "failed", "The file is no longer there (it may be online only in Dropbox)."
         db.commit()
         return item.status
-    r = H.read_file(info, glossary=glossary_text(db), use_ai=use_ai)
+    sheets = len(meta.get("files") or []) or 1
+    r = H.read_file(info, glossary=glossary_text(db), use_ai=use_ai, text=item.text,
+                    formats=H.SHEETS_LAYOUT.format(n=sheets) if item.text and sheets > 1 else "",
+                    max_tokens=min(4000 + 1500 * (sheets - 1), 12000))
+    if r.session and meta:
+        # The sheet says when it ran; the reading never needs to guess.
+        r.session["start"] = r.session.get("start") or meta.get("start") or ""
+        r.session["end"] = r.session.get("end") or meta.get("end") or ""
+        r.session["venue"] = r.session.get("venue") or meta.get("venue") or ""
     item.method, item.error = r.method, r.error or None
     if r.status == "skipped":
         db.commit()

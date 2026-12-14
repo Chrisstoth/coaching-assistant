@@ -368,6 +368,14 @@ export const api = {
   setHistoryImportRoots: (roots) => request('PUT', '/history-import/roots', { roots }),
   scanHistoryImport: () => request('POST', '/history-import/scan'),
   runHistoryImport: (data) => request('POST', '/history-import/run', data),
+  // Session files picked on the phone or computer: each session's sheets go in together.
+  uploadHistoryImport: (files, camp = '', squad = '') => {
+    const fd = new FormData()
+    for (const f of files) fd.append('files', f)
+    if (camp) fd.append('camp', camp)
+    if (squad) fd.append('squad', squad)
+    return request('POST', '/history-import/upload', fd, true)
+  },
   getHistoryImportItems: (status = 'pending') => request('GET', `/history-import/items?status=${status}`),
   decideHistoryImportItem: (id, action) => request('POST', `/history-import/items/${id}`, { action: action === 'open' ? 'import' : action }),
   getHistoryImportQuestions: () => request('GET', '/history-import/questions'),

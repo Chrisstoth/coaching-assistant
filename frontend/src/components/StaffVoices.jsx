@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { decisionSummary, staffStyle, threadNotes } from '../staffRoom'
 import StaffAvatar from './StaffAvatar'
@@ -104,6 +105,13 @@ function ActionPreview({ note, onChanged, onActed }) {
         </div>
       )}
       {status === 'applied' && note.action_result && <p className="text-xs text-green-300">{note.action_result}</p>}
+      {/* Where the work went: the session it writes, open in the Session Builder. */}
+      {note.link && (status === 'applied' || status === 'proposed') && (
+        <Link to={note.link.to}
+          className="block w-full py-2 text-center text-xs font-semibold bg-pool-800 border border-pool-600 rounded-lg">
+          {note.link.label}
+        </Link>
+      )}
       {status === 'applied' && note.can_undo && (
         <button onClick={takeBack} disabled={busy}
           className="text-xs text-pool-300 underline underline-offset-2 disabled:opacity-40">

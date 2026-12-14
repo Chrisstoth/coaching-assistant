@@ -789,38 +789,117 @@ def _register_option(label: str, start_time: Optional[str], end_time: Optional[s
     return f"{label} ({time_range})"
 
 
+_REGISTER_DAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5,
+                  "sunday": 6, "mon": 0, "tue": 1, "tues": 1, "wed": 2, "thu": 3, "thur": 3, "thurs": 3,
+                  "fri": 4, "sat": 5, "sun": 6}
+
+# What the chat says when it needs the session's time; a reply to it ("the
+# 5:30") is still about the register asked for just before.
+REGISTER_WHICH = ("More than one session matches", "More than one scheduled session matches")
+
+
+def _register_when(text: str, today: date) -> dict:
+    """When a register is for, from the coach's words: a date, AM/PM, a clock
+    time. Each is None when the words don't say. "Last night", "yesterday",
+    "the 10th", "last Monday" and "the 5:30" are all registers for sessions
+    already swum, taken afterwards."""
+    value = (text or "").lower()
+    when = {"date": _extract_register_date(text, today), "period": None, "clock": None, "dow": None}
+    # "am" only beside a day or a time, or in capitals: "I am doing..." is not the morning.
+    if re.search(r"\b(?:this morning|morning|am session)\b|(?:day|\d)\s?a\.?m\b", value) or re.search(r"\bAM\b", text or ""):
+        when["period"] = "AM"
+    if re.search(r"\b(?:last night|tonight|this evening|evening|afternoon|pm session)\b|(?:day|\d)\s?p\.?m\b", value) \
+            or re.search(r"\bPM\b", text or ""):
+        when["period"] = "PM"
+    if when["date"] is None:
+        if re.search(r"\b(?:last night|yesterday)\b", value):
+            when["date"] = today - timedelta(days=1)
+        elif re.search(r"\b(?:tonight|this morning|this evening|today)\b", value):
+            when["date"] = today
+        else:
+            ordinal = re.search(r"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b", value)
+            if ordinal:
+                day = int(ordinal.group(1))
+                year, month = today.year, today.month
+                if day > today.day:                      # "the 28th" in early December is November's
+                    year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+                try:
+                    when["date"] = date(year, month, day)
+                except ValueError:
+                    pass
+    day_match = re.search(r"\b(?:(last|this)\s+)?(" + "|".join(sorted(_REGISTER_DAYS, key=len, reverse=True))
+                          + r")\b(\s+before\s+last)?", value)
+    if day_match:
+        when["dow"] = _REGISTER_DAYS[day_match.group(2)]
+        if when["date"] is None:
+            back = (today.weekday() - when["dow"]) % 7
+            if back == 0 and (day_match.group(1) == "last" or day_match.group(3)):
+                back = 7                               # "last Monday", said on a Monday
+            if day_match.group(3):
+                back += 7                              # "Monday before last": the one before that
+            when["date"] = today - timedelta(days=back)
+    clock = re.search(r"\b(\d{1,2})[:.](\d{2})\b", value) or re.search(r"\b(\d{1,2})\s?(am|pm)\b", value)
+    if clock:
+        hour = int(clock.group(1))
+        minute = int(clock.group(2)) if clock.group(2) and clock.group(2).isdigit() else 0
+        if hour <= 23 and minute <= 59:
+            when["clock"] = (hour, minute)
+    return when
+
+
+def _matches_clock(start_time: Optional[str], clock: Optional[tuple], period: Optional[str]) -> bool:
+    """ "5:30" is 05:30 or 17:30 - whichever the session is, unless AM/PM says."""
+    if not clock:
+        return True
+    try:
+        hour, minute = (int(x) for x in (start_time or "").split(":", 1))
+    except (TypeError, ValueError):
+        return False
+    if minute != clock[1]:
+        return False
+    if clock[0] > 12 or clock[0] == 0:
+        return hour == clock[0]
+    if period == "AM":
+        return hour == clock[0] % 12
+    if period == "PM":
+        return hour == clock[0] % 12 + 12
+    return hour % 12 == clock[0] % 12
+
+
 def _resolve_register_request(
     text: str,
     db: DBSession,
     today: Optional[date] = None,
+    earlier: str = "",
 ) -> dict:
-    """Resolve an existing session or materialise the requested recurring slot."""
-    today = today or date.today()
-    hint = extract_slot_hint(text)
-    explicit_date = _extract_register_date(text, today)
+    """Resolve an existing session or materialise the requested recurring slot.
 
-    if explicit_date and hint.get("dow") is not None and explicit_date.weekday() != hint["dow"]:
-        actual_day = explicit_date.strftime("%A")
+    ``earlier`` is the coach's register request before a "which session?"
+    reply: what this message does not say is taken from it."""
+    today = today or date.today()
+    when = _register_when(text, today)
+    if earlier:
+        before = _register_when(earlier, today)
+        for key in ("date", "period", "clock", "dow"):
+            if when[key] is None:
+                when[key] = before[key]
+
+    if when["date"] and when["dow"] is not None and when["date"].weekday() != when["dow"]:
+        actual_day = when["date"].strftime("%A")
         return {
             "error": f"That date is a {actual_day}, not the day named in the request. Please confirm which one you mean.",
             "sessions": [],
         }
 
-    if explicit_date:
-        target_date = explicit_date
-    elif hint.get("dow") is not None:
-        days_back = (today.weekday() - hint["dow"]) % 7
-        target_date = today - timedelta(days=days_back)
-    else:
-        target_date = today
-
-    period = hint.get("time_period")
+    target_date = when["date"] or today
+    period, clock = when["period"], when["clock"]
     sessions_on_date = db.query(models.Session).filter(
         models.Session.date == target_date,
     ).order_by(models.Session.start_time).all()
     active_sessions = [
         session for session in sessions_on_date
         if session.status != "cancelled" and _matches_period(session.start_time, period)
+        and _matches_clock(session.start_time, clock, period)
     ]
 
     if len(active_sessions) > 1:
@@ -852,6 +931,7 @@ def _resolve_register_request(
         slots = [
             slot for slot in slots
             if slot.id not in cancelled_slot_ids and _matches_period(slot.time, period)
+            and _matches_clock(slot.time, clock, period)
         ]
 
         if len(slots) > 1:
@@ -1074,15 +1154,31 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
     from backend.services import staff_meeting
     from backend.services.staff_room import note_out
 
-    messages = staff_meeting.history_for_model(recent)
+    messages = staff_meeting.conversation_for_model(db, thread_id, recent)
     said = f"{text} [with a photo attached]" if image else text
     up_next: list = []
+    answering = None
+    also = None     # (role, task): someone else with a job in the same message
     if joining:
         lead = joining
-    elif picked:
-        lead, *up_next = staff_meeting.speakers_for(db, said, picked)
     else:
-        lead = staff_meeting.choose_lead(db, said, messages[:-1], staff_meeting.last_speaker(db, thread_id))
+        # Questions the staff put on the screen since the coach last spoke: the
+        # coach often answers one in the main box rather than on the note.
+        before = [m for m in recent[:-1] if m.role == "user"]
+        questions = staff_meeting.open_questions(db, thread_id, before[-1].created_at if before else None)
+        if picked:
+            lead, *up_next = staff_meeting.speakers_for(db, said, picked)
+            answering = questions[-1] if len(questions) == 1 else None
+        else:
+            routing = staff_meeting.lead_and_answer(
+                db, said, messages[:-1], staff_meeting.last_speaker(db, thread_id), questions)
+            lead, answering = routing.lead, routing.answering
+            if routing.also:
+                also = (routing.also, routing.task)
+        if answering is not None:
+            answering.coach_reply = text[:2000]
+            answering.status = "resolved"
+            db.commit()
     route = choose_agent_route(text, topics, thread_obj.thread_type if thread_obj else None)
     # Anyone who can change records or write sessions thinks with the full model.
     model = FAST_MODEL if route.tier == "fast" and lead == staff_meeting.DESK else MODEL
@@ -1090,11 +1186,14 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
     # With staff ticked, whoever answers may suggest one more: once per question.
     can_suggest = [k for k in staff_meeting.ROLE_ORDER if k not in picked] \
         if picked and not staff_meeting.suggested_since_asked(recent) else []
+    lead_tail = list(system_tail)
+    if also:
+        lead_tail.append(staff_meeting.ALSO_FOLLOWS.format(who=staff_meeting.ROSTER[also[0]].label, task=also[1]))
     result = staff_meeting.run_turn(
         db, role=lead, text=text, thread_id=thread_id, messages=messages,
-        system_stable=system_stable, system_tail=system_tail, model=model, effort=effort,
+        system_stable=system_stable, system_tail=lead_tail, model=model, effort=effort,
         max_tokens=900 if brief or spoken else 1600, brief=brief, image=image, picked=picked,
-        can_suggest=can_suggest, spoken=spoken,
+        can_suggest=can_suggest, spoken=spoken, answering=answering,
     )
     reply_row = models.CoachAIMessage(role="assistant", message=result["reply"], thread_id=thread_id,
                                       speaker=result["speaker"], links=result["links"] or None,
@@ -1103,6 +1202,34 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
                                       depth="full" if joining else None)
     db.add(reply_row)
     db.commit()
+    extra_notes: list = []
+    also_speaker = None
+    if also:
+        # Their part of the same message, straight after: "I'd like to see it
+        # written down" is Jess's to write, whoever the coach was talking to.
+        role, task = also
+        recent_now = recent + [reply_row]
+        tail = list(system_tail) + [staff_meeting.ALSO_YOURS.format(
+            task=task, lead=staff_meeting.ROSTER[lead].label if lead in staff_meeting.ROSTER else "The front desk")]
+        try:
+            second = staff_meeting.run_turn(
+                db, role=role, text=text, thread_id=thread_id,
+                messages=staff_meeting.conversation_for_model(db, thread_id, recent_now),
+                system_stable=system_stable, system_tail=tail, model=MODEL,
+                effort=PLANNING_EFFORT if role in ("planner", "sessions") else None,
+                max_tokens=900 if brief or spoken else 1600, brief=brief, spoken=spoken,
+            )
+            db.add(models.CoachAIMessage(role="assistant", message=second["reply"], thread_id=thread_id,
+                                         speaker=second["speaker"], links=second["links"] or None,
+                                         note_ids=[n.id for n in second["notes"]] or None,
+                                         panels=second["panels"] or None))
+            db.commit()
+            extra_notes = second["notes"]
+            also_speaker = second["speaker"]
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("The second member of staff could not do their part")
+            db.rollback()
     swimmers = db.query(models.Swimmer).filter(models.Swimmer.id.in_(result["swimmer_ids"])).all() \
         if result["swimmer_ids"] else []
     return {
@@ -1112,11 +1239,12 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
         "speaker": result["speaker"],
         "links": result["links"],
         "panels": result["panels"],
-        "staff_notes": [note_out(n) for n in result["notes"]],
+        "staff_notes": [note_out(n) for n in result["notes"] + extra_notes],
         "context_injected": [s.name for s in swimmers],
         # "register" would make the page open one; the staff handle that here.
         "topics_detected": sorted(topics - {"register"}),
         "up_next": up_next,
+        "also_speaker": also_speaker,
         "suggested_action": None,
         "intent": {"type": "staff_meeting", "lead": lead},
         "saved_benchmarks": [],
@@ -1316,8 +1444,16 @@ def send_message(body: dict = Body(...), db: DBSession = Depends(get_db)):
 
     # Registers are deterministic application state, not a question for the
     # language model. Resolve the exact date/slot and return the register card.
-    if not picked and "register" in topics:
-        register_data = _resolve_register_request(text, db)
+    # A reply to "which session?" ("the 5:30") carries on the register asked
+    # for just before: its day, and any names said with it.
+    earlier = ""
+    if len(recent) >= 3 and recent[-2].role == "assistant" and recent[-3].role == "user" \
+            and (recent[-2].message or "").startswith(REGISTER_WHICH):
+        earlier = recent[-3].message or ""
+    if not picked and ("register" in topics or earlier):
+        register_data = _resolve_register_request(text, db, earlier=earlier)
+        if earlier and not register_data.get("error"):
+            register_data["say"] = f"{earlier} {text}"
         reply = _register_reply(register_data)
         db.add(models.CoachAIMessage(role="assistant", message=reply, thread_id=thread_id))
         db.commit()

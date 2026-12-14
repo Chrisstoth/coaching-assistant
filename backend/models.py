@@ -1740,6 +1740,10 @@ class ImportItem(Base):
     terms = Column(JSON, default=list)
     error = Column(Text, nullable=True)
     session_id = Column(Integer, ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True)
+    # Uploaded files (the server cannot see the coach's Dropbox): their words, kept
+    # so a reading can be done again, and what the sheets said about the session.
+    text = Column(Text, nullable=True)
+    meta = Column(JSON, nullable=True)                # {files, start, end, venue, groups}
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

@@ -45,17 +45,33 @@ function firstLine(note) {
   return String(line).replace(/\s+/g, ' ').trim().slice(0, 160).replace(/[.;:]$/, '')
 }
 
+// "Tue 15 Dec 17:30 (Silver 1)" from a write-it-in card's first line.
+export function sessionWhere(note) {
+  const line = firstLine(note)
+  // The title follows ": " - the time's own colon has no space after it.
+  const match = line.match(/^Write into (.+?)(?::\s|$)/)
+  return match ? match[1].replace(/\s*\([^)]*\)\s*$/, '').trim() : ''
+}
+
 // What is read out once the staff have finished, or '' when there are no cards.
-export function cardsLine(notes) {
+// `announced`: sessions whose card has been read out already. While the coach
+// reads a session out, Jess puts the whole session to date on a new card after
+// every part; saying "Jess has a card" each time would hold the coach up.
+export function cardsLine(notes, announced = new Set()) {
   const { waiting, lookFirst } = voiceCards(notes)
   if (!waiting.length) return ''
+  const sessions = waiting.filter(n => n.proposed_action.type === 'write_session')
+  if (sessions.length === waiting.length && sessions.every(n => announced.has(sessionWhere(n)))) return ''
   const roles = [...new Set(waiting.map(n => n.role))]
   const who = roles.length === 1 ? staffStyle(roles[0]).name : 'The staff'
   if (lookFirst) {
-    const session = waiting.some(n => n.proposed_action.type === 'write_session')
+    const session = waiting.find(n => n.proposed_action.type === 'write_session')
+    // Say which session it is for, and that it is not in yet: "done" here
+    // would send the coach looking for a session that was never written.
+    const where = session ? sessionWhere(session) : ''
     return `${who} ${roles.length === 1 ? 'has' : 'have'} ${waiting.length === 1 ? 'a card' : `${waiting.length} cards`} `
       + `to look at on the screen before ${waiting.length === 1 ? "it's" : "they're"} done.`
-      + (session ? ' Tap preview to read the session.' : '')
+      + (session ? ` The session is for ${where || 'the day on the card'}, and it isn't written in until you tap Write it in.` : '')
   }
   if (waiting.length === 1) {
     return `${who} has a card: ${firstLine(waiting[0])}. Say "do it", or "not yet".`

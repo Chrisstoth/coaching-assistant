@@ -27,6 +27,7 @@ import os
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Callable, Optional
 
@@ -36,7 +37,8 @@ from backend import models
 from backend.services import staff_tools
 from backend.services.staff_room import (
     ROLE_ORDER, ROSTER, Subject, _ask, _budget, _specialist_system, _specialist_user, _store,
-    addressed_roles, briefing, clean_contribution, role_context,
+    COACH_NUMBERS, addressed_roles, briefing, clean_contribution, find_mentioned_swimmers, naive_time, new_swimmer_lines,
+    note_line, open_questions, role_context, strip_ids, thread_notes,
 )
 
 DESK = "desk"
@@ -88,7 +90,26 @@ Pick by what the coach means, not by the words used:
 The conversation so far was led by: {last}. Keep them if the coach is carrying on the same
 subject; change when the subject has moved.
 
-Return JSON only: {{"lead": "role key"}}"""
+Under OPEN QUESTIONS are questions the staff put to the coach on the screen. If the coach's words
+answer one of them, say whose it was in "answering" (the role key); pick the lead by what the answer
+needs, which may be someone else. Otherwise "answering" is null.
+
+If the same message ALSO asks for something that is plainly another member's job - the coach answers
+the physiologist and asks to see the session written down, which is sessions - name them in "also" with
+the task in a few words; they do it straight after the lead. Otherwise "also" is null.
+
+Return JSON only: {{"lead": "role key", "answering": "role key or null", "also": "role key or null",
+"task": "the other job, or null"}}"""
+
+_NAMED_CHAIR = """You run the front desk of a swimming club's coaching staff. The head coach has just spoken
+to {named} by name, and they will answer. Staff:
+{roster}
+
+Does the same message ALSO ask for something that is plainly another member's job? For example, the
+coach answers the physiologist and asks to see the session written down: that is sessions. A reply to
+{named} alone, or a question for them, is not.
+
+Return JSON only: {{"also": "role key or null", "task": "the other job in a few words, or null"}}"""
 
 
 def last_speaker(db: DBSession, thread_id: Optional[int]) -> Optional[str]:
@@ -103,18 +124,67 @@ def last_speaker(db: DBSession, thread_id: Optional[int]) -> Optional[str]:
 
 def choose_lead(db: DBSession, text: str, recent: list, last: Optional[str]) -> str:
     """Who answers: whoever the coach named, else the chair's pick by meaning."""
-    named = addressed_roles(text, db)
-    if named:
-        return named[0]
+    return lead_and_answer(db, text, recent, last).lead
+
+
+@dataclass
+class Routing:
+    lead: str
+    answering: Optional[models.StaffNote] = None   # the staff question the coach's words answer
+    also: Optional[str] = None                     # someone else with a job in the same message
+    task: str = ""
+
+
+def lead_and_answer(db: DBSession, text: str, recent: list, last: Optional[str],
+                    questions: Optional[list] = None) -> Routing:
+    """Who answers, which open question from the staff (a StaffNote) the
+    coach's words answer, and anyone else the message gives a job to.
+
+    Whoever the coach named leads. Naming someone used to send the whole
+    message to them - "Fiona, you've misunderstood; I'd like to see it written
+    down" went to Fiona, who cannot write sessions, and nothing was written.
+    So when the coach turns from whoever was leading to someone else by name,
+    the chair is asked whether the message still has a job for someone."""
+    questions = list(questions or [])
     roster = "\n".join(f"- {k}: {ROSTER[k].name}, {ROSTER[k].title}. {ROSTER[k].remit[:200]}" for k in ROLE_ORDER)
     convo = "\n".join(f"{m['role']}: {str(m['content'])[:300]}" for m in recent[-4:]) or "(nothing yet)"
+    named = addressed_roles(text, db)
+    if named:
+        asked = [q for q in questions if q.role == named[0]]
+        route = Routing(named[0], asked[-1] if asked else None)
+        if last in ROSTER and last not in named:
+            result = _ask(_NAMED_CHAIR.format(named=ROSTER[named[0]].label, roster=roster),
+                          f"RECENT:\n{convo}\n\nTHE COACH NOW SAYS:\n{text}", 120, "staff_front_desk") or {}
+            _also(route, result)
+        return route
     who = ROSTER[last].label if last in ROSTER else "nobody yet"
+    asking = ""
+    if questions:
+        asking = "\n\nOPEN QUESTIONS:\n" + "\n".join(
+            f"- {q.role} ({ROSTER[q.role].name}): {q.question} [said: {q.message[:200]}]" for q in questions[-4:])
     result = _ask(_LEAD_CHAIR.format(roster=roster, last=who),
-                  f"RECENT:\n{convo}\n\nTHE COACH NOW SAYS:\n{text}", 120, "staff_front_desk") or {}
+                  f"RECENT:\n{convo}{asking}\n\nTHE COACH NOW SAYS:\n{text}", 200, "staff_front_desk") or {}
     lead = str(result.get("lead") or "").strip().lower()
-    if lead in ROSTER or lead == DESK:
-        return lead
-    return last if last in ROSTER else DESK
+    if lead not in ROSTER and lead != DESK:
+        lead = last if last in ROSTER else DESK
+    answering = str(result.get("answering") or "").strip().lower()
+    asked = [q for q in questions if q.role == answering]
+    route = Routing(lead, asked[-1] if asked else None)
+    _also(route, result)
+    return route
+
+
+def _also(route: Routing, result: dict) -> None:
+    also = str(result.get("also") or "").strip().lower()
+    task = str(result.get("task") or "").strip()
+    if also in ROSTER and also != route.lead and task.lower() != "null":
+        route.also, route.task = also, task[:300]
+
+
+ALSO_FOLLOWS = ("{who} will do this straight after you, because it is their job: {task}. Do not do it and do "
+                "not say it is done; answer your own part.")
+ALSO_YOURS = ("THE COACH ALSO ASKED FOR SOMETHING THAT IS YOUR JOB: {task}. {lead} has answered the rest of "
+              "the message. Do your part now, with your tools, and keep it short.")
 
 
 def picked_roles(value) -> list:
@@ -161,7 +231,7 @@ def second_opinion(db: DBSession, *, role: str, thread_id: Optional[int], rows: 
     from backend.services.claude_service import MODEL, get_client, response_text
     from backend.services.staff_room import _parse_json
 
-    messages = history_for_model(rows)
+    messages = conversation_for_model(db, thread_id, rows)
     subject = subject_for(db, messages)
     r = ROSTER[role]
     talk = "\n\n".join(f"{'COACH' if m['role'] == 'user' else 'STAFF'}: {str(m['content'])[:2000]}"
@@ -277,6 +347,10 @@ How you work:
   No preamble, do not start with your name, no sign-off. Swimmers by name, never by id.
 - Do not narrate your look-ups ("let me check..."). Everything you write is shown to the coach as
   one answer, so write it once you have what you need.
+- Never say something is written, saved, recorded or "on the page" unless a tool did it in this answer
+  and said so. Writing a session down is Jess's (sessions) job alone: anyone else says Jess will put it
+  on a card.
+- {numbers}
 - Thinking aloud is not an instruction. "I wonder if Josh should move up" is a conversation, not a card.
 - "How do I..." or "where is..." about the app: get_app_guide, answer in a sentence, add the page button.
 - Something for later that nobody can do now ("remind me to...", "Rhys needs to sort the relays by
@@ -306,7 +380,14 @@ ROLE_HINTS = {
     "sessions": ("show sessions for what is written and ready; calculate for send-offs and set distances. "
                  "To change what is written (or a draft still on its card) use draft_session with only the "
                  "change as the brief. A plan saved to the wrong session: propose move_session. 'The session "
-                 "we just did' is the latest one before the time now - look it up, and ask only if two fit."),
+                 "we just did' is the latest one before the time now - look it up, and ask only if two fit. "
+                 "The coach READING A SESSION OUT, part by part: after each part, draft_session with only the "
+                 "new part as the brief - 'The coach is reading this session out. Add this part as its own "
+                 "block (name it: Warm up, Main set...), exactly as said, nothing added or changed, no other "
+                 "blocks: ...' then their words, with send-offs, rest, rounds, heart rates and effort as said, "
+                 "and the group if they named one. Each draft builds on the card before, so the card always "
+                 "holds the whole session to date and nothing is lost if the talk turns. Then read the new "
+                 "part back in a sentence and ask what's next."),
     "planner": "show sessions for the weeks ahead; calculate for any sums.",
 }
 
@@ -333,7 +414,7 @@ def lead_system(role: str) -> str:
     if role == DESK:
         return _DESK_SYSTEM.format(colleagues=colleagues)
     r = ROSTER[role]
-    text = _LEAD_SYSTEM.format(who=r.label, remit=r.remit, colleagues=colleagues)
+    text = _LEAD_SYSTEM.format(who=r.label, remit=r.remit, colleagues=colleagues, numbers=COACH_NUMBERS)
     hint = ROLE_HINTS.get(role)
     return text + ("\n- " + hint if hint else "")
 
@@ -693,10 +774,13 @@ class Turn:
         action = {"type": "write_session", "session_id": session.id, "title": draft.get("title"),
                   "aims": draft.get("aims") or [], "blocks": draft["blocks"]}
         note = draft.get("note") or f"A draft for {session.date.strftime('%A')} from your brief."
-        day = session.date.strftime("%A %d %b")
-        result = (f"Drafted {day}'s session (id {session.id}); the button to open it in the Session Builder is "
-                  f"already under your reply. " + self._card("sessions", action, note)
-                  + "\nTell the coach in a sentence or two what is in it and that it is waiting for their tick.")
+        from backend.services.staff_actions import _session_label
+        where = _session_label(session)
+        result = (f"Drafted the session for {where} (id {session.id}); the button to open it in the Session "
+                  f"Builder is already under your reply. " + self._card("sessions", action, note)
+                  + f"\nTell the coach in a sentence or two which session it is for ({where}, said plainly), "
+                    "what is in it, and that it is NOT written in yet: it goes in when they tap Write it in on "
+                    "the card. Never say it is done or saved.")
         self.open_page("session_builder", session.id, f"Open {session.date.strftime('%A')}'s session")
         flagged = draft.get("flagged") or []
         if flagged:
@@ -819,20 +903,75 @@ _SELF_NAME = re.compile(
 )
 
 
+_CLAIM = re.compile(
+    r"\b(?:(?:it|that|this|the session|session|the set|everything)(?:'s| is| has| have)(?: now| all)?(?: been)?"
+    r" (?:written|saved|recorded|logged)\b"
+    r"|\byou'?ll see it on the page\b"
+    r"|\bI'?ve (?:now )?(?:written|saved|recorded|logged)\b)",
+    re.IGNORECASE)
+
+
+def unbacked_claim(reply: str, role: str, notes: list) -> str:
+    """A correction when the reply says something is written or saved and
+    nothing was saved this turn ("The session's written down now, you'll see
+    it on the page" - from someone who cannot write sessions, with no card)."""
+    if not _CLAIM.search(reply or ""):
+        return ""
+    if any(n.action_status == "applied" for n in notes or []):
+        return ""
+    if any((n.proposed_action or {}).get("type") == "write_session" for n in notes or []):
+        return "To be clear, it isn't written in yet: it goes in when you tap Write it in on the card."
+    if any(n.action_status == "proposed" for n in notes or []):
+        return "To be clear, nothing has changed yet: it happens when you tick the card."
+    if role == "sessions":
+        return "To be clear, nothing has been written yet - say the word and I'll put it on a card."
+    return "To be clear, nothing has been written or saved yet."
+
+
 def clean_reply(text: str) -> str:
     """Drop a name tag the model copied from the history ("[Rhys, Meet Manager] ")."""
-    return _SELF_NAME.sub("", text or "", count=1).strip()
+    return strip_ids(_SELF_NAME.sub("", text or "", count=1).strip())
 
 
-def history_for_model(rows: list) -> list:
-    """Stored messages as model turns, each staff reply tagged with who gave it."""
+def history_for_model(rows: list, notes: Optional[list] = None) -> list:
+    """Stored messages as model turns, each staff reply tagged with who gave it.
+
+    ``notes`` are the staff's notes and cards in the conversation. Without them
+    the staff never see what was put up on the screen between replies - a card
+    ticked, a colleague's question - and contradict it ("she's already in the
+    system, no card needed" straight after adding her). Each goes after the
+    reply that put it up, else after the last reply before it was written."""
+    notes = list(notes or [])
+    owner = {}
+    for index, row in enumerate(rows):
+        for note_id in (getattr(row, "note_ids", None) or []):
+            owner[note_id] = index
+    after = {}
+    for note in notes:
+        index = owner.get(note.id)
+        if index is None:
+            when = naive_time(getattr(note, "created_at", None))
+            earlier = [i for i, row in enumerate(rows) if row.role == "assistant"
+                       and when is not None and naive_time(row.created_at) is not None
+                       and naive_time(row.created_at) <= when]
+            index = earlier[-1] if earlier else None
+        if index is not None:
+            after.setdefault(index, []).append(note_line(note))
     out = []
-    for row in rows:
+    for index, row in enumerate(rows):
         content = row.message
         if row.role == "assistant" and getattr(row, "speaker", None) in ROSTER:
             content = f"[{speaker_label(row.speaker)}] {content}"
+        if after.get(index):
+            content = content + "\n\n" + "\n".join(after[index])
         out.append({"role": row.role, "content": content})
     return out
+
+
+def conversation_for_model(db: DBSession, thread_id: Optional[int], rows: list) -> list:
+    """The chat as model turns, with the staff's notes and cards where they fell."""
+    since = rows[0].created_at if rows else None
+    return history_for_model(rows, thread_notes(db, thread_id, since) if thread_id else [])
 
 
 def subject_for(db: DBSession, messages: list) -> Subject:
@@ -872,13 +1011,35 @@ def _with_image(messages: list, image: dict) -> list:
 def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], messages: list,
              system_stable: str, system_tail: list, model: str, effort, max_tokens: int,
              brief: bool = False, image: Optional[dict] = None, picked: Optional[list] = None,
-             can_suggest: Optional[list] = None, spoken: bool = False) -> dict:
-    """One member of staff answers the coach, using their tools."""
+             can_suggest: Optional[list] = None, spoken: bool = False,
+             answering: Optional[models.StaffNote] = None) -> dict:
+    """One member of staff answers the coach, using their tools.
+
+    ``answering`` is a colleague's question on the screen that the coach's
+    message answers: the answer is about what that question was about."""
     from backend.services.claude_service import get_client
     from backend.routers.ai_chat import _cacheable_system
 
     subject = subject_for(db, messages)
     tail = list(system_tail) + [_time_now(), lead_system(role)]
+    if answering is not None:
+        about = [sw.id for sw in find_mentioned_swimmers(f"{answering.message} {answering.question or ''}", db)] \
+            or list(answering.swimmer_ids or [])
+        # Whoever the question was about comes last, so they are kept.
+        subject.swimmer_ids = ([i for i in subject.swimmer_ids if i not in about] + about)[-4:]
+        asker = ROSTER[answering.role].label if answering.role in ROSTER else "A colleague"
+        names = [sw.name for sw in db.query(models.Swimmer).filter(models.Swimmer.id.in_(about)).all()] if about else []
+        tail.append(
+            f"THE COACH IS ANSWERING A QUESTION {asker.upper()} PUT TO THEM ON THE SCREEN:\n"
+            f"\"{answering.question}\"\n({asker} had said: {answering.message[:500]})\n"
+            + (f"So the coach's message is about {', '.join(names)}, not whoever was discussed before. "
+               if names else "Read the coach's message as the answer to that question. ")
+            + "Answer about that, and record what the coach has told you if it changes something on file.")
+    if role in ROSTER:
+        fresh = new_swimmer_lines(db, db.query(models.Swimmer).filter(
+            models.Swimmer.id.in_(subject.swimmer_ids)).all()) if subject.swimmer_ids else []
+        if fresh:
+            tail.append("\n".join(fresh))
     if role in ROSTER:
         own = role_context(role, db, subject)
         if own:
@@ -973,6 +1134,11 @@ def run_turn(db: DBSession, *, role: str, text: str, thread_id: Optional[int], m
     if not reply:
         reply = ("I've put that up for you." if turn.notes else "Here it is." if turn.panels
                  else "Sorry, I didn't get an answer together - say it another way?")
+    correction = unbacked_claim(reply, role, turn.notes)
+    if correction:
+        reply = f"{reply}\n\n{correction}"
+        if emit:
+            emit({"type": "sentence", "text": correction, "speaker": speaker})
     if turn.extra:
         reply = reply + "\n\n" + "\n\n".join(turn.extra)
     return {

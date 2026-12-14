@@ -61,6 +61,11 @@ def _apply_migrations():
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {portable_type}"))
                 conn.commit()
 
+        # Session files uploaded to Maggie rather than read from a folder
+        if "import_items" in insp.get_table_names():
+            add_col("import_items", "text", "TEXT")
+            add_col("import_items", "meta", "JSON")
+
         if "swimmers" in insp.get_table_names():
             add_col("swimmers", "course_bias", "VARCHAR")
             add_col("swimmers", "updated_at", "DATETIME")

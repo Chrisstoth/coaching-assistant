@@ -537,6 +537,69 @@ def xlsx_text(cells: dict) -> str:
     return "\n".join(" | ".join(v for _, v in sorted(cols, key=lambda x: (len(x[0]), x[0]))) for _, cols in sorted(rows.items()))
 
 
+# ---------------------------------------------------------------- the Session Builder's own sheet
+
+_DAYS = "MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY"
+_MONTHS_FULL = ("JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER")
+
+
+def sheet_header(text: str, name: str = "", today: Optional[date] = None) -> dict:
+    """What a printed session sheet says at the top: "GROUP 1 / SILVER 1 - SESSION PLAN /
+    THURSDAY 29 OCTOBER / AM 09:00-11:00 - Lanzarote". Any part may be missing.
+
+    The sheet's own day wins over its file name: sheets saved under another day's
+    name ("261026 Monday PM - Back" in the Tuesday PM folder) still say Tuesday."""
+    today = today or date.today()
+    out = {"group": None, "squad": None, "date": None, "slot": None, "start": None, "end": None, "venue": None}
+    head = (text or "")[:600]
+    m = re.search(r"([^\n]+?)\s*\u00b7\s*S\s?E\s?S\s?S\s?I\s?O\s?N\s+P\s?L\s?A\s?N", head)
+    if m:
+        squad = m.group(1).strip()
+        if re.search(r"\b\w \w \w\b", squad):                     # letter-spaced: "S I L V E R  1"
+            squad = " ".join(w.replace(" ", "") for w in re.split(r"\s{2,}", squad))
+        out["squad"] = re.sub(r"\s+", " ", squad).strip().title() or None
+    m = re.search(r"G\s?R\s?O\s?U\s?P\s*\n+\s*([^\n]+)", head)
+    if m and not re.search(r"SESSION\s*PLAN", m.group(1), re.I):
+        out["group"] = m.group(1).strip().title()
+    m = re.search(rf"\b(?:{_DAYS})\s+(\d{{1,2}})(?:ST|ND|RD|TH)?\s+({_MONTHS_FULL})\b", head.upper())
+    if m:
+        day, month = int(m.group(1)), _MONTHS_FULL.split("|").index(m.group(2)) + 1
+        from_name = guess_date(name, None) if name else None
+        years = [from_name.year] if from_name else [today.year, today.year - 1, today.year + 1]
+        for year in years:
+            try:
+                d = date(year, month, day)
+            except ValueError:
+                continue
+            if from_name or d <= today + timedelta(days=60):
+                out["date"] = d
+                break
+    m = re.search(r"\b(AM|PM)\s+(\d{1,2}:\d{2})\s*[\u2013\-]\s*(\d{1,2}:\d{2})(?:\s*\u00b7\s*([^\u00b7\n]+))?", head)
+    if m:
+        out["slot"], out["start"], out["end"] = m.group(1), m.group(2).zfill(5), m.group(3).zfill(5)
+        out["venue"] = m.group(4).strip() if m.group(4) else None
+    return out
+
+
+def season_of_date(d: Optional[date]) -> str:
+    """ "2026-2027" for a date in that season (a season starts in July)."""
+    if not d:
+        return "unknown"
+    first = d.year if d.month >= 7 else d.year - 1
+    return f"{first}-{first + 1}"
+
+
+SHEETS_LAYOUT = ("This session came as {n} printed sheets from the club's Session Builder, one for each group or "
+                 "lane, each headed with who it is for. Blocks the same on every sheet are for everyone (groups: "
+                 "[]); the rest belong to the sheets they are on, with the group named as that sheet's heading "
+                 "names it. On the sheets, \"x\" and \"\u00d7\" are reps, and the intensity is printed run together "
+                 "with the send-off or rest at the end of the line: write it as intensity in square brackets - "
+                 "\"16-13@3:00\" is \"[16-13] @3:00\", \"White30s rest\" is \"[White] r30\", \"Yellow -> "
+                 "Purple@1:15\" is \"[Yellow->Purple] @1:15\", \"HR 25\" stays as written. \"3\u00d7 ROUNDS\" "
+                 "heads a round, with the words after it as the round's note. Ignore the NOTES heading and the "
+                 "printed footer.")
+
+
 # ---------------------------------------------------------------- decoding with the AI
 
 DECODE_SYSTEM = """You are Maggie, the Records Officer for a swimming club. You turn the coach's old session
@@ -569,7 +632,8 @@ Return JSON only:
 }"""
 
 
-def decode_with_ai(text: str, info: FileInfo, glossary: str = "", formats: str = "", model: Optional[str] = None) -> dict:
+def decode_with_ai(text: str, info: FileInfo, glossary: str = "", formats: str = "", model: Optional[str] = None,
+                   max_tokens: int = 4000) -> dict:
     from backend.services import claude_service
     hints = [f"File: {info.path.name}", f"Season folder: {info.period}"]
     if info.date:
@@ -581,9 +645,9 @@ def decode_with_ai(text: str, info: FileInfo, glossary: str = "", formats: str =
         user += f"\n\nTHE COACH'S GLOSSARY:\n{glossary.strip()}"
     if formats.strip():
         user += f"\n\nNOTES ON THIS FILE LAYOUT:\n{formats.strip()}"
-    user += f"\n\nTHE FILE'S TEXT:\n{text[:15000]}"
+    user += f"\n\nTHE FILE'S TEXT:\n{text[:24000]}"
     response = claude_service.get_client().messages.create(
-        model=model or claude_service.FAST_MODEL, max_tokens=4000, system=DECODE_SYSTEM,
+        model=model or claude_service.FAST_MODEL, max_tokens=max_tokens, system=DECODE_SYSTEM,
         messages=[{"role": "user", "content": user}], operation="history_import_decode")
     raw = claude_service.response_text(response) or ""
     m = re.search(r"\{.*\}", raw, re.S)
@@ -640,12 +704,15 @@ class Result:
     error: str = ""
 
 
-def read_file(info: FileInfo, glossary: str = "", formats: str = "", use_ai: bool = True) -> Result:
+def read_file(info: FileInfo, glossary: str = "", formats: str = "", use_ai: bool = True,
+              text: Optional[str] = None, max_tokens: int = 4000) -> Result:
+    """Read one file - or, with ``text``, words already taken from uploaded
+    files (the server cannot see the coach's Dropbox)."""
     res = Result(info=info)
     try:
-        data = info.path.read_bytes()
-        text = ""
-        if info.ext == ".xlsx":
+        data = b"" if text is not None else info.path.read_bytes()
+        text = text or ""
+        if not text and info.ext == ".xlsx":
             cells = read_cells(data)
             if looks_like_template(cells):
                 out = import_template(cells, info.path.name)
@@ -656,13 +723,13 @@ def read_file(info: FileInfo, glossary: str = "", formats: str = "", use_ai: boo
                 res.notes += [f"{b['name']}: Excel {b['excelDist']} m, read {b['dist']} m. {'; '.join(b['reasons'])}" for b in out["blocks"] if not b["match"]]
             else:
                 text = xlsx_text(cells)
-        elif info.ext == ".docx":
+        elif not text and info.ext == ".docx":
             text = docx_text(data)
-        elif info.ext == ".pdf":
+        elif not text and info.ext == ".pdf":
             text = pdf_text(data)
-        elif info.ext == ".rtf":
+        elif not text and info.ext == ".rtf":
             text = rtf_text(data)
-        elif info.ext == ".txt":
+        elif not text and info.ext == ".txt":
             text = data.decode("utf-8-sig", errors="ignore") if data[:3] == b"\xef\xbb\xbf" else data.decode("cp1252", errors="ignore")
         if res.method != "template":
             if not text.strip():
@@ -670,7 +737,7 @@ def read_file(info: FileInfo, glossary: str = "", formats: str = "", use_ai: boo
             if not use_ai:
                 res.method, res.status = "ai", "skipped"
                 return res
-            d = decode_with_ai(text, info, glossary, formats)
+            d = decode_with_ai(text, info, glossary, formats, max_tokens=max_tokens)
             if not d.get("blocks"):
                 raise ValueError("the AI could not read a session from it")
             res.method = "ai"

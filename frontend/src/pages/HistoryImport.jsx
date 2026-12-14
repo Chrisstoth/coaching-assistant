@@ -35,9 +35,7 @@ export default function HistoryImport() {
     try { const r = await api.scanHistoryImport(); setMsg(`Found ${r.found} session files; ${r.added} new to the queue.`); await load() }
     catch (e) { setMsg(e.message) } finally { setBusy('') }
   }
-  const run = async () => {
-    setBusy('run'); setMsg('Maggie is reading the next 50 files. This page updates as she goes.')
-    await api.runHistoryImport({ limit: 50 })
+  const watch = () => {
     clearInterval(poll.current)
     let quiet = 0, last = ''
     poll.current = setInterval(async () => {
@@ -46,6 +44,26 @@ export default function HistoryImport() {
       quiet = key === last ? quiet + 1 : 0; last = key
       if (quiet >= 6) { clearInterval(poll.current); setBusy(''); setMsg('Done for now.') }
     }, 5000)
+  }
+  const run = async () => {
+    setBusy('run'); setMsg('Maggie is reading the next 50 files. This page updates as she goes.')
+    await api.runHistoryImport({ limit: 50 })
+    watch()
+  }
+  // Files from the phone or computer (the server can't see Dropbox).
+  const [camp, setCamp] = useState('')
+  const [squad, setSquad] = useState('')
+  const send = async (files) => {
+    if (!files.length) return
+    setBusy('upload'); setMsg('')
+    try {
+      const r = await api.uploadHistoryImport(files, camp.trim(), squad.trim())
+      const bits = [`${r.sessions} session${r.sessions === 1 ? '' : 's'} sent to Maggie`]
+      if (r.already) bits.push(`${r.already} she already had`)
+      if (r.unread.length) bits.push(`couldn't use: ${r.unread.join('; ')}`)
+      setMsg(bits.join(' · ') + (r.sessions ? '. She is reading them now; this page updates as she goes.' : '.'))
+      if (r.sessions) { setBusy('run'); watch() } else setBusy('')
+    } catch (e) { setMsg(e.message); setBusy('') }
   }
   const decide = async (it, action) => {
     const r = await api.decideHistoryImportItem(it.id, action)
@@ -78,6 +96,24 @@ export default function HistoryImport() {
         <h1 className="text-xl font-bold mt-1 flex items-center justify-between">Your old sessions <HelpLink topic="maggie" /></h1>
         <p className="text-pool-400 text-sm mt-0.5">Maggie, the Records Officer, reads your session files into the app. Clean ones go straight in; anything she's unsure of waits here for you. Your files are only ever read.</p>
       </header>
+
+      <section className="space-y-2">
+        <h2 className={h2}>Send session files</h2>
+        <div className={`${card} p-3 space-y-2`}>
+          <p className="text-xs text-pool-400">Pick session sheets from your phone or computer (Dropbox included): PDFs from the Session Builder, Word or Excel. A session's sheets for each group or lane go in together as one session, on the day printed on the sheet.</p>
+          <div className="flex gap-2">
+            <input value={camp} onChange={e => setCamp(e.target.value)} placeholder="Camp, e.g. Lanzarote (blank for home)"
+              className="flex-1 min-w-0 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-xs" />
+            <input value={squad} onChange={e => setSquad(e.target.value)} placeholder="Squad (from the sheet)"
+              className="w-36 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-xs" />
+          </div>
+          <label className={`block text-center rounded-lg bg-accent-600 text-white px-3 py-2 text-xs font-semibold ${busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
+            {busy === 'upload' ? 'Sending…' : 'Choose files'}
+            <input type="file" multiple accept=".pdf,.docx,.xlsx,.txt,.rtf" className="hidden"
+              onChange={e => { const f = [...e.target.files]; e.target.value = ''; send(f) }} />
+          </label>
+        </div>
+      </section>
 
       <section className="space-y-2">
         <h2 className={h2}>Your session folders</h2>

@@ -3242,6 +3242,14 @@ def build_session_writing_context(db: DBSession, slot_hint: dict = None) -> str:
     return "\n".join(lines) if lines else ""
 
 
+# Taking a register, however it is put: "yesterday's register", "the register
+# from Thursday", "fill in the register". Not "the register shows...".
+_REGISTER_ASK = re.compile(
+    r"\b(?:take|taking|do|doing|fill(?:ing)?\s+in|mark|marking|enter|log|complete|update|sort)\b[^.?!]{0,30}"
+    r"\bregisters?\b|\bregisters?\s+(?:for|from|on|of)\b|\b\w+'s\s+register\b",
+    re.IGNORECASE)
+
+
 def detect_topics(message: str, history: list) -> set:
     """
     Keyword-based topic detection across current message + recent conversation.
@@ -3308,7 +3316,7 @@ def detect_topics(message: str, history: list) -> set:
         'take a register', 'taking register', 'do the register', 'take register',
         'mark attendance', 'register for', "let's do register", "let's take attendance",
         'who attended', 'attendance for',
-    ]):
+    ]) or _REGISTER_ASK.search(message or ''):
         topics.add('register')
 
     if any(k in full for k in [

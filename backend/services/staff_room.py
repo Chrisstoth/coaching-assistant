@@ -253,15 +253,28 @@ def addressed_roles(text: str, db: Optional[DBSession] = None) -> list:
             for s in db.query(models.Swimmer).filter(models.Swimmer.active.is_(True)).all()
             if s.name and s.name.split()
         }
-    named = []
+    # In the order the coach said them: "To Erin... To Tom..." puts Erin first.
+    found = []
     for key in ROLE_ORDER:
         role = ROSTER[key]
         aliases = list(role.aliases)
         if role.name and role.name.lower() not in taken:
             aliases.append(role.name.lower())
-        if any(re.search(rf"\b{re.escape(alias)}\b", lowered) for alias in aliases):
-            named.append(key)
-    return named
+        hits = [m.start() for alias in aliases for m in [re.search(rf"\b{re.escape(alias)}\b", lowered)] if m]
+        if hits:
+            found.append((min(hits), ROLE_ORDER.index(key), key))
+    return [key for _, _, key in sorted(found)]
+
+
+_IDS = re.compile(r"\s*\((?:swimmer |session |note )?id:? ?#?\d+\)|,?\s*\b(?:swimmer |session )?id:? ?#?\d+\b,?",
+                  re.IGNORECASE)
+
+
+def strip_ids(text: str) -> str:
+    """The coach never sees the app's id numbers ("she's id 46, Silver 1")."""
+    out = _IDS.sub(" ", text or "")
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return re.sub(r"[ \t]+([,.;:!?)])", r"\1", out).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -800,6 +813,8 @@ Staff:
 Given what just happened, decide who has something genuinely worth raising.
 Most of the time that is one person or nobody. Choose at most {max_speakers}.
 Choose nobody for small talk, simple lookups, or anything routine.
+Choose nobody while the coach is reading a session out to Jess part by part: the staff look at it once
+it is all on a card.
 Prefer the person whose remit the topic most directly touches.
 
 Return JSON only, with each focus in fifteen words or fewer:
@@ -831,6 +846,17 @@ def choose_speakers(topic: str, trigger: str, brief: str, recent: list) -> list:
     return chosen[:MAX_SPEAKERS]
 
 
+# How the coach states intensity. Read wrongly, a steady aerobic set looks
+# like a hard one ("HR 24, effort 13-14 on 15 seconds' rest" was flagged as
+# high-intensity load).
+COACH_NUMBERS = (
+    "The coach's numbers: a heart rate given as a two-digit number (HR 24) is a 10-second count - times 6 "
+    "for beats per minute (24 = 144). Effort is on the /20 scale (6-20, like Borg): 13-14 is steady "
+    "aerobic, not high intensity. Judge a set's intensity and load from the session as written (its card "
+    "or the Session Builder), never from the coach's spoken words alone; while the coach is still reading "
+    "a session out to Jess, wait for it to be on a card.")
+
+
 _SPECIALIST_SYSTEM = """You are {name}, the {title} on a swimming coaching staff.
 
 Your remit: {remit}
@@ -847,6 +873,16 @@ When you speak:
 - Never invent data. If something that matters is missing, say what is missing.
 - Two or three sentences at most. Plain coaching language, no preamble.
 - Stay inside your remit. If a colleague's expertise is needed, ask them.
+- Never speak just to agree, acknowledge, or say you are ready ("good on this end", "noted").
+- Read THE CONVERSATION SO FAR first. Never ask something that you or a colleague has
+  already asked there, or that the coach has already answered.
+- Do not ask the coach for data the briefing shows cannot exist yet (a NEW swimmer has no
+  times, registers or history) - say what you will do once it is in, or say nothing.
+- Keep to what the coach is talking about. A concern about a different swimmer or subject
+  is still worth raising: set "elsewhere": true and it goes on the job list, not into the chat.
+- Any question for the coach goes in question_for_coach only, never in the message.
+- {numbers}
+- Never say something is written, saved or done unless your own card did it.
 
 Colleagues you can ask: {colleagues}. You usually work most closely with {usual}.
 
@@ -861,7 +897,8 @@ Return JSON only:
   "swimmer_ids": [ids of swimmers this is about, from the data, or []],
   "week_start": "YYYY-MM-DD of the week this is about, or null",
   "ask_colleague": {{"role": "colleague key", "question": "what you want them to look at"}} or null,
-  "proposed_action": one action object from your list, or null
+  "proposed_action": one action object from your list, or null,
+  "elsewhere": false
 }}
 If you have nothing worth saying, return {{"speak": false}}."""
 
@@ -874,7 +911,7 @@ def _specialist_system(role: str) -> str:
     actions = prompt_block(role) or "You advise only; you have no actions to propose."
     return _SPECIALIST_SYSTEM.format(name=r.name, title=r.title, remit=r.remit, watch_for=r.watch_for,
                                      colleagues=colleagues, usual=usual or "the whole staff",
-                                     actions=actions)
+                                     actions=actions, numbers=COACH_NUMBERS)
 
 
 def _can_act(role: str) -> bool:
@@ -890,8 +927,10 @@ _ACT_NUDGE = (
 )
 
 
-def _specialist_user(topic, trigger, brief, own_data, focus, discussion) -> str:
+def _specialist_user(topic, trigger, brief, own_data, focus, discussion, conversation: str = "") -> str:
     parts = [f"WHAT HAPPENED ({trigger}):\n{topic}", f"BRIEFING:\n{brief}", f"YOUR DATA:\n{own_data}"]
+    if conversation:
+        parts.insert(0, f"THE CONVERSATION SO FAR (oldest first):\n{_clip(conversation, 5000)}")
     if focus:
         parts.append(f"THE CHAIR ASKS YOU TO LOOK AT:\n{focus}")
     if discussion:
@@ -909,6 +948,7 @@ class Contribution:
     week_start: Optional[date]
     ask_colleague: Optional[tuple]    # (role, question)
     proposed_action: Optional[dict] = None
+    elsewhere: bool = False           # about something other than the conversation's subject
 
 
 def clean_contribution(role: str, raw: Optional[dict], known_swimmer_ids: set,
@@ -918,14 +958,15 @@ def clean_contribution(role: str, raw: Optional[dict], known_swimmer_ids: set,
         return None
     if not raw.get("speak") and not force:
         return None
-    message = str(raw.get("message") or "").strip()
+    message = strip_ids(str(raw.get("message") or "").strip())
     if not message:
         return None
     kind = str(raw.get("kind") or "observation").lower()
     if kind not in ("concern", "question", "observation"):
         kind = "observation"
     question = raw.get("question_for_coach")
-    question = str(question).strip()[:500] if question and str(question).strip().lower() != "null" else None
+    question = strip_ids(str(question).strip())[:500] \
+        if question and str(question).strip().lower() != "null" else None
     swimmer_ids = []
     for value in raw.get("swimmer_ids") or []:
         try:
@@ -948,7 +989,8 @@ def clean_contribution(role: str, raw: Optional[dict], known_swimmer_ids: set,
             ask_tuple = (target, str(ask["question"])[:400])
     action = raw.get("proposed_action")
     return Contribution(role, kind, message[:900], question, swimmer_ids, week, ask_tuple,
-                        action if isinstance(action, dict) else None)
+                        action if isinstance(action, dict) else None,
+                        elsewhere=raw.get("elsewhere") is True)
 
 
 # ---------------------------------------------------------------------------
@@ -1028,7 +1070,112 @@ def record_lines(db: DBSession, swimmers: list) -> list:
     if waiting:
         lines.append("WAITING FOR THE COACH TO APPROVE (already offered; do not offer it again unchanged):")
         lines += waiting[:8]
+    return new_swimmer_lines(db, swimmers) + lines
+
+
+NEW_SWIMMER_DAYS = 28
+
+
+def new_swimmer_lines(db: DBSession, swimmers: list) -> list:
+    """Swimmers just added to the app with nothing recorded yet. Without this
+    the staff read a new joiner's empty record as missing data and ask the
+    coach whether they are new."""
+    from datetime import datetime, timezone
+    cutoff = datetime.now(timezone.utc) - timedelta(days=NEW_SWIMMER_DAYS)
+    lines = []
+    for swimmer in swimmers:
+        added = getattr(swimmer, "created_at", None)
+        if not added:
+            continue
+        if added.tzinfo is None:
+            added = added.replace(tzinfo=timezone.utc)
+        if added < cutoff:
+            continue
+        trained = db.query(models.SwimmerSessionLoad.id).filter(
+            models.SwimmerSessionLoad.swimmer_id == swimmer.id).first()
+        raced = db.query(models.SwimTime.id).filter(models.SwimTime.swimmer_id == swimmer.id).first()
+        if trained or raced:
+            continue
+        lines.append(f"NEW TO THE SQUAD: {swimmer.name}, added on {added.strftime('%d %b %Y')}. No registers, "
+                     "times or history yet - that is expected for a new swimmer, not missing data. Do not ask "
+                     "the coach whether they are new, and do not ask for data they cannot have yet.")
     return lines
+
+
+# ---------------------------------------------------------------------------
+# The conversation as the staff saw it: chat messages, and the cards and
+# questions the staff put up between them
+# ---------------------------------------------------------------------------
+
+_CARD_STATES = {
+    "proposed": "waiting for the coach's tick",
+    "applied": "the coach ticked it and it is done",
+    "declined": "the coach said not now",
+    "superseded": "replaced by a later card",
+    "failed": "it could not be done",
+    "undone": "done, then undone by the coach",
+}
+
+
+def thread_notes(db: DBSession, thread_id: Optional[int], since=None, limit: int = 40) -> list:
+    """The staff's notes and cards in a conversation, oldest first."""
+    if not thread_id:
+        return []
+    q = db.query(models.StaffNote).filter(models.StaffNote.thread_id == thread_id)
+    if since is not None:
+        q = q.filter(models.StaffNote.created_at >= since)
+    rows = q.order_by(models.StaffNote.id.desc()).limit(limit).all()
+    return [n for n in reversed(rows) if n.action_status != "superseded"]
+
+
+def note_line(note: models.StaffNote) -> str:
+    """One staff note as the others would have seen it on the screen."""
+    who = ROSTER[note.role].label if note.role in ROSTER else "The staff"
+    lines = [f"[{who}, on the screen] {note.message}"]
+    if note.question:
+        lines.append(f"  Asked the coach: {note.question}")
+    action = note.proposed_action or {}
+    if action:
+        summary = "; ".join((action.get("summary") or [])[:2]) or action.get("type", "")
+        state = _CARD_STATES.get(note.action_status or "", note.action_status or "")
+        result = f" ({note.action_result})" if note.action_result and note.action_status in ("applied", "failed") else ""
+        lines.append(f"  Card: {summary} - {state}{result}.")
+    if note.coach_reply:
+        lines.append(f"  The coach replied: {note.coach_reply}")
+    return "\n".join(lines)
+
+
+def open_questions(db: DBSession, thread_id: Optional[int], since=None) -> list:
+    """Questions the staff put to the coach in this conversation that the coach
+    has not answered on the note itself, newest last."""
+    return [n for n in thread_notes(db, thread_id, since)
+            if n.status == "open" and n.question and not n.coach_reply and n.role in ROSTER]
+
+
+def conversation_lines(db: DBSession, thread_id: Optional[int], limit: int = 8) -> str:
+    """The last few turns of a chat, with the staff's notes where they fell, for
+    a specialist joining in."""
+    if not thread_id:
+        return ""
+    rows = db.query(models.CoachAIMessage).filter(models.CoachAIMessage.thread_id == thread_id) \
+        .order_by(models.CoachAIMessage.id.desc()).limit(limit).all()
+    rows.reverse()
+    since = rows[0].created_at if rows else None
+    items = [(m.created_at, 0, ("COACH: " if m.role == "user" else
+                                f"{ROSTER[m.speaker].label if m.speaker in ROSTER else 'STAFF'}: ")
+              + (m.message or "")[:700]) for m in rows]
+    items += [(n.created_at, 1, note_line(n)[:900]) for n in thread_notes(db, thread_id, since, 12)]
+    items = [(naive_time(i[0]), i[1], i[2]) for i in items if i[0] is not None]
+    items.sort(key=lambda i: (i[0], i[1]))
+    return "\n".join(text for _, _, text in items)
+
+
+def naive_time(value):
+    """A stored time comparable with any other: UTC, without its zone."""
+    from datetime import timezone
+    if value is not None and value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
 
 
 def _card_line(note: models.StaffNote) -> str:
@@ -1123,11 +1270,13 @@ def convene(
     known = set(subject.swimmer_ids)
     data = {role: role_context(role, db, subject) for role, _ in speakers}
     forced_set = set(forced) if insist else set()
+    # What has already been said and asked here, so nobody asks it twice.
+    conversation = conversation_lines(db, thread_id) if thread_id else ""
 
     def run(entry):
         role, focus = entry
         system = _specialist_system(role)
-        user = _specialist_user(topic, trigger, brief, data[role], focus, None)
+        user = _specialist_user(topic, trigger, brief, data[role], focus, None, conversation)
         raw = _ask(system, user, _budget(role), f"staff_{role}")
         # Asked directly and able to act, but proposed nothing: the fast model
         # sometimes stops to remark on an oddity instead of doing what it was
@@ -1145,10 +1294,20 @@ def convene(
 
     notes = []
     consult = None
+    asked = False
     for role, raw in results:
         contribution = clean_contribution(role, raw, known, force=role in forced_set)
         if not contribution:
             continue
+        if thread_id and role not in forced_set and _off_topic(db, contribution, known):
+            # Worth raising, but not in the middle of this conversation.
+            _to_job_list(db, contribution, thread_id)
+            continue
+        # One question to the coach per meeting; the rest just say their piece.
+        if contribution.question:
+            if asked and role not in forced_set:
+                contribution.question = None
+            asked = True
         note = _store(db, contribution, subject, topic=topic, trigger=trigger,
                       thread_id=thread_id, addressed_to="coach")
         notes.append(note)
@@ -1168,7 +1327,8 @@ def convene(
         raw = _ask(
             _specialist_system(target),
             _specialist_user(topic, trigger, brief, role_context(target, db, subject),
-                             f"{ROSTER[asker_note.role].title} asks you: {question}", discussion),
+                             f"{ROSTER[asker_note.role].title} asks you: {question}", discussion,
+                             conversation),
             _budget(target), f"staff_{target}",
         )
         answer = clean_contribution(target, raw, known, force=True)
@@ -1186,6 +1346,33 @@ def convene(
 
     db.commit()
     return notes
+
+
+def _off_topic(db: DBSession, c: Contribution, known: set) -> bool:
+    """A remark about something other than what the coach is talking about: the
+    specialist says so, or it names only swimmers nobody here mentioned. A card
+    always stays - it is something the coach can act on."""
+    if c.proposed_action:
+        return False
+    if c.elsewhere:
+        return True
+    if not known:
+        return False
+    named = {s.id for s in find_mentioned_swimmers(f"{c.message} {c.question or ''}", db)}
+    return bool(named) and not (named & known)
+
+
+def _to_job_list(db: DBSession, c: Contribution, thread_id: Optional[int]) -> None:
+    """Put an off-topic concern on the speaker's own jobs, to raise when it fits."""
+    from backend.services import jobs
+    named = [s.id for s in find_mentioned_swimmers(f"{c.message} {c.question or ''}", db)]
+    title = c.question or c.message
+    title = title if len(title) <= 160 else title[:157].rsplit(" ", 1)[0] + "..."
+    try:
+        jobs.add_job(db, title=f"Raise with the coach: {title}", owner=c.role, detail=c.message,
+                     swimmer_ids=named, thread_id=thread_id, added_by=c.role)
+    except jobs.JobError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -1394,7 +1581,8 @@ def reply_to_note(db: DBSession, note_id: int, text: str) -> Optional[models.Sta
     discussion += f"\nThe coach replied: {note.coach_reply}"
     raw = _ask(
         _specialist_system(note.role) + _REPLY_SUFFIX,
-        _specialist_user(note.topic or "", "reply", brief, role_context(note.role, db, subject), None, discussion),
+        _specialist_user(note.topic or "", "reply", brief, role_context(note.role, db, subject), None, discussion,
+                         conversation_lines(db, note.thread_id) if note.thread_id else ""),
         _budget(note.role), f"staff_{note.role}_reply",
     )
     answer = clean_contribution(note.role, raw, set(subject.swimmer_ids), force=True)
@@ -1435,7 +1623,23 @@ def note_out(note: models.StaffNote) -> dict:
         "decision": note.decision,
         "decided_at": note.decided_at.isoformat() if note.decided_at else None,
         "created_at": note.created_at.isoformat() if note.created_at else None,
+        "link": _card_link(note),
     }
+
+
+_SESSION_CARDS = ("write_session", "mark_ready")
+
+
+def _card_link(note: models.StaffNote) -> Optional[dict]:
+    """Where a card's work can be seen: the session it writes, so a session
+    written from the chat is never "done, but where has it gone"."""
+    action = note.proposed_action or {}
+    session_id = (action.get("payload") or {}).get("session_id")
+    if action.get("type") not in _SESSION_CARDS or not isinstance(session_id, int):
+        return None
+    if note.action_status not in ("proposed", "applied"):
+        return None
+    return {"label": "Open the session", "to": f"/builder/{session_id}"}
 
 
 def staff_context_lines(db: DBSession, thread_id: Optional[int] = None,

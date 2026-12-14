@@ -11,7 +11,7 @@ import {
   enqueue, hold, isBusy, onFinished, release, say, stop as stopSpeaking, unlock as unlockSpeech,
 } from '../staffSpeech'
 import useWakeLock from '../hooks/useWakeLock'
-import { cardsLine, spokenText, voiceAnswer, voiceCards } from '../talkMode'
+import { cardsLine, sessionWhere, spokenText, voiceAnswer, voiceCards } from '../talkMode'
 import {
   PLANNING_THREADS, TRY_ASKING, actionCopy, conversationName, conversationTitle,
   recentConversations, relativeTime, startSuggestions,
@@ -148,6 +148,7 @@ export default function CoachAI() {
   const talkRef = useRef(false)
   talkRef.current = talk
   const heardCards = useRef([])        // cards just read out, waiting on "do it"
+  const announcedSessions = useRef(new Set())   // session cards already read out
   const answerCardsRef = useRef(null)
   useWakeLock(talk)
 
@@ -501,7 +502,7 @@ export default function CoachAI() {
       const regData = res.register_data || await api.startRegister(msg, threadId)
       if (regData.session_id) {
         // Opens talking, with anything already said about who's here applied.
-        navigate(`/sessions/${regData.session_id}/register`, { state: { talk: true, say: msg } })
+        navigate(`/sessions/${regData.session_id}/register`, { state: { talk: true, say: regData.say || msg } })
       }
     } else if (res.intent?.type === 'formal_target_capture' && res.intent?.swimmer_id) {
       const targetConversation = [
@@ -536,15 +537,15 @@ export default function CoachAI() {
   // After one of the staff has answered, the rest hear the exchange. The chair
   // usually decides nobody has anything to add; when someone does, they appear
   // under the reply.
-  const conveneOthers = async (coachText, reply, speaker, threadId) => {
+  const conveneOthers = async (coachText, reply, speakers, threadId) => {
     setStaffThinking(true)
     try {
       await api.conveneStaff({
-        topic: replyTopic(coachText, speaker, reply),
+        topic: replyTopic(coachText, speakers[0], reply),
         trigger: 'coach_message',
         coach_text: coachText,
         thread_id: threadId,
-        exclude: [speaker],
+        exclude: speakers,
       })
       await loadStaff(threadId)
     } catch {
@@ -624,7 +625,10 @@ export default function CoachAI() {
   // which a "do it" would agree to. Then the mic can open.
   const finishSpeaking = (voice, cards) => {
     if (voice === null) return
-    const line = cardsLine(cards)
+    const line = cardsLine(cards, announcedSessions.current)
+    for (const note of voiceCards(cards).waiting) {
+      if (note.proposed_action.type === 'write_session') announcedSessions.current.add(sessionWhere(note))
+    }
     if (line) {
       const by = voiceCards(cards).waiting[0]?.role || 'interviewer'
       enqueue({ text: line, speaker: by, key: 'cards' }, voice)
@@ -816,8 +820,13 @@ export default function CoachAI() {
       }
       await handleReplyExtras(res, { msg, displayMsg, threadId, history })
       // With staff ticked, only they talk; otherwise the rest may add something.
+      // While a session is being read out onto a card, the rest wait: they
+      // look at it once it is written, not at each half-heard part.
+      const buildingSession = cards.some(n => n.proposed_action?.type === 'write_session' && n.action_status === 'proposed')
       if (res.up_next?.length) cards.push(...await hearFrom(res.up_next, staff, threadId, voice))
-      else if (res.speaker && !staff.length) conveneOthers(msg, res.reply, res.speaker, threadId)
+      else if (res.speaker && !staff.length && !buildingSession) {
+        conveneOthers(msg, res.reply, [res.speaker, res.also_speaker].filter(Boolean), threadId)
+      }
     } catch (e) {
       const recovered = await recoverSavedReply(threadId, msg, requestStartedAt, Boolean(photo))
       if (!recovered) {

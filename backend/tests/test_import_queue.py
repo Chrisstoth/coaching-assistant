@@ -51,7 +51,7 @@ class ImportQueueTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def decode(self, terms):
-        def fake(text, info, glossary="", formats="", model=None):
+        def fake(text, info, glossary="", formats="", model=None, **_):
             if "BK" in text:
                 return {"blocks": [{"name": "Main", "groups": [], "text": "400 Warm up\n6x100 BK @1:50"}], "unknown_terms": terms}
             return {"blocks": [{"name": "Main", "groups": [], "text": "3000 Aerobic"}]}

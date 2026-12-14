@@ -1,7 +1,7 @@
 """Maggie's desk: the history import queue, her questions, and the style review."""
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DBSession
 
@@ -68,6 +68,34 @@ def scan(db: DBSession = Depends(get_db)):
     if not roots:
         raise HTTPException(status_code=422, detail="Add the folders your sessions are in first.")
     return Q.scan(db, roots)
+
+
+MAX_UPLOAD_FILES = 60
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+
+
+@router.post("/upload")
+async def upload(files: list[UploadFile] = File(...), camp: Optional[str] = Form(None),
+                 squad: Optional[str] = Form(None), db: DBSession = Depends(get_db)):
+    """Session files from the coach's phone or computer. The sheets of each session go
+    in as one, and Maggie starts reading them straight away."""
+    if not files:
+        raise HTTPException(status_code=422, detail="Choose some session files first.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(status_code=422, detail=f"Up to {MAX_UPLOAD_FILES} files at a time.")
+    got = []
+    for f in files:
+        data = await f.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail=f"{f.filename} is too big (8 MB at most).")
+        got.append((f.filename or "file", data))
+    out = Q.upload(db, got, camp=camp, squad=squad)
+    if out["sessions"]:
+        enqueue_operation(db, operation_type="history_import_batch",
+                          title=f"Maggie reads {out['sessions']} uploaded sessions",
+                          payload={"limit": max(out["sessions"], 1), "use_ai": True})
+        db.commit()
+    return out
 
 
 @router.post("/run", status_code=202)

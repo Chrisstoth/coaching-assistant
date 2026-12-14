@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-const { voiceAnswer, voiceCards, cardsLine, spokenText } = await import('../src/talkMode.js')
+const { voiceAnswer, voiceCards, cardsLine, spokenText, sessionWhere } = await import('../src/talkMode.js')
 
 // --- a plain yes agrees; anything else is the coach carrying on ------------
 for (const yes of ['Yes', 'yeah do it', 'Do it.', 'Yes, do both please', 'go ahead', 'OK', 'crack on']) {
@@ -34,7 +34,15 @@ assert.deepEqual(voiceCards([{ id: 6, role: 'analyst', message: 'A point' }]).wa
 assert.equal(cardsLine([]), '')
 assert.match(cardsLine([ready]), /^Jess has a card: Change 2\. Say "do it", or "not yet"\.$/)
 assert.match(cardsLine([note, ready]), /Jess has 2 changes: Change 1; Change 2\. Say "do it" for all of them/)
-assert.match(cardsLine([card(3, 'write_session')]), /look at on the screen.*preview/)
+assert.match(cardsLine([card(3, 'write_session')]), /look at on the screen.*isn't written in until you tap Write it in/)
+// It says which session the draft is for, so the coach knows where to look.
+const draft = { ...card(7, 'write_session'),
+  proposed_action: { type: 'write_session', label: 'Write it in', summary: ['Write into Tue 15 Dec 17:30 (Silver 1): Aerobic', 'x'] } }
+assert.equal(sessionWhere(draft), 'Tue 15 Dec 17:30')
+assert.match(cardsLine([draft]), /The session is for Tue 15 Dec 17:30, and it isn't written in/)
+// Read out once: the card Jess renews after every part of a dictated session is not re-read.
+assert.equal(cardsLine([draft], new Set(['Tue 15 Dec 17:30'])), '')
+assert.match(cardsLine([draft, ready], new Set(['Tue 15 Dec 17:30'])), /look at on the screen/, 'another card still is')
 assert.doesNotMatch(cardsLine([card(3, 'write_session')]), /do it/, 'never invites a voiced yes it would refuse')
 
 assert.equal(spokenText('**Two** things:\n- easy 200\n- [the session](/sessions/4)'), 'Two things: easy 200 the session')
