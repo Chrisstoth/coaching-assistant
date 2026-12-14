@@ -121,7 +121,8 @@ ROSTER = {
     "manager": StaffRole(
         key="manager",
         title="Swimmer Manager",
-        remit="The swimmer as a person on a pathway: attendance and availability, age and "
+        remit="The swimmer as a person on a pathway: new swimmers joining the squad, attendance "
+              "and availability, age and "
               "school stage, physical development, status (injured, sabbatical), whether "
               "their pathway still fits them, and which training group they are in. "
               "Group moves are yours to suggest and the coach's to make.",

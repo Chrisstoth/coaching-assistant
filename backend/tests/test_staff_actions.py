@@ -149,6 +149,53 @@ class ActionTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertEqual(db.query(models.SwimmerException).count(), 1)
 
+    def test_a_new_swimmer_joins_their_group_and_is_never_added_twice(self):
+        with SessionLocal() as db:
+            group = models.TrainingGroup(squad="Silver 1", name="Silver 1 Development", active=True)
+            db.add(group)
+            db.commit()
+            gid = group.id
+            self.assertIsNone(prepare("physiologist", {"type": "add_swimmer", "name": "Sam Jones"}, db),
+                              "Only the swimmer manager adds swimmers.")
+        prepared, result, _ = self._do("manager", {
+            "type": "add_swimmer", "name": "  Sam   Jones ", "dob": "2013-04-02", "gender": "m",
+            "group_id": gid, "notes": "Moved from Bolton"})
+        self.assertIn("New swimmer: Sam Jones", prepared["summary"][0])
+        self.assertIn("Silver 1 Development", result)
+        with SessionLocal() as db:
+            sam = db.query(models.Swimmer).filter(models.Swimmer.name == "Sam Jones").one()
+            self.assertEqual((sam.gender, sam.squad, sam.dob), ("M", "Silver 1", date(2013, 4, 2)))
+            self.assertEqual(sam.profile_notes, "Moved from Bolton")
+            self.assertEqual(db.query(models.GroupMembership).filter(
+                models.GroupMembership.swimmer_id == sam.id).one().group_id, gid)
+            again = prepare("manager", {"type": "add_swimmer", "name": "sam jones"}, db)
+        self.assertIn("already in the squad", again["invalid"])
+
+    def test_a_new_swimmer_with_a_name_like_another_asks_the_coach_to_check(self):
+        with SessionLocal() as db:
+            prepared = prepare("manager", {"type": "add_swimmer", "name": "Ruby"}, db)
+        self.assertNotIn("invalid", prepared)
+        self.assertEqual(prepared["payload"]["squad"], "Silver 1", "One squad in the club: they join it.")
+        self.assertIn("Ruby Wheeler", " ".join(prepared["summary"]))
+
+    def test_an_observation_goes_on_the_swimmers_page_without_a_tick(self):
+        from backend.services.staff_actions import runs_at_once
+        prepared, result, _ = self._do("analyst", {
+            "type": "add_observation", "swimmer_id": self.ids["ruby"], "obs_type": "Race",
+            "event": "100 Freestyle", "content": "Died on the last 25, breathing every stroke"})
+        self.assertIn("Observation added", result)
+        with SessionLocal() as db:
+            self.assertTrue(runs_at_once(prepared, db), "Small and deletable: no tick needed when asked.")
+            obs = db.query(models.SwimmerObservation).one()
+            self.assertEqual((obs.obs_type, obs.event, obs.date), ("race", "100 Freestyle", date.today()))
+            odd = prepare("manager", {"type": "add_observation", "swimmer_id": self.ids["leo"],
+                                      "obs_type": "mood", "content": "Quiet tonight"}, db)
+            future = prepare("manager", {"type": "add_observation", "swimmer_id": self.ids["leo"],
+                                         "date": (date.today() + timedelta(days=3)).isoformat(),
+                                         "content": "x"}, db)
+        self.assertEqual(odd["payload"]["obs_type"], "general")
+        self.assertIn("future", future["invalid"])
+
     # --- planner ------------------------------------------------------------
     def test_load_changes_stay_inside_the_macrocycle(self):
         with SessionLocal() as db:

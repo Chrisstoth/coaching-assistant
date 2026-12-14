@@ -1,6 +1,7 @@
 import io
 import re
 from datetime import date, datetime
+from datetime import date as _Date
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Body, UploadFile, File
 from pydantic import BaseModel, Field
@@ -545,7 +546,7 @@ OBS_TYPES = ["race", "aerobic", "threshold", "vo2", "speed", "recovery", "physic
 
 class ObservationCreate(BaseModel):
     obs_type: str
-    date: Optional[date] = None
+    date: Optional[_Date] = None  # "date" would shadow the type here
     event: Optional[str] = None
     energy_zone: Optional[str] = None
     content: str

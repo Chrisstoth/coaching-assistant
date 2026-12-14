@@ -1080,6 +1080,103 @@ def _a_goal(c, db):
 
 
 # ---------------------------------------------------------------------------
+# A new swimmer joining the squad, and observations on the swimmer's page
+# ---------------------------------------------------------------------------
+
+def _v_add_swimmer(p, db):
+    from backend.services.staff_tools import match_swimmers
+    name = " ".join(str(_text(p.get("name"), "Name", limit=80)).split())
+    if len(name) < 2:
+        raise ActionError("Name is missing")
+    from sqlalchemy import func
+    same = db.query(models.Swimmer).filter(func.lower(models.Swimmer.name) == name.lower()).first()
+    if same:
+        if same.active:
+            raise ActionError(f"{same.name} is already in the squad (swimmer id {same.id})")
+        raise ActionError(f"{same.name} is already on the list but not active - "
+                          "turn them back on from their page instead")
+    gender = str(p.get("gender") or "").strip().upper()[:1] or None
+    if gender not in (None, "M", "F"):
+        gender = None
+    dob = _date(p.get("dob"), "Date of birth", required=False)
+    if dob and not (date(1940, 1, 1) <= dob <= date.today()):
+        raise ActionError("That date of birth doesn't look right")
+    group = None
+    if p.get("group_id") not in (None, "", "null"):
+        gid = _int(p.get("group_id"), "Group")
+        group = db.query(models.TrainingGroup).filter(
+            models.TrainingGroup.id == gid, models.TrainingGroup.active.is_(True)).first()
+        if not group:
+            raise ActionError(f"There is no training group with id {gid}")
+    squad = (group.squad if group and group.squad else None) or _text(p.get("squad"), "Squad", required=False, limit=60)
+    if not squad:
+        squads = {row[0] for row in db.query(models.Swimmer.squad).filter(
+            models.Swimmer.active.is_(True), models.Swimmer.squad.isnot(None)).distinct()}
+        squad = next(iter(squads)) if len(squads) == 1 else None
+    # Names close to this one, so the card can ask "not Sam Jones?" before a duplicate is made.
+    close = [s.name for s in match_swimmers(name, db, limit=3)
+             if s.name.lower() != name.lower()]
+    return {"name": name, "dob": dob.isoformat() if dob else None, "gender": gender, "squad": squad,
+            "group_id": group.id if group else None, "group_name": group.name if group else None,
+            "notes": _text(p.get("notes"), "Notes", required=False, limit=1000), "close": close}
+
+
+def _d_add_swimmer(c, db):
+    bits = [x for x in (
+        f"born {_fmt(date.fromisoformat(c['dob']))}" if c["dob"] else None,
+        {"M": "male", "F": "female"}.get(c["gender"] or ""),
+        c["squad"],
+        f"in {c['group_name']}" if c["group_name"] else "no training group yet",
+    ) if x]
+    return [f"New swimmer: {c['name']}" + (f" ({', '.join(bits)})" if bits else ""),
+            c["notes"] or "",
+            (f"Check it isn't {' or '.join(c['close'])}, already in the squad." if c["close"] else ""),
+            "Their profile interview can be done from their page."]
+
+
+def _a_add_swimmer(c, db):
+    from backend.routers.swimmers import SwimmerCreate, create_swimmer
+    from backend.services import groups as gs
+    made = create_swimmer(SwimmerCreate(
+        name=c["name"], dob=date.fromisoformat(c["dob"]) if c["dob"] else None,
+        gender=c["gender"], squad=c["squad"], profile_notes=c["notes"],
+    ), db)
+    if c["group_id"]:
+        gs.move(db, made["id"], c["group_id"], date.today(), "Joined the squad")
+        db.commit()
+    where = f" in {c['group_name']}" if c["group_name"] else ""
+    return f"{c['name']} is added to the squad{where}."
+
+
+OBS_TYPES = ("race", "aerobic", "threshold", "vo2", "speed", "recovery", "physical", "general")
+
+
+def _v_observation(p, db):
+    swimmer = _swimmer(db, p.get("swimmer_id"))
+    kind = str(p.get("obs_type") or "").strip().lower()
+    when = _date(p.get("date"), "Date", required=False) or date.today()
+    if when > date.today():
+        raise ActionError("An observation can't be dated in the future")
+    return {"swimmer_id": swimmer.id, "obs_type": kind if kind in OBS_TYPES else "general",
+            "date": when.isoformat(), "event": _text(p.get("event"), "Event", required=False, limit=40),
+            "content": _text(p.get("content"), "What was seen", limit=2000)}
+
+
+def _d_observation(c, db):
+    about = c["obs_type"] + (f", {c['event']}" if c["event"] else "")
+    return [f"{_name(db, c['swimmer_id'])} - {about}, {_fmt(date.fromisoformat(c['date']))}", c["content"],
+            "It goes on the Observations tab of their page."]
+
+
+def _a_observation(c, db):
+    from backend.routers.swimmers import ObservationCreate, add_observation
+    add_observation(c["swimmer_id"], ObservationCreate(
+        obs_type=c["obs_type"], date=date.fromisoformat(c["date"]), event=c["event"], content=c["content"],
+    ), db)
+    return f"Observation added for {_name(db, c['swimmer_id'])}."
+
+
+# ---------------------------------------------------------------------------
 # Session Writer: the Session Builder
 # ---------------------------------------------------------------------------
 
@@ -1259,7 +1356,7 @@ def runs_at_once(action: dict, db) -> bool:
     if kind == "mark_ready":
         session = db.get(models.Session, payload.get("session_id"))
         return bool(session) and _has_sets(B.builder_for(db, session))
-    if kind == "add_coaching_note":
+    if kind in ("add_coaching_note", "add_observation"):
         return True
     if kind == "move_session":
         reviewed = payload.get("reviewed") or []
@@ -1516,6 +1613,18 @@ ACTIONS = {spec.type: spec for spec in [
                '{"type": "set_goal", "swimmer_id": 12, "text": "the goal in words", "event": "100 Free or null", '
                '"target_time": "1:01.50 or null", "course": "SC|LC|null", "meet_id": "3 or null", "deadline": "YYYY-MM-DD or null"}',
                _v_goal, _d_goal, _a_goal, _no_handoff),
+    ActionSpec("add_swimmer", ("manager",), "Add them to the squad",
+               '{"type": "add_swimmer", "name": "First Last", "dob": "YYYY-MM-DD or null", "gender": "M|F|null", '
+               '"squad": "Silver 1 or null", "group_id": "3 or null", "notes": "anything the coach said about them, or null"} '
+               '- a new swimmer joining. Look them up with find_swimmer first: if they are already there, '
+               'do not add them again',
+               _v_add_swimmer, _d_add_swimmer, _a_add_swimmer, _no_handoff),
+    ActionSpec("add_observation", ("manager", "physiologist", "analyst"), "Add this observation",
+               '{"type": "add_observation", "swimmer_id": 12, "obs_type": "' + "|".join(OBS_TYPES) + '", '
+               '"content": "what was seen, in the coach\'s words", "date": "YYYY-MM-DD or null for today", '
+               '"event": "100 Freestyle or null"} - something the coach noticed about a swimmer, for their '
+               'record (not an injury or illness that holds now: that is add_right_now_note)',
+               _v_observation, _d_observation, _a_observation, _no_handoff),
     ActionSpec("write_session", ("sessions",), "Write it in",
                '{"type": "write_session", "session_id": 40, "title": "...", "aims": ["..."], '
                '"blocks": [{"name": "Warm up", "text": "400 Free easy\\n4x50 Kick @1:00"}]}',
@@ -1561,6 +1670,8 @@ def proposal_key(prepared: Optional[dict]) -> Optional[tuple]:
         return (kind, payload.get("swimmer_id"), str(payload.get("title") or "").lower())
     if kind == "clear_right_now_note":
         return (kind, payload.get("note_id"))
+    if kind == "add_swimmer":
+        return (kind, str(payload.get("name") or "").lower())
     if kind in ("write_session", "mark_ready", "record_attendance", "move_session"):
         return (kind, payload.get("session_id"))
     return None
