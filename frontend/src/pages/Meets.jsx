@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 
-const LEVEL_LABELS = { club: 'Club', regional: 'Regional', national: 'National', international: 'International' }
+const LEVEL_LABELS = { club: 'Club', county: 'County', regional: 'Regional', national: 'National', international: 'International' }
 const LEVEL_COLORS = {
   club:          'bg-pool-700 text-pool-300',
+  county:        'bg-emerald-900 text-emerald-200',
   regional:      'bg-blue-900 text-blue-200',
   national:      'bg-purple-900 text-purple-200',
   international: 'bg-amber-900 text-amber-200',
@@ -25,7 +26,7 @@ export default function Meets() {
   const [meets, setMeets] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [showImport, setShowImport] = useState(false)
-  const [form, setForm] = useState({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', warm_up_time: '', notes: '' })
+  const [form, setForm] = useState({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', licence_level: '', warm_up_time: '', notes: '' })
   const [saving, setSaving] = useState(false)
 
   const loadMeets = () => api.getMeets().then(setMeets)
@@ -40,9 +41,10 @@ export default function Meets() {
         end_date: form.end_date || null,
         warm_up_time: form.warm_up_time || null,
         level: form.level || null,
+        licence_level: form.licence_level ? Number(form.licence_level) : null,
       })
       setMeets((prev) => [...prev, m].sort((a, b) => (a.date || '').localeCompare(b.date || '')))
-      setForm({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', warm_up_time: '', notes: '' })
+      setForm({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', licence_level: '', warm_up_time: '', notes: '' })
       setShowForm(false)
     } catch (e) { alert(typeof e === 'string' ? e : (e?.message || 'Error saving meet')) }
     setSaving(false)
@@ -113,6 +115,12 @@ export default function Meets() {
               className="flex-1 bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none">
               <option value="">Level</option>
               {Object.entries(LEVEL_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <select value={form.licence_level} onChange={e => setForm({ ...form, licence_level: e.target.value })}
+              title="Swim England meet licence"
+              className="w-28 bg-pool-700 rounded-lg px-2 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none">
+              <option value="">Licence</option>
+              {[1, 2, 3, 4].map(n => <option key={n} value={n}>Level {n}</option>)}
             </select>
           </div>
           <div className="flex gap-2 items-center">
@@ -312,6 +320,11 @@ function MeetCard({ meet }) {
           {levelChip && (
             <span className={`text-xs rounded px-2 py-0.5 font-medium ${levelChip}`}>
               {LEVEL_LABELS[meet.level]}
+            </span>
+          )}
+          {meet.licence_level && (
+            <span className="text-xs rounded px-2 py-0.5 bg-pool-700 text-pool-300" title="Swim England meet licence">
+              Level {meet.licence_level}
             </span>
           )}
           <span className="text-pool-500 text-xs">›</span>

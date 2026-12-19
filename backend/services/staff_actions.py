@@ -141,17 +141,19 @@ def _v_create_meet(p, db):
     existing = db.query(models.Meet).filter(models.Meet.date == start).all()
     if any(m.name.strip().lower() == name.lower() for m in existing):
         raise ActionError(f"{name} on {_fmt(start)} is already in the meet list")
+    from backend.routers.meets import licence_level
     return {"name": name, "start_date": start.isoformat(),
             "end_date": end.isoformat() if end else None,
             "location": _text(p.get("location"), "Location", required=False, limit=200),
-            "course": course, "level": level}
+            "course": course, "level": level, "licence_level": licence_level(p.get("licence_level"))}
 
 
 def _d_create_meet(c, db):
     when = _fmt(date.fromisoformat(c["start_date"]))
     if c["end_date"] and c["end_date"] != c["start_date"]:
         when += f" to {_fmt(date.fromisoformat(c['end_date']))}"
-    extra = " · ".join(x for x in (c["course"], c["level"], c["location"]) if x)
+    licence = f"Level {c['licence_level']} licence" if c.get("licence_level") else None
+    extra = " · ".join(x for x in (c["course"], c["level"], licence, c["location"]) if x)
     return [f"{c['name']} - {when}" + (f" · {extra}" if extra else "")]
 
 
@@ -159,7 +161,7 @@ def _a_create_meet(c, db):
     from backend.routers.meets import MeetCreate, create_meet
     meet = create_meet(MeetCreate(
         name=c["name"], start_date=c["start_date"], end_date=c["end_date"],
-        location=c["location"], course=c["course"], level=c["level"],
+        location=c["location"], course=c["course"], level=c["level"], licence_level=c.get("licence_level"),
     ), db)
     c["meet_id"] = meet["id"] if isinstance(meet, dict) else getattr(meet, "id", None)
     return f"Added {c['name']} to the meet list."
@@ -1542,7 +1544,7 @@ def _a_copy_week(c, db):
 ACTIONS = {spec.type: spec for spec in [
     ActionSpec("create_meet", ("meets",), "Add this meet",
                '{"type": "create_meet", "name": "...", "start_date": "YYYY-MM-DD", "end_date": "YYYY-MM-DD or null", '
-               '"location": "...", "course": "SCM|LCM", "level": "club|county|regional|national|international"}',
+               '"location": "...", "course": "SCM|LCM", "level": "club|county|regional|national|international", "licence_level": "1|2|3|4 or null"}',
                _v_create_meet, _d_create_meet, _a_create_meet, _h_create_meet),
     ActionSpec("add_entries", ("meets",), "Enter these swims",
                '{"type": "add_entries", "meet_id": 3, "entries": [{"swimmer_id": 12, "event": "100 Freestyle", "priority": "A|B|C"}]}',

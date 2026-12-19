@@ -7,7 +7,7 @@ import AskTheStaff from '../components/AskTheStaff'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
 
 const ROUND_LABELS = { H: 'heat', F: 'final', S: 'semi', A: 'A final', B: 'B final' }
-const LEVEL_LABELS = { club: 'Club', regional: 'Regional', national: 'National', international: 'International' }
+const LEVEL_LABELS = { club: 'Club', county: 'County', regional: 'Regional', national: 'National', international: 'International' }
 
 const PRIORITY_COLORS = {
   A: 'bg-emerald-800 text-emerald-200',
@@ -863,6 +863,7 @@ export default function MeetDetail() {
       location: meet.location || '',
       course: meet.course || '',
       level: meet.level || '',
+      licence_level: meet.licence_level ? String(meet.licence_level) : '',
       warm_up_time: meet.warm_up_time || '',
       notes: meet.notes || '',
     })
@@ -880,6 +881,7 @@ export default function MeetDetail() {
         location: detailsForm.location.trim() || null,
         course: detailsForm.course || null,
         level: detailsForm.level || null,
+        licence_level: detailsForm.licence_level ? Number(detailsForm.licence_level) : null,
         warm_up_time: detailsForm.warm_up_time || null,
         notes: detailsForm.notes.trim() || null,
       })
@@ -1074,9 +1076,14 @@ export default function MeetDetail() {
             )}
             {meet.level && (
               <span className={`text-xs rounded px-2.5 py-0.5 font-medium ${
-                { club: 'bg-pool-700 text-pool-300', regional: 'bg-blue-900 text-blue-200', national: 'bg-purple-900 text-purple-200', international: 'bg-amber-900 text-amber-200' }[meet.level] || 'bg-pool-700 text-pool-300'
+                { club: 'bg-pool-700 text-pool-300', county: 'bg-emerald-900 text-emerald-200', regional: 'bg-blue-900 text-blue-200', national: 'bg-purple-900 text-purple-200', international: 'bg-amber-900 text-amber-200' }[meet.level] || 'bg-pool-700 text-pool-300'
               }`}>
                 {LEVEL_LABELS[meet.level] || meet.level}
+              </span>
+            )}
+            {meet.licence_level && (
+              <span className="text-xs bg-pool-700 rounded px-2.5 py-0.5 text-pool-200" title="Swim England meet licence">
+                Level {meet.licence_level} licence
               </span>
             )}
             {meet.warm_up_time && (
@@ -1143,6 +1150,12 @@ export default function MeetDetail() {
                 className="flex-1 bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none">
                 <option value="">Level</option>
                 {Object.entries(LEVEL_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              <select value={detailsForm.licence_level} onChange={e => setDetailsForm({ ...detailsForm, licence_level: e.target.value })}
+                title="Swim England meet licence"
+                className="w-28 bg-pool-700 rounded-lg px-2 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none">
+                <option value="">Licence</option>
+                {[1, 2, 3, 4].map(n => <option key={n} value={n}>Level {n}</option>)}
               </select>
             </div>
           </div>

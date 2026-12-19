@@ -353,7 +353,7 @@ def _macro_lines(db: DBSession, macro_id: Optional[int]) -> list:
     ).order_by(models.Meet.date).all()
     if meets:
         lines.append("  Meets inside it:")
-        lines += [f"    {m.date}: {m.name}" + (f" ({m.level})" if m.level else "") for m in meets]
+        lines += [f"    {m.date}: {m.name}" + (f" ({_meet_grade(m)})" if _meet_grade(m) else "") for m in meets]
     loads = db.query(models.SeasonLoadPoint).filter(
         models.SeasonLoadPoint.macro_id == macro.id,
         models.SeasonLoadPoint.pathway_id.is_(None),
@@ -417,6 +417,12 @@ def _squad_roster(db: DBSession, subject: Subject, limit: int = 60) -> str:
     return "SQUAD (id: name): " + "; ".join(f"{s.id}: {s.name}" for s in rows) if rows else ""
 
 
+def _meet_grade(m) -> str:
+    """'county, Level 2 licence, LCM': what kind of gala it is, in brief."""
+    licence = f"Level {m.licence_level} licence" if getattr(m, "licence_level", None) else None
+    return ", ".join(x for x in (m.level, licence, m.course) if x)
+
+
 def _meets_overview(db: DBSession, subject: Subject) -> str:
     today = date.today()
     q = db.query(models.Meet).filter(
@@ -439,7 +445,7 @@ def _meets_overview(db: DBSession, subject: Subject) -> str:
         if finished:
             state += f", {results} results recorded" + (" - RESULTS MISSING" if entries and not results else "")
         lines.append(f"  id {m.id}: {meet_days.describe(m)} {m.name}"
-                     + (f" ({m.level}, {m.course})" if m.level or m.course else "") + f" | {state}")
+                     + (f" ({_meet_grade(m)})" if _meet_grade(m) else "") + f" | {state}")
     return "\n".join(lines)
 
 
@@ -448,7 +454,8 @@ def _meet_detail(db: DBSession, meet_id: int) -> str:
     if not meet:
         return ""
     gala_parts = meet_days.parts(meet)
-    lines = [f"MEET IN FOCUS: id {meet.id} {meet.name}, {meet_days.describe(meet)}"]
+    lines = [f"MEET IN FOCUS: id {meet.id} {meet.name}, {meet_days.describe(meet)}"
+             + (f" ({_meet_grade(meet)})" if _meet_grade(meet) else "")]
     for session in db.query(models.MeetSession).filter(models.MeetSession.meet_id == meet.id).order_by(
             models.MeetSession.date, models.MeetSession.order_index).all():
         events = db.query(models.MeetEvent).filter(models.MeetEvent.meet_session_id == session.id).order_by(
@@ -490,7 +497,7 @@ def briefing(db: DBSession, subject: Subject, thread_id: Optional[int] = None) -
     if subject.meet_id:
         meet = db.query(models.Meet).filter(models.Meet.id == subject.meet_id).first()
         if meet:
-            lines.append(f"MEET: {meet.name}, {meet_days.describe(meet)}" + (f" ({meet.level})" if meet.level else ""))
+            lines.append(f"MEET: {meet.name}, {meet_days.describe(meet)}" + (f" ({_meet_grade(meet)})" if _meet_grade(meet) else ""))
     swimmers = _subject_swimmers(db, subject)
     if swimmers:
         lines.append("SWIMMERS IN QUESTION:")

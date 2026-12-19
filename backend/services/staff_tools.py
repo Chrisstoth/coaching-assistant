@@ -183,7 +183,7 @@ def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] 
     result = {
         "meet": {
             "id": meet.id, "name": meet.name, "location": meet.location,
-            "course": meet.course, "level": meet.level,
+            "course": meet.course, "level": meet.level, "licence_level": meet.licence_level,
             "first_day": day_label(meet.date), "last_day": day_label(last_day),
             "when": meet_days.describe(meet),
             "warm_up_time": meet.warm_up_time,

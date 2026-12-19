@@ -2466,7 +2466,8 @@ Return JSON:
   "date_to": "YYYY-MM-DD — end date if multi-day, else same as date",
   "location": "venue/city or null",
   "course": "SCM or LCM or null",
-  "level": "club / regional / national / international or null",
+  "level": "club / county / regional / national / international or null",
+  "licence_level": "Swim England licence level 1, 2, 3 or 4 if stated, else null",
   "notes": "any other context mentioned, or null",
   "entries": [
     {{
@@ -2498,13 +2499,15 @@ Rules:
         except Exception:
             return None
 
+    from backend.routers.meets import LEVELS, licence_level
     meet = models.Meet(
         name=data.get("name", "Meet"),
         date=parse_date(data.get("date")),
         date_to=parse_date(data.get("date_to")),
         location=data.get("location"),
         course=data.get("course"),
-        level=data.get("level"),
+        level=data.get("level") if data.get("level") in LEVELS else None,
+        licence_level=licence_level(data.get("licence_level")),
         notes=data.get("notes"),
     )
     db.add(meet)

@@ -31,7 +31,13 @@ from backend.services.entries_page import (
 
 router = APIRouter()
 
-LEVELS = ["club", "regional", "national", "international"]
+LEVELS = ["club", "county", "regional", "national", "international"]
+
+
+def licence_level(value) -> Optional[int]:
+    """A Swim England meet licence level, 1-4, from 2, "2", "Level 2" or "L2"; else None."""
+    found = re.search(r"[1-4]", str(value or ""))
+    return int(found.group()) if found and len(re.findall(r"\d", str(value))) == 1 else None
 
 
 class MeetCreate(BaseModel):
@@ -40,7 +46,8 @@ class MeetCreate(BaseModel):
     end_date: Optional[str] = Field(default=None, alias="date_to")
     location: Optional[str] = None
     course: Optional[str] = None       # SCM / LCM
-    level: Optional[str] = None        # club / regional / national / international
+    level: Optional[str] = None        # club / county / regional / national / international
+    licence_level: Optional[int] = None  # Swim England licence: 1-4
     warm_up_time: Optional[str] = None # "07:30"
     notes: Optional[str] = None
 
@@ -249,6 +256,7 @@ def create_meet(body: MeetCreate, db: DBSession = Depends(get_db)):
         data['date'] = datetime.fromisoformat(data['date']).date()
     if data.get('date_to'):
         data['date_to'] = datetime.fromisoformat(data['date_to']).date()
+    data['licence_level'] = licence_level(data.get('licence_level'))
     meet = models.Meet(**data)
     db.add(meet)
     db.commit()
@@ -328,9 +336,12 @@ def get_meet(meet_id: int, db: DBSession = Depends(get_db)):
 @router.put("/{meet_id}")
 def update_meet(meet_id: int, body: dict = Body(...), db: DBSession = Depends(get_db)):
     meet = _get_or_404(meet_id, db)
-    allowed = {"name", "date", "date_to", "location", "course", "level", "warm_up_time", "notes"}
+    allowed = {"name", "date", "date_to", "location", "course", "level", "licence_level", "warm_up_time", "notes"}
     for k, v in body.items():
         if k not in allowed:
+            continue
+        if k == "licence_level":
+            meet.licence_level = licence_level(v)
             continue
         # Dates arrive as ISO strings from the client and must be real dates.
         setattr(meet, k, _parse_import_date(v) if k in {"date", "date_to"} else v)
@@ -1367,6 +1378,7 @@ def _meet_summary(m: models.Meet, db: DBSession) -> dict:
         "location": m.location,
         "course": m.course,
         "level": m.level,
+        "licence_level": m.licence_level,
         "swimmer_count": count,
         "timetable_session_count": db.query(models.MeetSession).filter(models.MeetSession.meet_id == m.id).count(),
         # A gala over separate weekends: each weekend, so pages can show

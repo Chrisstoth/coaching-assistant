@@ -347,7 +347,8 @@ class Meet(Base):
     date_to = Column(Date, nullable=True)            # end date (multi-day)
     location = Column(String, nullable=True)
     course = Column(String(3), nullable=True)        # SCM / LCM
-    level = Column(String, nullable=True)            # club / regional / national / international
+    level = Column(String, nullable=True)            # club / county / regional / national / international
+    licence_level = Column(Integer, nullable=True)   # Swim England meet licence: 1-4, null = unlicensed/unknown
     warm_up_time = Column(String, nullable=True)     # "07:30"
     notes = Column(Text, nullable=True)
     results_prompt_dismissed_at = Column(DateTime(timezone=True), nullable=True)
