@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend import models
 from backend.services import groups as group_svc
+from backend.services import meet_days
 from backend.services import pathways as pathway_svc
 from backend.services.availability import counts_on_register
 from backend.services.training_load import HIGH_INTENSITY, VOLUME_KEYS
@@ -56,7 +57,19 @@ def build_grid(db: DBSession, macro_id: int, today: Optional[date] = None) -> Op
 
     blocks = sorted(macro.mesos, key=lambda b: b.date_from)
     loads = {p.week_start: p for p in macro.load_points if p.pathway_id is None}
-    meets = db.query(models.Meet).filter(models.Meet.date >= first, models.Meet.date <= end).order_by(models.Meet.date).all()
+    meets = db.query(models.Meet).filter(meet_days.not_finished(first), models.Meet.date <= end).order_by(models.Meet.date).all()
+    # The weeks each gala races in: a gala over separate weekends shows in each
+    # of its weekends' weeks, not in the training weeks between.
+    meet_weeks = {}
+    for m in meets:
+        found = {}
+        for part in meet_days.parts(m):
+            for day in part["days"]:
+                i = week_of(day)
+                if i is not None:
+                    found.setdefault(i, part["label"])
+        meet_weeks[m.id] = found
+    meets = [m for m in meets if meet_weeks[m.id]]
 
     week_rows = []
     for i, w in enumerate(weeks):
@@ -69,8 +82,9 @@ def build_grid(db: DBSession, macro_id: int, today: Optional[date] = None) -> Op
             "phase": block.phase_type if block else None,
             "load": point.overall if point else None,
             "load_note": point.note if point else None,
-            "meets": [{"id": m.id, "name": m.name, "date": m.date.isoformat(), "level": m.level}
-                      for m in meets if week_of(m.date) == i],
+            "meets": [{"id": m.id, "name": m.name, "date": m.date.isoformat(), "level": m.level,
+                       "part": meet_weeks[m.id][i]}
+                      for m in meets if i in meet_weeks[m.id]],
             "is_current": w <= today <= w + timedelta(days=6),
             "is_past": w + timedelta(days=6) < today,
         })
@@ -133,11 +147,17 @@ def build_grid(db: DBSession, macro_id: int, today: Optional[date] = None) -> Op
             if e.event_type in ("illness", "injury"):
                 cells[e.swimmer_id][i]["events"].append(e.event_type)
 
-    meet_week = {m.id: week_of(m.date) for m in meets}
+    meet_week = {m.id: min(meet_weeks[m.id]) for m in meets}
     entered = defaultdict(set)
+    # (swimmer, meet) -> {week: events}: each race in the week it's swum.
+    entered_weeks = defaultdict(lambda: defaultdict(set))
     for e in db.query(models.MeetEntry).filter(models.MeetEntry.swimmer_id.in_(ids),
                                                models.MeetEntry.meet_id.in_(list(meet_week))).all():
         entered[(e.swimmer_id, e.meet_id)].add(e.event_name)
+        session = e.meet_event.meet_session if e.meet_event else None
+        i = week_of(session.date) if session and session.date else None
+        for week in ([i] if i is not None and i in meet_weeks[e.meet_id] else meet_weeks[e.meet_id]):
+            entered_weeks[(e.swimmer_id, e.meet_id)][week].add(e.event_name)
     planned = {}
     for t in db.query(models.MeetTarget).filter(models.MeetTarget.swimmer_id.in_(ids),
                                                 models.MeetTarget.meet_id.in_(list(meet_week))).all():
@@ -145,18 +165,22 @@ def build_grid(db: DBSession, macro_id: int, today: Optional[date] = None) -> Op
     aims_on = {meet.id: pathway_svc.pathways_on(db, macro.id, meet.date) for meet in meets}
     for sid in ids:
         for meet in meets:
-            i = meet_week[meet.id]
             key = (sid, meet.id)
             member = aims_on[meet.id].get(sid)
             aim = member.pathway if member else None
+            weeks = meet_weeks[meet.id]
             if entered.get(key):
-                cells[sid][i]["meets"].append({"id": meet.id, "name": meet.name, "state": "entered",
-                                               "events": sorted(entered[key])})
+                for i, events in sorted(entered_weeks[key].items()):
+                    cells[sid][i]["meets"].append({"id": meet.id, "name": meet.name, "state": "entered",
+                                                   "part": weeks.get(i), "events": sorted(events)})
             elif key in planned:
-                cells[sid][i]["meets"].append({"id": meet.id, "name": meet.name, "state": "planned",
-                                               "events": planned[key].events or []})
+                for i in sorted(weeks):
+                    cells[sid][i]["meets"].append({"id": meet.id, "name": meet.name, "state": "planned",
+                                                   "part": weeks[i], "events": planned[key].events or []})
             elif aim and meet.id in (aim.primary_meet_id, aim.fallback_meet_id):
-                cells[sid][i]["meets"].append({"id": meet.id, "name": meet.name, "state": "pathway", "events": []})
+                for i in sorted(weeks):
+                    cells[sid][i]["meets"].append({"id": meet.id, "name": meet.name, "state": "pathway",
+                                                   "part": weeks[i], "events": []})
 
     # Qualified for a meet they are not entered in: worth knowing in time.
     achieved = db.query(models.QualificationAssessment, models.QualificationStandardSet).join(

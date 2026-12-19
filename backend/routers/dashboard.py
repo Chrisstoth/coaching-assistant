@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend.database import get_db
 from backend import models
+from backend.services import meet_days
 from backend.services.availability import availability_ranges, is_excused, normalise_reason
 
 router = APIRouter()
@@ -118,10 +119,11 @@ def upcoming_galas(db: DBSession = Depends(get_db)):
     """
     today = date.today()
     cutoff = today + timedelta(days=31)
+    # A gala over separate weekends stays here between its weekends.
     meets = [m for m in db.query(models.Meet).filter(
         models.Meet.date != None,
         models.Meet.date <= cutoff,
-        models.Meet.date >= today - timedelta(days=7),
+        meet_days.not_finished(today),
     ).order_by(models.Meet.date).all() if (m.date_to or m.date) >= today][:8]
     if not meets:
         return {"meets": [], "swimmer_count": 0}
@@ -180,6 +182,9 @@ def upcoming_galas(db: DBSession = Depends(get_db)):
 
     out = []
     for m in meets:
+        gala_parts = meet_days.parts(m)
+        next_day = meet_days.next_race_day(m, today) or m.date
+        next_part = meet_days.part_of(m, next_day, gala_parts)
         people = sorted(going[m.id].values(), key=lambda r: (PRIORITY_ORDER.get(r["priority"], 3), r["name"]))
         for r in people:
             r.pop("targeted", None)
@@ -191,8 +196,12 @@ def upcoming_galas(db: DBSession = Depends(get_db)):
             "date_to": str(m.date_to) if m.date_to else None,
             "location": m.location,
             "course": m.course,
-            "days_out": max(0, (m.date - today).days),
-            "on_now": m.date <= today,
+            "days_out": max(0, (next_day - today).days),
+            "on_now": today in meet_days.race_days(m) if len(gala_parts) > 1 else m.date <= today,
+            # Over separate weekends: the next one coming, and how many there are.
+            "part_count": len(gala_parts),
+            "next_part": {"label": next_part["label"], "first": next_part["first"].isoformat(),
+                          "last": next_part["last"].isoformat()} if next_part else None,
             "target_for": sorted(sq for sq, mid in squad_target.items() if mid == m.id),
             "priority_counts": counts,
             "swimmers": people,

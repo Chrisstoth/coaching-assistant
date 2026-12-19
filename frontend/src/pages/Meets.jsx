@@ -287,7 +287,13 @@ function MeetExcelImport({ onImported, onDone }) {
 
 
 function MeetCard({ meet }) {
-  const dateStr = fmtDateRange(meet.date, meet.date_to)
+  const parts = meet.parts || []
+  const short = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  // A gala over separate weekends lists each one, not one long span.
+  const dateStr = parts.length > 1
+    ? `${parts.length} ${parts[0].label?.startsWith('Weekend') ? 'weekends' : 'parts'}: `
+      + parts.map(p => (p.first === p.last ? short(p.first) : `${short(p.first)}–${short(p.last)}`)).join(' · ')
+    : fmtDateRange(meet.date, meet.date_to)
   const levelChip = meet.level ? LEVEL_COLORS[meet.level] || 'bg-pool-700 text-pool-300' : null
 
   return (

@@ -117,7 +117,50 @@ def gender_of(value: Optional[str]) -> Optional[str]:
         return "M"
     if _OPEN_WORDS.search(text):
         return "O"
+    # Programme shorthand at the start of an event: "F 14+ 50m Backstroke",
+    # "O/M 10-13 200m IM" (open/male: the boys' event), "G 12 100 Free".
+    # A lone "M" is left alone: some programmes mean male, others mixed.
+    lead = _GENDER_SHORTHAND.match(text)
+    if lead:
+        return "M" if lead.group(1) in ("o/m", "b") else "F"
     return None
+
+
+_GENDER_SHORTHAND = re.compile(r"^\s*(o/m|f|g|w|b)(?=[\s\d])")
+
+# Age bands in an event name: "10-13", "10 -13", "14+", "15 & over",
+# "11 & under", or a single age before the distance ("O/M 14 50m Breaststroke").
+_AGE_RANGE = re.compile(r"(?<![\dx.])(\d{1,2})\s*-\s*(\d{1,2})(?!\s*m\b)(?!\d)")
+_AGE_OVER = re.compile(r"(?<![\dx.])(\d{1,2})\s*(?:\+|(?:yrs?|years?)?\s*(?:&|and)\s*(?:over|o)\b|\s*(?:yrs?|years?)?\s*/?\s*o(?:ver)?\b)",
+                       re.IGNORECASE)
+_AGE_UNDER = re.compile(r"(?<![\dx.])(\d{1,2})\s*(?:yrs?|years?)?\s*(?:&|and)?\s*(?:under|u)\b", re.IGNORECASE)
+_AGE_SINGLE = re.compile(r"(?<![\dx.])(\d{1,2})\s*(?:yrs?|years?)?\s+(?=\d{2,4}\s*m\b)", re.IGNORECASE)
+
+
+def age_band(name: Optional[str]) -> Optional[tuple]:
+    """(youngest, oldest) the event is for, from its name; None when it names no ages."""
+    text = name or ""
+    for pattern, shape in ((_AGE_RANGE, lambda m: (int(m.group(1)), int(m.group(2)))),
+                           (_AGE_OVER, lambda m: (int(m.group(1)), 99)),
+                           (_AGE_UNDER, lambda m: (0, int(m.group(1)))),
+                           (_AGE_SINGLE, lambda m: (int(m.group(1)), int(m.group(1))))):
+        found = pattern.search(text)
+        if found:
+            low, high = shape(found)
+            if 5 <= low <= 25 or (low == 0 and 5 <= high <= 25):
+                return low, high
+    return None
+
+
+def age_at_meet(swimmer: Optional["models.Swimmer"], meet: Optional["models.Meet"]) -> Optional[tuple]:
+    """The ages a gala may count a swimmer as: first on 31 December of its
+    year (most UK age-group galas), then on its first day. None when either
+    date is missing."""
+    if not swimmer or not getattr(swimmer, "dob", None) or not meet or not meet.date:
+        return None
+    dob, day = swimmer.dob, meet.date
+    on_day = day.year - dob.year - ((day.month, day.day) < (dob.month, dob.day))
+    return (day.year - dob.year, on_day)
 
 
 def event_gender(event: "models.MeetEvent") -> Optional[str]:
@@ -127,15 +170,29 @@ def event_gender(event: "models.MeetEvent") -> Optional[str]:
 
 def find_meet_event(
     meet_id: int, event_name: str, db: DBSession, gender: Optional[str] = None,
+    age=None,
 ) -> Optional[models.MeetEvent]:
     """Find the timetable event for an entry. When girls and boys swim the same
     event in different sessions, take the one for the swimmer's gender, then an
-    open one; never the other gender's - better no day than the wrong day."""
+    open one; never the other gender's - better no day than the wrong day.
+    Likewise for age groups: a 12-year-old's 100 Fly is the 10-13 race, not
+    the 14+ one a month earlier."""
     canonical = canonicalize_event(event_name)
     candidates = db.query(models.MeetEvent).filter(
         models.MeetEvent.meet_id == meet_id,
         models.MeetEvent.canonical_event == canonical,
     ).all()
+    # age: one age, or the ages to try in turn (see age_at_meet).
+    ages = [age] if isinstance(age, int) else [a for a in (age or []) if a is not None]
+    for each in ages:
+        fitting = [event for event in candidates
+                   if (band := age_band(event.name)) is None or band[0] <= each <= band[1]]
+        if fitting:
+            candidates = fitting
+            break
+    else:
+        if ages:
+            candidates = [event for event in candidates if age_band(event.name) is None]
     if not candidates:
         return None
 
@@ -162,8 +219,10 @@ def relink_meet_entries(meet_id: int, db: DBSession) -> int:
     """Link each of a gala's entries to its timetable event; returns how many changed."""
     changed = 0
     entries = db.query(models.MeetEntry).filter(models.MeetEntry.meet_id == meet_id).all()
+    meet = db.get(models.Meet, meet_id)
     for entry in entries:
-        matched = find_meet_event(meet_id, entry.event_name, db, entry.swimmer.gender if entry.swimmer else None)
+        matched = find_meet_event(meet_id, entry.event_name, db, entry.swimmer.gender if entry.swimmer else None,
+                                  age_at_meet(entry.swimmer, meet))
         canonical = canonicalize_event(entry.event_name)
         new_id = matched.id if matched else None
         if entry.canonical_event != canonical or entry.meet_event_id != new_id:
@@ -191,7 +250,8 @@ def upsert_meet_entry(
         models.MeetEntry.canonical_event == canonical,
     ).first()
     swimmer = db.get(models.Swimmer, swimmer_id)
-    event = find_meet_event(meet_id, event_name, db, swimmer.gender if swimmer else None)
+    event = find_meet_event(meet_id, event_name, db, swimmer.gender if swimmer else None,
+                            age_at_meet(swimmer, db.get(models.Meet, meet_id)))
     if not entry:
         entry = models.MeetEntry(
             meet_id=meet_id,

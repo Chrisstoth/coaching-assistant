@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session as DBSession
 
 from backend import models
+from backend.services import meet_days
 
 
 EXCUSED_REASONS = {
@@ -107,22 +108,36 @@ def availability_ranges(
         models.Meet.date <= date_to,
         or_(models.Meet.date_to >= date_from, models.Meet.date >= date_from),
     ).all()
+    # A gala over separate weekends keeps a swimmer away only on the weekends
+    # they race (from their entries on the timetable); the days between are
+    # normal training. Entries not yet on the timetable: every weekend.
     seen_meets = set()
     for entry, meet in meet_rows:
         key = (entry.swimmer_id, meet.id)
         if key in seen_meets:
             continue
         seen_meets.add(key)
-        result[entry.swimmer_id].append(_event(
-            swimmer_id=entry.swimmer_id,
-            reason="competition",
-            date_from=meet.date,
-            date_to=meet.date_to or meet.date,
-            source="meet_entry",
-            source_id=entry.id,
-            meet_id=meet.id,
-            detail=meet.name,
-        ))
+        gala_parts = meet_days.parts(meet)
+        if len(gala_parts) > 1:
+            theirs = meet_days.swimmer_days(meet, entry.swimmer_id, db)
+            if theirs:
+                gala_parts = [p for p in gala_parts if any(p["first"] <= d <= p["last"] for d in theirs)]
+            spans = [(p["first"], p["last"], p["label"]) for p in gala_parts]
+        else:
+            spans = [(meet.date, meet.date_to or meet.date, None)]
+        for first, last, label in spans:
+            if last < date_from or first > date_to:
+                continue
+            result[entry.swimmer_id].append(_event(
+                swimmer_id=entry.swimmer_id,
+                reason="competition",
+                date_from=first,
+                date_to=last,
+                source="meet_entry",
+                source_id=entry.id,
+                meet_id=meet.id,
+                detail=meet.name + (f" ({label})" if label else ""),
+            ))
 
     # Manually logged competition load events cover competitions that have not
     # been entered through the meet timetable workflow.

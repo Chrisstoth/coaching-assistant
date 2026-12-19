@@ -132,7 +132,7 @@ Return only valid JSON."""
 
     response = get_client().messages.create(
         model=FAST_MODEL,
-        max_tokens=1000,
+        max_tokens=8000,
         messages=[
             {
                 "role": "user",
@@ -185,10 +185,14 @@ Return only valid JSON with this shape:
     }}
   ]
 }}
-Preserve session boundaries and event order. Do not invent missing times."""
+Preserve session boundaries and event order. Do not invent missing times.
+Give every session its real date. When the columns only say "Day 1", "Day 2" and the dates are in
+headings over them (for example "Weekend 2 - 20th-21st February"), work each day's date out from
+those headings; a gala can race over separate weekends weeks apart."""
+    # A long gala (two dozen sessions over several weekends) is a long answer.
     response = get_client().messages.create(
         model=FAST_MODEL,
-        max_tokens=2200,
+        max_tokens=16000,
         messages=[{
             "role": "user",
             "content": [

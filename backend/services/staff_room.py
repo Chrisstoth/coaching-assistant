@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session as DBSession
 from backend import models
 from backend.services import groups as group_svc
 from backend.services import pathways as pathway_svc
+from backend.services import meet_days
 from backend.services.claude_service import FAST_MODEL, get_client, response_text
 
 STAFF_MODEL = os.getenv("STAFF_MODEL", FAST_MODEL)
@@ -419,7 +420,7 @@ def _squad_roster(db: DBSession, subject: Subject, limit: int = 60) -> str:
 def _meets_overview(db: DBSession, subject: Subject) -> str:
     today = date.today()
     q = db.query(models.Meet).filter(
-        models.Meet.date >= today - timedelta(weeks=6), models.Meet.date <= today + timedelta(weeks=20),
+        meet_days.not_finished(today - timedelta(weeks=6)), models.Meet.date <= today + timedelta(weeks=20),
     )
     meets = q.order_by(models.Meet.date).limit(25).all()
     if subject.meet_id and not any(m.id == subject.meet_id for m in meets):
@@ -437,8 +438,8 @@ def _meets_overview(db: DBSession, subject: Subject) -> str:
         state = f"timetable {'yes' if sessions else 'NO'}, {entries} entries"
         if finished:
             state += f", {results} results recorded" + (" - RESULTS MISSING" if entries and not results else "")
-        lines.append(f"  id {m.id}: {m.date} {m.name}" + (f" ({m.level}, {m.course})" if m.level or m.course else "")
-                     + f" | {state}")
+        lines.append(f"  id {m.id}: {meet_days.describe(m)} {m.name}"
+                     + (f" ({m.level}, {m.course})" if m.level or m.course else "") + f" | {state}")
     return "\n".join(lines)
 
 
@@ -446,19 +447,24 @@ def _meet_detail(db: DBSession, meet_id: int) -> str:
     meet = db.query(models.Meet).filter(models.Meet.id == meet_id).first()
     if not meet:
         return ""
-    lines = [f"MEET IN FOCUS: id {meet.id} {meet.name}, {meet.date}" + (f" to {meet.date_to}" if meet.date_to else "")]
+    gala_parts = meet_days.parts(meet)
+    lines = [f"MEET IN FOCUS: id {meet.id} {meet.name}, {meet_days.describe(meet)}"]
     for session in db.query(models.MeetSession).filter(models.MeetSession.meet_id == meet.id).order_by(
-            models.MeetSession.order_index).all():
+            models.MeetSession.date, models.MeetSession.order_index).all():
         events = db.query(models.MeetEvent).filter(models.MeetEvent.meet_session_id == session.id).order_by(
             models.MeetEvent.order_index).all()
-        lines.append(f"  {session.name} {session.date or ''} {session.start_time or ''}: "
+        part = meet_days.part_label(meet, session.date, gala_parts)
+        lines.append(f"  {(part + ': ') if part else ''}{session.name} {session.date or ''} {session.start_time or ''}: "
                      + ", ".join(f"#{e.event_number or '?'} {e.name}" for e in events[:30]))
     entries = db.query(models.MeetEntry).filter(models.MeetEntry.meet_id == meet.id).all()
     if entries:
         by_swimmer = {}
         for e in entries:
+            session = e.meet_event.meet_session if e.meet_event else None
+            part = meet_days.part_label(meet, session.date, gala_parts) if session else None
             by_swimmer.setdefault(e.swimmer.name if e.swimmer else e.swimmer_id, []).append(
-                e.event_name + (f" (entry {e.entry_time})" if e.entry_time else ""))
+                e.event_name + (f" [{part}]" if part else "")
+                + (f" (entry {e.entry_time})" if e.entry_time else ""))
         lines.append("  Entries: " + "; ".join(f"{k}: {', '.join(v)}" for k, v in by_swimmer.items()))
     else:
         lines.append("  Entries: none yet")
@@ -484,7 +490,7 @@ def briefing(db: DBSession, subject: Subject, thread_id: Optional[int] = None) -
     if subject.meet_id:
         meet = db.query(models.Meet).filter(models.Meet.id == subject.meet_id).first()
         if meet:
-            lines.append(f"MEET: {meet.name} on {meet.date}" + (f" ({meet.level})" if meet.level else ""))
+            lines.append(f"MEET: {meet.name}, {meet_days.describe(meet)}" + (f" ({meet.level})" if meet.level else ""))
     swimmers = _subject_swimmers(db, subject)
     if swimmers:
         lines.append("SWIMMERS IN QUESTION:")

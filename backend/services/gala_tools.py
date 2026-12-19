@@ -16,6 +16,7 @@ from typing import Optional
 from sqlalchemy.orm import Session as DBSession
 
 from backend import models
+from backend.services import meet_days
 from backend.services.event_normalizer import canonicalize_event
 
 
@@ -82,6 +83,7 @@ def day_sheet(meet: models.Meet, db: DBSession, swimmer_id: Optional[int] = None
         by_session[event.meet_session_id].append(race)
 
     sessions = sorted(meet.timetable_sessions, key=lambda s: (s.date or date.max, s.order_index or 0))
+    gala_parts = meet_days.parts(meet)
     days, by_day = [], {}
     for session in sessions:
         races = sorted(by_session.get(session.id, []), key=lambda r: (r["order"], r["swimmer"] or ""))
@@ -90,7 +92,8 @@ def day_sheet(meet: models.Meet, db: DBSession, swimmer_id: Optional[int] = None
         key = session.date
         if key not in by_day:
             by_day[key] = {"date": session.date.isoformat() if session.date else None,
-                           "day": _day(session.date) or "Day not set", "sessions": []}
+                           "day": _day(session.date) or "Day not set",
+                           "weekend": meet_days.part_label(meet, session.date, gala_parts), "sessions": []}
             days.append(by_day[key])
         by_day[key]["sessions"].append({
             "id": session.id,
@@ -106,6 +109,7 @@ def day_sheet(meet: models.Meet, db: DBSession, swimmer_id: Optional[int] = None
     return {
         "meet": {"id": meet.id, "name": meet.name, "location": meet.location, "course": meet.course,
                  "first_day": _day(meet.date), "last_day": _day(meet.date_to or meet.date),
+                 "when": meet_days.describe(meet),
                  "warm_up_time": meet.warm_up_time},
         "days": days,
         "not_on_timetable": unplaced,

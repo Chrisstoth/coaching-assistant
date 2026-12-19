@@ -138,9 +138,11 @@ def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] 
     def day_label(value):
         return value.strftime("%A %d %B %Y") if value else None
 
+    from backend.services import meet_days
     sessions = sorted(
         meet.timetable_sessions, key=lambda s: (s.date or date.max, s.order_index or 0),
     )
+    gala_parts = meet_days.parts(meet)
     query = db.query(models.MeetEntry).filter(models.MeetEntry.meet_id == meet.id)
     if swimmer_id:
         query = query.filter(models.MeetEntry.swimmer_id == int(swimmer_id))
@@ -161,6 +163,7 @@ def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] 
             "event": entry.event_name,
             "session": session.name,
             "day": day_label(session.date),
+            "weekend": meet_days.part_label(meet, session.date, gala_parts),
             "warm_up": session.warm_up_time or meet.warm_up_time,
             "session_start": session.start_time,
             "event_time": entry.meet_event.scheduled_time,
@@ -182,15 +185,22 @@ def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] 
             "id": meet.id, "name": meet.name, "location": meet.location,
             "course": meet.course, "level": meet.level,
             "first_day": day_label(meet.date), "last_day": day_label(last_day),
+            "when": meet_days.describe(meet),
             "warm_up_time": meet.warm_up_time,
         },
         "sessions": [
-            {"name": s.name, "day": day_label(s.date), "warm_up": s.warm_up_time,
+            {"name": s.name, "day": day_label(s.date),
+             "weekend": meet_days.part_label(meet, s.date, gala_parts), "warm_up": s.warm_up_time,
              "start": s.start_time, "events": len(s.events or [])}
             for s in sessions
         ],
         "swimmers": swimmers,
     }
+    if len(gala_parts) > 1:
+        result["note"] = (f"One gala over {len(gala_parts)} separate "
+                          f"{'weekends' if gala_parts[0]['label'].startswith('Weekend') else 'parts'}: each race is "
+                          "on the weekend shown, and a swimmer is only away on the weekends they race. "
+                          "The days between are normal training.")
     if not sessions:
         result["note"] = "No timetable has been added to this gala yet."
     if swimmer_id and not swimmers:

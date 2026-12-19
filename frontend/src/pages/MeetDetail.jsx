@@ -26,6 +26,16 @@ function fmtDateRange(d1, d2) {
   return `${a.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${fmt(d2)}`
 }
 
+// A gala raced over separate weekends: which weekend a day falls in.
+function partOf(meet, iso) {
+  const parts = meet?.parts || []
+  if (parts.length < 2 || !iso) return null
+  return parts.find(p => p.first <= iso && iso <= p.last) || null
+}
+
+// "W2" for a chip; the full label goes in its title.
+const shortPart = label => (label || '').replace(/^Weekend\s*/, 'W').replace(/^Part\s*/, 'P')
+
 function QualificationPanel({ meetId }) {
   const [sets, setSets] = useState([])
   const [file, setFile] = useState(null)
@@ -718,19 +728,33 @@ function MeetResultsPanel({ meetId, meet }) {
         </div>
       )}
 
+      {/* Every recorded swim, by swimmer. A long gala scrolls inside the panel. */}
       {!open && data.recorded_count > 0 && (
-        <div className="divide-y divide-pool-700/40">
-          {data.rows.filter(row => row.recorded_time).slice(0, 8).map(row => (
-            <div key={rowKey(row)} className="flex items-center justify-between py-1.5">
-              <span className="text-xs text-pool-300 min-w-0 truncate">
-                {row.swimmer_name} · {row.event}{row.round ? ` · ${ROUND_LABELS[row.round] || row.round}` : ''}
-              </span>
-              <span className="text-sm text-pool-100 tabular-nums shrink-0 ml-2 flex items-center gap-1.5">
-                {row.lanewatch_log_id && <LaneWatchMark className="h-3.5" label="Analysed in LaneWatch" />}
-                {row.recorded_time}
-              </span>
-            </div>
-          ))}
+        <div className="max-h-[28rem] overflow-y-auto overscroll-contain space-y-2 pr-1">
+          {Object.entries(bySwimmer).map(([name, rows]) => {
+            const swum = rows.filter(row => row.recorded_time)
+            if (!swum.length) return null
+            return (
+              <div key={name}>
+                <p className="text-[11px] font-semibold text-pool-400 pt-1">{name}</p>
+                <div className="divide-y divide-pool-700/40">
+                  {swum.map(row => (
+                    <div key={rowKey(row)} className="flex items-center justify-between py-1.5">
+                      <span className="text-xs text-pool-300 min-w-0 truncate">
+                        {row.event}
+                        {row.round && <span className="text-pool-500"> · {ROUND_LABELS[row.round] || row.round}</span>}
+                        {multiDay && row.date && <span className="text-pool-500"> · {dayLabel(row.date)}</span>}
+                      </span>
+                      <span className="text-sm text-pool-100 tabular-nums shrink-0 ml-2 flex items-center gap-1.5">
+                        {row.lanewatch_log_id && <LaneWatchMark className="h-3.5" label="Analysed in LaneWatch" />}
+                        {row.recorded_time}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
     </section>
@@ -1030,6 +1054,20 @@ export default function MeetDetail() {
             {fmtDateRange(meet.date, meet.date_to)}
             {meet.location ? ` · ${meet.location}` : ''}
           </p>
+          {(meet.parts || []).length > 1 && (
+            <div className="mt-1.5">
+              <p className="text-[11px] text-pool-500">
+                One gala raced over {meet.parts.length} {meet.parts[0].label?.startsWith('Weekend') ? 'weekends' : 'parts'}; normal training in between.
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-1">
+                {meet.parts.map(part => (
+                  <span key={part.number} className="text-xs bg-pool-700/70 rounded px-2 py-0.5 text-pool-200">
+                    <span className="font-semibold">{part.label}</span> · {fmtDateRange(part.first, part.last)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap gap-1.5 mt-2">
             {meet.course && (
               <span className="text-xs bg-pool-700 rounded px-2.5 py-0.5 text-pool-200">{meet.course}</span>
@@ -1152,8 +1190,17 @@ export default function MeetDetail() {
           <p className="text-xs text-pool-500 py-2">No competition sessions saved yet. Add one manually or import the schedule below.</p>
         )}
 
-        {(meet.timetable || []).map(session => (
-          <div key={session.id} className="border border-pool-700 rounded-xl p-3 space-y-2">
+        {(meet.timetable || []).map((session, index, all) => {
+          const part = partOf(meet, session.date)
+          const newPart = part && partOf(meet, all[index - 1]?.date)?.number !== part.number
+          return (
+          <div key={session.id} className="space-y-2">
+          {newPart && (
+            <p className="text-xs font-semibold text-accent-400 pt-1">
+              {part.label} · {fmtDateRange(part.first, part.last)}
+            </p>
+          )}
+          <div className="border border-pool-700 rounded-xl p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-sm font-semibold text-pool-200">{session.name}</p>
@@ -1181,7 +1228,9 @@ export default function MeetDetail() {
             </div>
             {session.notes && <p className="text-xs text-pool-500">{session.notes}</p>}
           </div>
-        ))}
+          </div>
+          )
+        })}
 
         {showTimetableForm && (
           <div className="border border-accent-700/50 bg-pool-900/30 rounded-xl p-3 space-y-2">
@@ -1489,14 +1538,18 @@ export default function MeetDetail() {
                       </div>
                       {t.events.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-2">
-                          {t.events.map(ev => (
+                          {t.events.map(ev => {
+                            const part = (t.scheduled_entries || []).find(e => e.event === ev)?.part
+                            return (
                             <span key={ev} className="text-xs bg-pool-700 rounded px-2.5 py-0.5 text-pool-200">
                               {ev}
+                              {part && <span className="text-pool-400 ml-1" title={part}>· {shortPart(part)}</span>}
                               {t.target_times?.[ev] && (
                                 <span className="text-accent-400 ml-1">{t.target_times[ev]}</span>
                               )}
                             </span>
-                          ))}
+                            )
+                          })}
                         </div>
                       )}
                       {t.notes && <p className="text-xs text-pool-400 mt-1 italic">{t.notes}</p>}

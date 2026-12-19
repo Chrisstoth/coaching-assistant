@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session as DBSession
 from backend.database import get_db
 from backend import models
 from backend.services import groups as group_svc
+from backend.services import meet_days
 from backend.services.claude_service import get_client, MODEL, PLANNING_EFFORT, response_text
 from backend.services.availability import availability_ranges
 from backend.services.planning_engine import compact_context, refresh_macro
@@ -88,7 +89,12 @@ def _format_thread_context(messages: list) -> str:
 
 def _meet_timetable_lines(meet: models.Meet, limit_sessions: int = 4, limit_events: int = 12) -> list[str]:
     """Compact competition-session detail for planning without flooding the prompt."""
-    sessions = list(meet.timetable_sessions or [])[:limit_sessions]
+    gala_parts = meet_days.parts(meet)
+    if len(gala_parts) > 1:
+        # Over separate weekends: show every weekend's sessions, not just the first.
+        limit_sessions = max(limit_sessions, 12)
+    sessions = sorted(meet.timetable_sessions or [], key=lambda s: (s.date or date.max, s.order_index or 0))
+    sessions = sessions[:limit_sessions]
     if not sessions:
         return []
     lines = []
@@ -102,7 +108,9 @@ def _meet_timetable_lines(meet: models.Meet, limit_sessions: int = 4, limit_even
             for event in (session.events or [])[:limit_events]
         ]
         suffix = f" | {times}" if times else ""
-        lines.append(f"    Session: {session.name} ({session.date or 'date TBC'}){suffix}: {', '.join(event_names) or 'events TBC'}")
+        part = meet_days.part_label(meet, session.date, gala_parts)
+        lines.append(f"    Session: {(part + ', ') if part else ''}{session.name} ({session.date or 'date TBC'}){suffix}: "
+                     f"{', '.join(event_names) or 'events TBC'}")
     return lines
 
 
@@ -389,15 +397,16 @@ def _build_session_skill_context(db: DBSession, target_date: Optional[date] = No
     # Upcoming meets (next 8 weeks)
     cutoff_meet = today + timedelta(weeks=8)
     meets = db.query(models.Meet).filter(
-        models.Meet.date >= today,
+        meet_days.not_finished(today),
         models.Meet.date <= cutoff_meet,
     ).order_by(models.Meet.date).limit(12).all()
 
     if meets:
         lines.append("UPCOMING MEETS (consider in session planning):")
         for m in meets:
-            days_out = (m.date - today).days
-            lines.append(f"  {m.date} ({days_out}d): {m.name} | {m.level or ''} | {m.course or ''}")
+            days_out = (meet_days.next_race_day(m, today) - today).days
+            lines.append(f"  {m.date} ({days_out}d): {m.name} | {m.level or ''} | {m.course or ''}"
+                         + meet_days.split_note(m))
             lines.extend(_meet_timetable_lines(m, limit_sessions=3, limit_events=8))
     else:
         lines.append("UPCOMING MEETS: None in next 8 weeks.")
@@ -1776,7 +1785,8 @@ def _build_race_analysis_context(meet: models.Meet, db: DBSession) -> str:
 
     lines.append(f"MEET: {meet.name}")
     if meet.date:
-        date_str = str(meet.date) + (f" – {meet.date_to}" if meet.date_to and meet.date_to != meet.date else "")
+        date_str = meet_days.describe(meet) if meet_days.is_split(meet) else (
+            str(meet.date) + (f" – {meet.date_to}" if meet.date_to and meet.date_to != meet.date else ""))
         lines.append(f"Date: {date_str} | Course: {meet.course or 'unknown'} | Level: {meet.level or 'unknown'}")
     if meet.notes:
         lines.append(f"Notes: {meet.notes[:200]}")
@@ -2628,15 +2638,16 @@ def _build_macro_plan_context(db: DBSession) -> str:
     # Upcoming meets (next 52 weeks) — targets the macro must be built around
     cutoff = today + timedelta(weeks=52)
     meets = db.query(models.Meet).filter(
-        models.Meet.date >= today,
+        meet_days.not_finished(today),
         models.Meet.date <= cutoff,
     ).order_by(models.Meet.date).limit(30).all()
 
     if meets:
         lines.append("UPCOMING MEETS (next 52 weeks — build macro around these):")
         for m in meets:
-            weeks_out = (m.date - today).days // 7
-            lines.append(f"  {m.date} ({weeks_out}w out): {m.name} | {m.level or ''} | {m.course or ''}")
+            weeks_out = (meet_days.next_race_day(m, today) - today).days // 7
+            lines.append(f"  {m.date} ({weeks_out}w out): {m.name} | {m.level or ''} | {m.course or ''}"
+                         + meet_days.split_note(m))
             lines.extend(_meet_timetable_lines(m, limit_sessions=4, limit_events=6))
     else:
         lines.append("UPCOMING MEETS: None found in next 52 weeks — ask the coach for key competition dates.")
@@ -3151,15 +3162,16 @@ def _build_meso_plan_context(db: DBSession, macro_id: Optional[int] = None) -> s
     # Upcoming meets (next 16 weeks)
     cutoff = today + timedelta(weeks=16)
     meets = db.query(models.Meet).filter(
-        models.Meet.date >= today,
+        meet_days.not_finished(today),
         models.Meet.date <= cutoff,
     ).order_by(models.Meet.date).limit(16).all()
 
     if meets:
         lines.append("UPCOMING MEETS (critical for phase timing):")
         for m in meets:
-            weeks_out = (m.date - today).days // 7
-            lines.append(f"  {m.date} ({weeks_out}w out): {m.name} | {m.level or ''} | {m.course or ''}")
+            weeks_out = (meet_days.next_race_day(m, today) - today).days // 7
+            lines.append(f"  {m.date} ({weeks_out}w out): {m.name} | {m.level or ''} | {m.course or ''}"
+                         + meet_days.split_note(m))
             lines.extend(_meet_timetable_lines(m, limit_sessions=4, limit_events=10))
     else:
         lines.append("UPCOMING MEETS: None in next 16 weeks.")
@@ -3744,15 +3756,15 @@ def _build_micro_plan_context(db: DBSession, week_start: Optional[date] = None) 
 
     # Upcoming meets — flag if taper context needed
     upcoming_meets = db.query(models.Meet).filter(
-        models.Meet.date >= week_start,
+        meet_days.not_finished(week_start),
         models.Meet.date <= week_start + timedelta(weeks=4),
     ).order_by(models.Meet.date).limit(8).all()
 
     if upcoming_meets:
         lines.append("UPCOMING MEETS (next 4 weeks — may affect session selection):")
         for m in upcoming_meets:
-            days_out = (m.date - week_start).days
-            lines.append(f"  {m.date} ({days_out}d out): {m.name}")
+            days_out = (meet_days.next_race_day(m, week_start) - week_start).days
+            lines.append(f"  {m.date} ({days_out}d out): {m.name}" + meet_days.split_note(m))
             lines.extend(_meet_timetable_lines(m, limit_sessions=4, limit_events=12))
         lines.append("")
 
@@ -3999,11 +4011,22 @@ def _build_taper_context(swimmer: models.Swimmer, meet, db: DBSession) -> str:
 
     if meet:
         meet_start = meet.date
-        days_to_meet = (meet_start - today).days if meet_start else None
         meet_end = meet.date_to or meet.date
+        gala_parts = meet_days.parts(meet)
+        theirs = meet_days.swimmer_days(meet, swimmer.id, db) if len(gala_parts) > 1 else None
+        # Over separate weekends, the taper is to the first weekend this swimmer races.
+        first_race = min(theirs) if theirs else meet_days.next_race_day(meet, today)
+        days_to_meet = (first_race - today).days if first_race else None
         duration_days = (meet_end - meet_start).days + 1 if meet_start and meet_end else 1
         lines.append(f"TARGET MEET: {meet.name}")
-        lines.append(f"  Date: {meet_start} to {meet_end} ({duration_days} day(s))")
+        if len(gala_parts) > 1:
+            lines.append(f"  Date: {meet_days.describe(meet)}")
+            if theirs:
+                mine = sorted({meet_days.part_label(meet, d, gala_parts) for d in theirs})
+                lines.append(f"  {swimmer.name} races on: {', '.join(mine)} "
+                             f"({', '.join(d.strftime('%a %d %b') for d in theirs)}); normal training on the other weekends")
+        else:
+            lines.append(f"  Date: {meet_start} to {meet_end} ({duration_days} day(s))")
         lines.append(f"  Course: {meet.course or 'unknown'} | Level: {meet.level or 'unknown'}")
         lines.extend(_meet_timetable_lines(meet, limit_sessions=8, limit_events=20))
         if days_to_meet is not None:
@@ -4113,7 +4136,7 @@ def run_plan_taper(
         meet = db.query(models.Meet).filter(models.Meet.id == meet_id).first()
     if not meet:
         meet = db.query(models.Meet).filter(
-            models.Meet.date >= date.today(),
+            meet_days.not_finished(date.today()),
         ).order_by(models.Meet.date).first()
 
     context = _build_taper_context(swimmer, meet, db)

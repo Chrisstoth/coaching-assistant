@@ -879,7 +879,14 @@ function PriorityChip({ priority }) {
 }
 
 const dayLabel = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-const meetDates = m => (m.date_to && m.date_to !== m.date ? `${dayLabel(m.date)} – ${dayLabel(m.date_to)}` : dayLabel(m.date))
+const meetDates = m => {
+  // A gala over separate weekends: the next weekend, not the whole span.
+  if (m.part_count > 1 && m.next_part) {
+    const { label, first, last } = m.next_part
+    return `${label} of ${m.part_count} · ${first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last)}`}`
+  }
+  return m.date_to && m.date_to !== m.date ? `${dayLabel(m.date)} – ${dayLabel(m.date_to)}` : dayLabel(m.date)
+}
 const countdown = m => (m.on_now ? 'on now' : m.days_out === 0 ? 'today' : m.days_out === 1 ? 'tomorrow' : `${m.days_out}d`)
 const priorityMix = counts => ['A', 'B', 'C'].filter(p => counts?.[p]).map(p => `${counts[p]} ${p}`).join(' · ')
 

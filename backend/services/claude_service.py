@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend import models
 from backend.services import groups as group_svc
+from backend.services import meet_days
 from backend.services.availability import availability_ranges, counts_on_register, is_excused
 from backend.services.event_normalizer import canonicalize_event, event_parts
 from backend.services import staff_tools
@@ -1577,6 +1578,7 @@ def execute_tool(tool_name: str, tool_input: dict, db: DBSession) -> str:
         )
         return dump({"meets": [
             {"id": m.id, "name": m.name, "date": m.date, "date_to": m.date_to,
+             **({"race_days": meet_days.describe(m)} if meet_days.is_split(m) else {}),
              "course": m.course, "level": m.level, "location": m.location,
              "target_count": len(m.targets), "entry_count": len(m.entries)}
             for m in rows
@@ -2327,14 +2329,14 @@ def get_athlete_plan_system_prompt(db: DBSession) -> str:
     # Upcoming meets (next 8 weeks)
     eight_weeks_ahead = today + timedelta(weeks=8)
     meets = db.query(models.Meet).filter(
-        models.Meet.date >= today,
+        meet_days.not_finished(today),
         models.Meet.date <= eight_weeks_ahead,
     ).order_by(models.Meet.date).all()
     if meets:
         meet_lines = ["UPCOMING MEETS:"]
         for m in meets:
-            days = (m.date - today).days
-            meet_lines.append(f"  {m.name} — {m.date} ({days}d)")
+            days = (meet_days.next_race_day(m, today) - today).days
+            meet_lines.append(f"  {m.name} — {m.date} ({days}d){meet_days.split_note(m)}")
         parts.append("---\n" + "\n".join(meet_lines))
 
     # Planning cohorts — shared development goals
@@ -2807,7 +2809,7 @@ def build_meets_context(db: DBSession, months_ahead: int = 3) -> str:
 
     meets = (
         db.query(models.Meet)
-        .filter(models.Meet.date >= today, models.Meet.date <= cutoff)
+        .filter(meet_days.not_finished(today), models.Meet.date <= cutoff)
         .order_by(models.Meet.date)
         .limit(12)
         .all()
@@ -2826,7 +2828,7 @@ def build_meets_context(db: DBSession, months_ahead: int = 3) -> str:
         targets_by_meet.setdefault(target.meet_id, []).append(target)
     for m in meets:
         date_str = m.date.isoformat() if m.date else "date TBC"
-        end_str = f"–{m.date_to.isoformat()}" if m.date_to else ""
+        end_str = (f"–{m.date_to.isoformat()}" if m.date_to else "") + meet_days.split_note(m)
         course = f" {m.course}" if m.course else ""
         level = f" [{m.level}]" if m.level else ""
         lines.append(f"  {m.name} | {date_str}{end_str}{course}{level} | {m.location or ''}")
@@ -2949,7 +2951,7 @@ def build_periodization_context(db: DBSession) -> str:
     # Upcoming meets (next 8 weeks)
     upcoming = (
         db.query(models.Meet)
-        .filter(models.Meet.date >= today, models.Meet.date <= today + timedelta(weeks=8))
+        .filter(meet_days.not_finished(today), models.Meet.date <= today + timedelta(weeks=8))
         .order_by(models.Meet.date)
         .limit(6)
         .all()
@@ -2966,7 +2968,7 @@ def build_periodization_context(db: DBSession) -> str:
                     swimmer_names.append(s.name.split()[0])
             a_str = f" | A targets: {', '.join(swimmer_names)}" if swimmer_names else ""
             course = f" ({m.course})" if m.course else ""
-            lines.append(f"  {m.date} | {m.name}{course}{a_str}")
+            lines.append(f"  {m.date} | {m.name}{course}{a_str}{meet_days.split_note(m)}")
 
     # Fall back to old periodization plans if no season blocks defined
     if not current_block and not next_block:
@@ -4773,17 +4775,28 @@ def generate_readiness_assessment(swimmer: models.Swimmer, db: DBSession) -> dic
         .join(models.Meet, models.MeetTarget.meet_id == models.Meet.id)
         .filter(
             models.MeetTarget.swimmer_id == swimmer.id,
-            models.Meet.date >= today,
+            meet_days.not_finished(today),
             models.Meet.date <= six_weeks_ahead,
         )
         .order_by(models.Meet.date)
         .all()
     )
-    upcoming_lines = [
-        f"  {meet.name} — {meet.date} ({(meet.date - today).days} days away)"
-        + (f", events: {', '.join(target.events or [])}" if target.events else "")
-        for target, meet in upcoming_targets
-    ]
+
+    def _their_days(meet):
+        # Over separate weekends: only the days this swimmer races.
+        days = meet_days.swimmer_days(meet, swimmer.id, db) if meet_days.is_split(meet) else None
+        upcoming_days = [d for d in (days or []) if d >= today]
+        if not upcoming_days:
+            return meet_days.next_race_day(meet, today), meet_days.split_note(meet)
+        labels = sorted({meet_days.part_label(meet, d) for d in days})
+        return upcoming_days[0], (f" | races on {', '.join(labels)}: "
+                                  + ", ".join(d.strftime("%a %d %b") for d in days))
+    upcoming_lines = []
+    for target, meet in upcoming_targets:
+        first, note = _their_days(meet)
+        upcoming_lines.append(
+            f"  {meet.name} — {first} ({(first - today).days} days away)"
+            + (f", events: {', '.join(target.events or [])}" if target.events else "") + note)
     upcoming_text = "\n".join(upcoming_lines) if upcoming_lines else "No meets in the next 6 weeks."
 
     # Biological profile (recovery characteristics)

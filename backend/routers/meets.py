@@ -20,6 +20,7 @@ from backend.services.lanewatch import pair_races_quietly
 from backend.services.qualification_service import recalculate_standard_set
 from backend.services.meet_links import FAR_DAYS, SLACK_DAYS, tie_named_swims, untied_swims_near
 from backend.services import relays as relay_svc
+from backend.services import meet_days
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
 from backend.services.entries_page import (
     EntriesPageError,
@@ -454,6 +455,7 @@ def create_timetable_session(meet_id: int, body: MeetSessionIn, db: DBSession = 
     db.add(row)
     db.flush()
     sync_meet_session_events(row, db)
+    _cover_timetable(row.meet, db)
     db.commit()
     db.refresh(row)
     return _session_out(row)
@@ -471,6 +473,7 @@ def update_timetable_session(meet_id: int, session_id: int, body: MeetSessionIn,
         setattr(row, key, value)
     db.flush()
     sync_meet_session_events(row, db)
+    _cover_timetable(row.meet, db)
     db.commit()
     db.refresh(row)
     return _session_out(row)
@@ -534,6 +537,8 @@ def import_timetable(meet_id: int, body: dict = Body(...), db: DBSession = Depen
         db.flush()
         sync_meet_session_events(row, db)
         created.append(row)
+    db.refresh(meet)
+    _cover_timetable(meet, db)
     db.commit()
     return [_session_out(row) for row in created]
 
@@ -561,7 +566,11 @@ async def extract_schedule(
     if meet.date:
         date_context = f"The gala runs from {meet.date}"
         if meet.date_to and meet.date_to != meet.date:
-            date_context += f" to {meet.date_to}"
+            date_context += (
+                f" to {meet.date_to}. It may race only on some of those days, for example over"
+                " separate weekends with normal training in between: give every session the"
+                " date the document gives it, and never spread sessions onto days it doesn't name"
+            )
         date_context += "."
 
     if mime_type.startswith("image/"):
@@ -1309,11 +1318,27 @@ def _timetable_day(days: list, canonical: str, gender: Optional[str], round_name
 
 
 def _gala_days(meet: models.Meet) -> list:
-    if not meet.date:
-        return []
-    last = meet.date_to if meet.date_to and meet.date_to >= meet.date else meet.date
-    count = min((last - meet.date).days + 1, 14)
-    return [(meet.date + timedelta(days=offset)).isoformat() for offset in range(count)]
+    """The days the gala races (a gala over separate weekends skips the days between)."""
+    return [day.isoformat() for day in meet_days.race_days(meet)]
+
+
+def _cover_timetable(meet: Optional[models.Meet], db: DBSession) -> None:
+    """Widen the meet's start and end to take in every timetabled day, so a
+    gala whose later weekends were only in the schedule still counts as
+    running until its last one. Never narrows what the coach typed."""
+    if not meet:
+        return
+    db.flush()
+    days = [s.date for s in db.query(models.MeetSession).filter(
+        models.MeetSession.meet_id == meet.id, models.MeetSession.date.isnot(None)).all()]
+    if not days:
+        return
+    first, last = min(days), max(days)
+    if not meet.date or first < meet.date:
+        meet.date = first
+    end = meet.date_to or meet.date
+    if last > end:
+        meet.date_to = last
 
 
 def _get_or_404(meet_id: int, db: DBSession) -> models.Meet:
@@ -1344,6 +1369,9 @@ def _meet_summary(m: models.Meet, db: DBSession) -> dict:
         "level": m.level,
         "swimmer_count": count,
         "timetable_session_count": db.query(models.MeetSession).filter(models.MeetSession.meet_id == m.id).count(),
+        # A gala over separate weekends: each weekend, so pages can show
+        # "Weekend 1 · Weekend 2" rather than one long run of days.
+        "parts": meet_days.parts_out(m),
     }
 
 
@@ -1354,7 +1382,8 @@ def _meet_detail(m: models.Meet, db: DBSession) -> dict:
         "warm_up_time": m.warm_up_time,
         "notes": m.notes,
         "targets": [_target_out(t, db) for t in targets],
-        "timetable": [_session_out(s) for s in m.timetable_sessions],
+        "timetable": [_session_out(s) for s in sorted(
+            m.timetable_sessions, key=lambda s: (s.date or date_type.max, s.order_index or 0))],
     }
 
 
@@ -1364,6 +1393,10 @@ def _target_out(t: models.MeetTarget, db: DBSession) -> dict:
         models.MeetEntry.meet_id == t.meet_id,
         models.MeetEntry.swimmer_id == t.swimmer_id,
     ).all()
+    gala_parts = meet_days.parts(t.meet) if t.meet else []
+
+    def session_of(entry):
+        return entry.meet_event.meet_session if entry.meet_event and entry.meet_event.meet_session else None
     return {
         "id": t.id,
         "swimmer_id": t.swimmer_id,
@@ -1377,7 +1410,9 @@ def _target_out(t: models.MeetTarget, db: DBSession) -> dict:
             "id": entry.id, "event": entry.event_name, "canonical_event": entry.canonical_event,
             "target_time": entry.target_time, "entry_time": entry.entry_time,
             "timetable_linked": bool(entry.meet_event_id),
-            "session": entry.meet_event.meet_session.name if entry.meet_event and entry.meet_event.meet_session else None,
+            "session": session_of(entry).name if session_of(entry) else None,
+            "date": session_of(entry).date.isoformat() if session_of(entry) and session_of(entry).date else None,
+            "part": meet_days.part_label(t.meet, session_of(entry).date, gala_parts) if session_of(entry) else None,
             "scheduled_time": entry.meet_event.scheduled_time if entry.meet_event else None,
         } for entry in entries],
     }
