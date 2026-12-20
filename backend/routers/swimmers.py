@@ -1704,7 +1704,15 @@ def get_swimmer_relays(swimmer_id: int, db: DBSession = Depends(get_db)):
     return swimmer_relays(db, swimmer_id)
 
 
+def _race_name(t: models.SwimTime) -> Optional[str]:
+    """'100 Freestyle' however the import spelled it (the stored event can read '100 100 Freestyle S')."""
+    from backend.services.target_times import race_event
+    distance, stroke = race_event(t)
+    return f"{distance} {stroke}" if distance and stroke else None
+
+
 def _format_time(t: models.SwimTime) -> dict:
+    from backend.services.target_times import course_of
     secs = t.time_seconds
     mins = int(secs // 60)
     sec_part = secs % 60
@@ -1712,6 +1720,9 @@ def _format_time(t: models.SwimTime) -> dict:
     return {
         "id": t.id,
         "event": t.event,
+        "course": t.course,
+        "race": _race_name(t),
+        "race_course": course_of(t),
         "time_seconds": t.time_seconds,
         "time_display": display,
         "wa_points": t.wa_points,

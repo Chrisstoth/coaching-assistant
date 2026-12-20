@@ -43,7 +43,45 @@ function SeasonIcon() {
   )
 }
 
+// One small box per stage a session goes through. Green is done, amber is
+// started, and a faint box is not done yet. Register and debrief only count
+// once the day has come.
+const STAGE_PATHS = {
+  written: <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />,
+  register: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4h6v3H9zM9 14l2 2 4-4" /></>,
+  debrief: <path d="M5 6h14M5 11h14M5 16h9" />,
+}
+
+function StageBox({ kind, state, label }) {
+  const tone = state === 'done' ? 'bg-teal-600/25 text-teal-300 border-teal-500/50'
+    : state === 'part' ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+    : 'bg-transparent text-pool-600 border-pool-700'
+  return (
+    <span title={label} aria-label={label} role="img"
+      className={`w-6 h-6 rounded-md border grid place-items-center ${tone}`}>
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {STAGE_PATHS[kind]}
+      </svg>
+    </span>
+  )
+}
+
+function stages(session) {
+  const today = new Date().toISOString().slice(0, 10)
+  const happened = String(session.date) <= today && !['cancelled'].includes(session.status)
+  const written = session.plan_ready ? ['done', 'Written and marked ready']
+    : session.has_plan ? ['part', 'Written, not marked ready yet'] : ['none', 'No session written']
+  const register = session.registered ? ['done', 'Register taken']
+    : ['none', happened ? 'Register not taken' : 'Register (not due yet)']
+  const debrief = session.debrief_status === 'committed' ? ['done', 'Debrief done']
+    : session.debrief_status ? ['part', 'Debrief started, not finished']
+    : session.debrief_skipped ? ['none', 'Debrief skipped']
+    : ['none', happened ? 'No debrief yet' : 'Debrief (not due yet)']
+  return { written, register, debrief }
+}
+
 function SessionRow({ session }) {
+  const st = stages(session)
   const { energy } = useSessionPresentation()
   const energyDisplay = energy(session.energy_system_focus)
   const eColor = ENERGY_COLOURS[session.energy_system_focus] || 'text-pool-400'
@@ -63,6 +101,11 @@ function SessionRow({ session }) {
         </p>
       </div>
       <div className="flex items-center gap-2 ml-3 shrink-0">
+        <span className="flex items-center gap-1">
+          <StageBox kind="written" state={st.written[0]} label={st.written[1]} />
+          <StageBox kind="register" state={st.register[0]} label={st.register[1]} />
+          <StageBox kind="debrief" state={st.debrief[0]} label={st.debrief[1]} />
+        </span>
         {session.energy_system_focus && (
           <span className={`text-xs font-medium ${eColor}`}>
             {energyDisplay.label}
@@ -130,6 +173,9 @@ export default function PlanHub() {
           <Link to="/sessions" className="text-xs text-accent-400">See all</Link>
         </div>
 
+        <p className="text-[11px] text-pool-500 mb-2">
+          The three boxes are written, register and debrief: green is done, amber is started.
+        </p>
         <div className="bg-pool-800 rounded-2xl px-4">
           {loadingSessions ? (
             <div className="py-8 text-center text-pool-500 text-sm">Loading…</div>

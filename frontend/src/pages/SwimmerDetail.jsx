@@ -10,6 +10,7 @@ import GoalsCard from '../components/GoalsCard'
 import HelpLink from '../components/HelpLink'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
 import TargetTable from '../components/TargetTable'
+import TimesHistory from '../components/TimesHistory'
 import { groupLine, todayIso } from '../squadGroups'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 
@@ -17,7 +18,8 @@ import { useSessionPresentation } from '../components/SessionPresentationProvide
 const TABS = [
   { name: 'Overview', parts: ['Overview', 'Readiness'] },
   { name: 'Training', parts: ['Plan', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'Attendance'] },
-  { name: 'Racing', parts: ['Racing', 'Events', 'Performance', 'Taper', 'Times', 'Analysis'] },
+  { name: 'Racing', parts: ['Racing', 'Events', 'Performance', 'Taper', 'Analysis'] },
+  { name: 'Times', parts: ['Times'] },
   { name: 'Profile', parts: ['ProfileCore', 'Profiles', 'Context'] },
   { name: 'Notes', parts: ['Observations', 'Staff'] },
 ]
@@ -88,7 +90,7 @@ function BlockStatusCard({ status }) {
 
       {/* Group intent */}
       {group_intent && (
-        <p className="text-xs text-pool-300 leading-relaxed border-l-2 border-accent-600/50 pl-3">
+        <p className="text-xs text-pool-300 leading-relaxed border-l border-pool-600 pl-3">
           {group_intent}
         </p>
       )}
@@ -473,7 +475,7 @@ export default function SwimmerDetail() {
       api.getRaceObservations(id).then(setRaceObs)
     }
     if (show('Times')) {
-      api.getSwimmerTimes(id).then(setTimes)
+      api.getSwimmerTimes(id, { limit: 5000 }).then(setTimes)
       api.getSwimmerRelays(id).then(setRelays).catch(() => setRelays([]))
     }
     if (show('TargetTimes')) api.getSwimmerTargetTimes(id).then(setTargetTimes).catch(() => setTargetTimes([]))
@@ -2219,27 +2221,7 @@ export default function SwimmerDetail() {
 
         {show('Times') && (
           <div className="space-y-2">
-            {times.length === 0 ? (
-              <p className="text-pool-400 text-sm">No times imported yet.</p>
-            ) : (
-              times.map((t) => (
-                <div key={t.id} className="bg-pool-800 rounded-xl p-3 flex justify-between items-center">
-                  <div>
-                    <p className="text-sm font-medium flex items-center gap-1.5">
-                      {t.event}
-                      {t.lanewatch_log_id && (
-                        <span title="Race analysis in LaneWatch"><LaneWatchMark className="h-3.5" label="Analysed in LaneWatch" /></span>
-                      )}
-                    </p>
-                    <p className="text-pool-400 text-xs">{t.date} · {t.meet || 'Training'} · {t.round}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-mono font-bold text-accent-400">{t.time_display}</p>
-                    {t.wa_points && <p className="text-pool-400 text-xs">{t.wa_points} pts</p>}
-                  </div>
-                </div>
-              ))
-            )}
+            <TimesHistory times={times} targetEvents={swimmer.target_events} />
             {relays.length > 0 && (
               <div className="pt-2 space-y-2">
                 <div>

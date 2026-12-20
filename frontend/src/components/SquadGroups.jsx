@@ -176,6 +176,7 @@ export default function SquadGroups() {
   const [selected, setSelected] = useState(new Set())
   const [moving, setMoving] = useState(null)          // swimmer ids
   const [adding, setAdding] = useState(new Set())     // ticked into the group being made or edited
+  const [open, setOpen] = useState(new Set())    // groups the coach has opened; all start closed
   const [staffNotes, setStaffNotes] = useState([])
   const [staffBusy, setStaffBusy] = useState(false)
   const staffIds = useRef([])
@@ -266,6 +267,17 @@ export default function SquadGroups() {
   if (error && !data) return <p className="text-sm text-red-300">Could not load the groups: {error}</p>
   if (!data) return <p className="text-sm text-pool-400">Loading…</p>
 
+  const toggle = (id) => setOpen(prev => {
+    const next = new Set(prev)
+    next.has(id) ? next.delete(id) : next.add(id)
+    return next
+  })
+  // Picking swimmers to move, or editing a group, needs the lists in view.
+  const isOpen = (id) => open.has(id) || selecting || editing === id || (editing !== null && adding.size > 0)
+  const Chevron = ({ id }) => (
+    <span aria-hidden="true" className={`text-pool-400 text-lg leading-none font-bold w-3 text-center shrink-0 transition-transform ${isOpen(id) ? 'rotate-90' : ''}`}>›</span>
+  )
+
   const rows = (swimmers) => swimmers.map(s => (
     <SwimmerRow key={s.id} swimmer={s} selecting={selecting || editing !== null}
       selected={editing !== null ? adding.has(s.id) : selected.has(s.id)} onTap={() => tap(s)}
@@ -310,17 +322,22 @@ export default function SquadGroups() {
               onDown={i < data.groups.length - 1 ? () => shift(i, 1) : null} />
           ) : (
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-pool-100">
-                  {group.name} <span className="text-pool-500 font-normal">({group.swimmers.length})</span>
-                </h2>
-                {group.description && <p className="text-xs text-pool-400">{group.description}</p>}
-              </div>
-              <button onClick={() => edit(group.id)} className="text-xs text-accent-400 shrink-0">Edit</button>
+              <button onClick={() => toggle(group.id)} aria-expanded={isOpen(group.id)}
+                className="min-w-0 flex-1 flex items-start gap-2 text-left">
+                <span className="pt-0.5"><Chevron id={group.id} /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-pool-100">
+                    {group.name} <span className="text-pool-500 font-normal">({group.swimmers.length})</span>
+                  </span>
+                  {group.description && <span className="block text-xs text-pool-400">{group.description}</span>}
+                </span>
+              </button>
+              <button onClick={() => { edit(group.id); setOpen(prev => new Set(prev).add(group.id)) }}
+                className="text-xs text-accent-400 shrink-0">Edit</button>
             </div>
           )}
-          {group.swimmers.length ? rows(group.swimmers)
-            : <p className="text-xs text-pool-500 px-2">Nobody in this group yet.</p>}
+          {isOpen(group.id) && (group.swimmers.length ? rows(group.swimmers)
+            : <p className="text-xs text-pool-500 px-2">Nobody in this group yet.</p>)}
         </section>
       ))}
 
@@ -337,10 +354,14 @@ export default function SquadGroups() {
 
       {data.ungrouped.length > 0 && (
         <section className="bg-pool-800/60 border border-pool-700 rounded-xl p-3 space-y-1.5">
-          <h2 className="text-sm font-semibold text-pool-300">
-            Not in a group <span className="text-pool-500 font-normal">({data.ungrouped.length})</span>
-          </h2>
-          {rows(data.ungrouped)}
+          <button onClick={() => toggle('none')} aria-expanded={isOpen('none')}
+            className="w-full flex items-center gap-2 text-left">
+            <Chevron id="none" />
+            <span className="text-sm font-semibold text-pool-300">
+              Not in a group <span className="text-pool-500 font-normal">({data.ungrouped.length})</span>
+            </span>
+          </button>
+          {isOpen('none') && rows(data.ungrouped)}
         </section>
       )}
 

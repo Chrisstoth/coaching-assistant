@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import { deskWeekStarts, isSessionNear, localDateKey, sessionEnded, weeklySessionQueue } from '../sessionProximity'
+import { deskWeekStarts, earlierSessions, isSessionNear, localDateKey, sessionEnded, weekStartKey, weeklySessionQueue } from '../sessionProximity'
 import SessionCancellationDialog from '../components/SessionCancellationDialog'
-import HelpLink from '../components/HelpLink'
 import ThisWeekCard from '../components/ThisWeekCard'
 
 const DESK_ICON_PATHS = {
@@ -63,10 +62,25 @@ function DeskMenu({ name, onCancel, onDismiss }) {
   )
 }
 
-function SessionDesk({ sessions, onOpen, onRegister, onDismiss, onCancel, busyKey, busyLabel = 'Opening…', error, onRetry }) {
-  if (sessions.length === 0) {
+// The up arrow: step back to sessions that have already been and gone.
+function EarlierButton({ reach, onEarlier, onHide }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <button type="button" onClick={onEarlier} className="desk-btn desk-btn--sm">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 14l6-6 6 6" /></svg>
+        {reach === 0 ? 'Earlier sessions' : 'Go back another week'}
+      </button>
+      {reach > 0 && <button type="button" onClick={onHide} className="desk-quiet">Hide earlier</button>}
+    </div>
+  )
+}
+
+function SessionDesk({ sessions, earlier = [], reach = 0, onEarlier, onHideEarlier, onOpen, onRegister, onDismiss, onCancel, busyKey, busyLabel = 'Opening…', error, onRetry }) {
+  if (sessions.length === 0 && earlier.length === 0) {
     return (
-      <section className="desk-card p-4">
+      <section className="space-y-2.5">
+      <EarlierButton reach={reach} onEarlier={onEarlier} onHide={onHideEarlier} />
+      <div className="desk-card p-4">
         <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">Session desk</p>
         {error ? (
           <>
@@ -82,11 +96,13 @@ function SessionDesk({ sessions, onOpen, onRegister, onDismiss, onCancel, busyKe
             <p className="text-xs text-pool-500 mt-1">Completed, cancelled and dismissed sessions stay in the calendar.</p>
           </>
         )}
+      </div>
       </section>
     )
   }
   return (
     <section className="space-y-2.5">
+      <EarlierButton reach={reach} onEarlier={onEarlier} onHide={onHideEarlier} />
       <div className="flex items-end justify-between px-0.5">
         <div>
           <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">Session desk</p>
@@ -95,7 +111,7 @@ function SessionDesk({ sessions, onOpen, onRegister, onDismiss, onCancel, busyKe
         <span className="text-xs text-pool-500">{sessions.length} remaining</span>
       </div>
       <div className="space-y-2.5">
-        {sessions.map(session => {
+        {[...earlier, ...sessions].map(session => {
           const sessionDate = new Date(`${session.date}T12:00:00`)
           const day = sessionDate.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
           const current = isSessionNear(session)
@@ -1296,21 +1312,54 @@ function CoachingWatchpoints({ notes, onDismiss }) {
   )
 }
 
-// Home has two views: the sessions to run and debrief, and everything else.
-// The last one chosen comes back next time.
+// Home has two views: the overview (the squad, the season, the staff) on the
+// left, and the sessions to run and debrief on the right. Swipe between them or
+// tap a tab; the last one chosen comes back next time.
 const HOME_VIEW_KEY = 'lw:home-view'
+const HOME_VIEWS = ['other', 'sessions']   // left to right
 function readHomeView() {
-  try { return localStorage.getItem(HOME_VIEW_KEY) === 'other' ? 'other' : 'sessions' } catch { return 'sessions' }
+  try { return localStorage.getItem(HOME_VIEW_KEY) === 'sessions' ? 'sessions' : 'other' } catch { return 'other' }
 }
 function saveHomeView(view) {
   try { localStorage.setItem(HOME_VIEW_KEY, view) } catch { /* private mode: just this visit */ }
 }
 
+// A sideways swipe: clearly more across than down, and far enough to mean it.
+// Not when it starts in something that scrolls sideways or takes typing.
+function swipeDirection(dx, dy) {
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0
+  return dx < 0 ? 1 : -1   // finger moving left shows the view to the right
+}
+function startsInScroller(target, root) {
+  for (let el = target; el && el !== root; el = el.parentElement) {
+    if (el.matches?.('input, textarea, select, [contenteditable="true"], .no-swipe')) return true
+    if (el.scrollWidth > el.clientWidth + 2) {
+      const overflow = getComputedStyle(el).overflowX
+      if (overflow === 'auto' || overflow === 'scroll') return true
+    }
+  }
+  return false
+}
+function useSwipe(onSwipe) {
+  const start = useRef(null)
+  return {
+    onTouchStart: e => {
+      const t = e.touches[0]
+      start.current = e.touches.length === 1 && !startsInScroller(e.target, e.currentTarget) ? { x: t.clientX, y: t.clientY } : null
+    },
+    onTouchEnd: e => {
+      if (!start.current) return
+      const t = e.changedTouches[0]
+      const step = swipeDirection(t.clientX - start.current.x, t.clientY - start.current.y)
+      start.current = null
+      if (step) onSwipe(step)
+    },
+  }
+}
+
 function HomeViewSwitch({ view, onChange, debriefs }) {
   const tab = (key, label, badge) => (
-    <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => onChange(key)}
-      className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition-colors ${
-        view === key ? 'bg-accent-600 text-on-accent' : 'text-pool-400 hover:text-pool-200'}`}>
+    <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => onChange(key)}>
       {label}
       {badge > 0 && (
         <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] leading-[18px] ${
@@ -1319,9 +1368,9 @@ function HomeViewSwitch({ view, onChange, debriefs }) {
     </button>
   )
   return (
-    <div role="tablist" aria-label="Home view" className="flex gap-1 p-1 rounded-xl bg-pool-800 border border-pool-700">
+    <div role="tablist" aria-label="Home view" className="home-tabs">
+      {tab('other', 'Overview', 0)}
       {tab('sessions', 'Sessions & debriefs', debriefs)}
-      {tab('other', 'Everything else', 0)}
     </div>
   )
 }
@@ -1352,14 +1401,40 @@ export default function Dashboard() {
   const [unwell, setUnwell] = useState([])
   const [calendarError, setCalendarError] = useState('')
   const [reload, setReload] = useState(0)
+  const [reach, setReach] = useState(0)               // the up arrow: how far back the desk shows
+  const [pastCalendar, setPastCalendar] = useState([])
   const [view, setView] = useState(readHomeView)
+  const [slide, setSlide] = useState('')
   const firstLoad = useRef(true)
-  const chooseView = next => { setView(next); saveHomeView(next) }
+  const chooseView = next => {
+    if (next === view) return
+    setSlide(HOME_VIEWS.indexOf(next) > HOME_VIEWS.indexOf(view) ? 'home-view-from-right' : 'home-view-from-left')
+    setView(next)
+    saveHomeView(next)
+  }
+  const swipe = useSwipe(step => {
+    const next = HOME_VIEWS[HOME_VIEWS.indexOf(view) + step]
+    if (next) chooseView(next)
+  })
 
   // The desk shows this week (plus the start of next week near the weekend),
   // so ask for each week by name: a cached reply from a previous week can then
   // never be served in its place.
   const deskWeeks = deskWeekStarts().join(',')
+
+  // Stepping back past this week fetches each earlier week by name.
+  useEffect(() => {
+    if (reach < 2) { setPastCalendar([]); return }
+    let live = true
+    const monday = new Date(`${weekStartKey()}T12:00:00`)
+    const weeks = Array.from({ length: reach - 1 }, (_, i) => {
+      const d = new Date(monday)
+      d.setDate(d.getDate() - 7 * (i + 1))
+      return localDateKey(d)
+    })
+    Promise.all(weeks.map(week => api.getCalendar(week))).then(rows => { if (live) setPastCalendar(rows.flat()) }).catch(() => {})
+    return () => { live = false }
+  }, [reach, reload])
 
   // A phone left on the home screen keeps this component mounted for days.
   // Re-fetch whenever the coach comes back to it so the week stays current.
@@ -1480,6 +1555,7 @@ export default function Dashboard() {
   const activeSeason = currentSeason && currentSeason.date_to >= todayStr ? currentSeason : null
 
   const sessionQueue = weeklySessionQueue(calendar, today)
+  const earlier = earlierSessions([...pastCalendar, ...calendar], reach, today, sessionQueue)
 
   const handleSeasonStarted = async (season, notice = '') => {
     setCurrentSeason(season)
@@ -1569,21 +1645,23 @@ export default function Dashboard() {
         <p className="text-pool-400 text-sm">
           {today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
         </p>
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold tracking-tight mt-0.5">
-            {today.getHours() < 12 ? 'Morning' : today.getHours() < 17 ? 'Afternoon' : 'Evening'}
-          </h1>
-          <HelpLink topic="loop" label="How the app works" />
-        </div>
+        <h1 className="text-xl font-bold tracking-tight mt-0.5">
+          {today.getHours() < 12 ? 'Morning' : today.getHours() < 17 ? 'Afternoon' : 'Evening'}
+        </h1>
       </div>
 
       <HomeViewSwitch view={view} onChange={chooseView} debriefs={awaitingDebrief.length} />
 
+      <div {...swipe} key={view} className={`space-y-5 min-h-[50vh] ${slide}`}>
       {view === 'sessions' ? (
         <>
           {!loading && (
             <SessionDesk
               sessions={sessionQueue}
+              earlier={earlier}
+              reach={reach}
+              onEarlier={() => setReach(r => r + 1)}
+              onHideEarlier={() => setReach(0)}
               onOpen={openSession}
               onRegister={openRegister}
               onDismiss={dismissSession}
@@ -1706,6 +1784,7 @@ export default function Dashboard() {
           </div>
         </>
       )}
+      </div>
 
       <SessionCancellationDialog
         session={cancelTarget}

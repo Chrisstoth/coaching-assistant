@@ -147,7 +147,29 @@ def list_sessions(
         q = q.filter(models.Session.pool_slot_id == pool_slot_id)
     sessions = q.offset(offset).limit(limit).all()
     planned_ids = _session_ids_with_groups([s.id for s in sessions], db)
-    return [_session_summary(s, planned_ids) for s in sessions]
+    ids = [s.id for s in sessions]
+    # Whether each has had its register taken and its debrief done, for the Plan list.
+    registered_ids = {
+        row[0] for row in db.query(models.SessionEntry.session_id).filter(
+            models.SessionEntry.session_id.in_(ids),
+            models.SessionEntry.attended.isnot(None),
+        ).distinct().all()
+    } if ids else set()
+    debriefs: dict[int, str] = {}
+    if ids:
+        for row in db.query(models.SessionDebrief).filter(
+            models.SessionDebrief.session_id.in_(ids),
+        ).order_by(models.SessionDebrief.id.asc()).all():
+            debriefs[row.session_id] = row.status
+    return [
+        {
+            **_session_summary(s, planned_ids),
+            "registered": s.id in registered_ids,
+            "debrief_status": debriefs.get(s.id),
+            "debrief_skipped": bool(s.debrief_skipped_at),
+        }
+        for s in sessions
+    ]
 
 
 def _replace_session_plan(body: SessionCreate, meaningful_groups: dict, db: DBSession) -> dict:

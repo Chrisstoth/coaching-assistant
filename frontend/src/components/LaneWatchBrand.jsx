@@ -52,7 +52,7 @@ export function LaneWatchAIButton({ active = false }) {
   return (
     <span className={`lanewatch-ai-button ${active ? 'is-active' : ''}`} aria-hidden="true">
       <span className="lanewatch-ai-button-glow" />
-      <LaneWatchMark className="lanewatch-ai-button-mark" tone="light" label="" />
+      <span className="lanewatch-ai-button-mark" />
       <span className="lanewatch-ai-button-badge">AI</span>
     </span>
   )

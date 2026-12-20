@@ -21,7 +21,7 @@ export default function Swimmers() {
   const [selected, setSelected] = useState(new Set())
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [showNoProfile, setShowNoProfile] = useState(true)
+  const [showNoProfile, setShowNoProfile] = useState(false)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const view = ['groups', 'targets'].includes(params.get('view')) ? params.get('view') : 'swimmers'

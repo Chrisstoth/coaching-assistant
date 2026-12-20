@@ -2015,7 +2015,7 @@ function SessionDraftCard({ draft, saving, onConfirm, onDismiss }) {
               {(g.sub_groups || []).length > 0 ? (
                 <div className="space-y-2 mt-1">
                   {g.sub_groups.map((sg, si) => (
-                    <div key={si} className="bg-pool-750 border border-pool-600/60 rounded-lg p-2 space-y-1.5 pl-3 border-l-2 border-l-teal-700/60">
+                    <div key={si} className="bg-pool-750 border border-pool-600/60 rounded-lg p-2 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-teal-400">Sub-group {sg.label}</span>
                         {sg.swimmer_names?.length > 0 && (

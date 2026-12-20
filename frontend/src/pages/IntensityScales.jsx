@@ -162,7 +162,7 @@ function Editor({ start, onCancel, onSave }) {
       </p>
       <div className="space-y-2">
         {s.zones.map((z, i) => (
-          <div key={i} className="grid grid-cols-[1fr_auto] gap-2 bg-pool-900/40 rounded-lg p-2" style={z.color ? { borderLeft: `4px solid ${z.color}` } : undefined}>
+          <div key={i} className="grid grid-cols-[1fr_auto] gap-2 bg-pool-900/40 rounded-lg p-2">
             <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
               <label className="text-[11px] text-pool-400 col-span-2 sm:col-span-2">Zone {i + 1}
                 <input className={`${field} ${z.label && !LABEL_OK.test(z.label) ? 'border-red-500' : ''}`} value={z.label} onChange={e => setZone(i, 'label', e.target.value.trim())} placeholder="Red" />

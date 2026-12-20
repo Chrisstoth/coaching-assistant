@@ -103,6 +103,22 @@ export function weeklySessionQueue(calendar, now = new Date()) {
     })
 }
 
+// Sessions that have already been and gone: this week's finished ones, and
+// each week further back once the coach steps back. Cancelled and dismissed
+// ones stay out. `reach` 1 is this week only; every step adds a week.
+export function earlierSessions(calendar, reach, now = new Date(), queue = []) {
+  if (!reach) return []
+  const start = new Date(`${weekStartKey(now)}T12:00:00`)
+  start.setDate(start.getDate() - 7 * (reach - 1))
+  const from = localDateKey(start)
+  const inQueue = new Set(queue.map(item => `${item.date}-${item.session_id || `slot-${item.slot_id}`}`))
+  return calendarSessions(calendar)
+    .filter(item => item.date >= from && !['cancelled', 'dismissed'].includes(item.status))
+    .filter(item => sessionEnded(item, now))
+    .filter(item => !inQueue.has(`${item.date}-${item.session_id || `slot-${item.slot_id}`}`))
+    .sort((a, b) => `${a.date}T${a.time || a.start_time || '00:00'}`.localeCompare(`${b.date}T${b.time || b.start_time || '00:00'}`))
+}
+
 export function proximateSessions(calendar, now = new Date()) {
   return calendarSessions(calendar)
     .filter(item => isSessionNear(item, now))

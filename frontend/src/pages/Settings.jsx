@@ -237,14 +237,6 @@ export default function Settings() {
         </div>
       </section>
 
-      <Link to="/help" className="flex items-center justify-between bg-accent-600/15 border border-accent-600/40 rounded-xl p-4">
-        <div>
-          <p className="font-semibold text-sm text-pool-100">How the app works</p>
-          <p className="text-xs text-pool-400 mt-0.5">The staff, what each one does, and how their work joins up.</p>
-        </div>
-        <span className="text-pool-400 text-lg ml-2">›</span>
-      </Link>
-
       <SessionBuilderSettings />
 
       <CoachGuidancePanel />

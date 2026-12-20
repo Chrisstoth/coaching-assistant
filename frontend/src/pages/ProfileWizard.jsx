@@ -846,8 +846,7 @@ export default function ProfileWizard() {
               <div key={i} className="flex items-end gap-2">
                 <StaffAvatar role={m.speaker} size={32} className={speaking ? 'ring-2 ring-accent-400' : ''} />
                 <div
-                  className="max-w-[80%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed bg-pool-800 text-pool-200 border-l-4"
-                  style={{ borderLeftColor: style.colour }}
+                  className="max-w-[80%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed bg-pool-800 text-pool-200"
                 >
                   <p className="flex items-center gap-2 text-[11px] font-semibold text-pool-300 mb-1">
                     {staffLabel(m.speaker)}
@@ -903,8 +902,7 @@ export default function ProfileWizard() {
           <div key={`live-staff-${i}`} className="flex items-end gap-2">
             <StaffAvatar role={m.speaker} size={32} />
             <div
-              className="max-w-[80%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed bg-pool-800 text-pool-200 border-l-4"
-              style={{ borderLeftColor: staffStyle(m.speaker).colour }}
+              className="max-w-[80%] rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed bg-pool-800 text-pool-200"
             >
               <p className="text-[11px] font-semibold text-pool-300 mb-1">{staffLabel(m.speaker)}</p>
               <MessageContent text={m.content} />

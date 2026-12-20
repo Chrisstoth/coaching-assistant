@@ -166,9 +166,8 @@ function DecisionCard({ note, replies, onChanged, onActed, onWorkIn }) {
         {(note.options || []).map(option => {
           const side = staffStyle(option.role)
           return (
-            <div key={option.role} className="rounded-xl bg-pool-900/60 px-3 py-2 border-l-4"
-              style={{ borderColor: side.colour }}>
-              <p className="text-[11px] font-semibold" style={{ color: side.colour }}>{option.title || side.title}</p>
+            <div key={option.role} className="rounded-xl bg-pool-900/60 px-3 py-2">
+              <p className="lw-mark text-[11px] font-semibold" style={{ color: side.colour, '--mark': side.colour }}>{option.title || side.title}</p>
               <p className="text-sm text-pool-100 leading-relaxed">{option.position}</p>
               {option.because && <p className="text-xs text-pool-400 leading-relaxed">Because {option.because}</p>}
               {open && (
@@ -206,8 +205,8 @@ function DecisionCard({ note, replies, onChanged, onActed, onWorkIn }) {
       )}
 
       {replies.map(child => (
-        <div key={child.id} className="pl-3 border-l-2" style={{ borderColor: `${staffStyle(child.role).colour}88` }}>
-          <p className="text-[11px] font-semibold text-pool-300">{child.title}</p>
+        <div key={child.id} className="pl-3 border-l border-pool-600">
+          <p className="lw-mark text-[11px] font-semibold text-pool-300" style={{ '--mark': staffStyle(child.role).colour }}>{child.title}</p>
           <p className="text-sm text-pool-200 leading-relaxed">{child.message}</p>
           {child.question && <p className="text-sm text-accent-300">{child.question}</p>}
           <div className="mt-1"><ActionPreview note={child} onChanged={onChanged} onActed={onActed} /></div>
@@ -281,8 +280,8 @@ function VoiceCard({ note, replies, onChanged, onActed, onWorkIn, compact }) {
       )}
 
       {replies.map(child => (
-        <div key={child.id} className="pl-3 border-l-2" style={{ borderColor: `${staffStyle(child.role).colour}88` }}>
-          <p className="text-[11px] font-semibold text-pool-300">{child.title}</p>
+        <div key={child.id} className="pl-3 border-l border-pool-600">
+          <p className="lw-mark text-[11px] font-semibold text-pool-300" style={{ '--mark': staffStyle(child.role).colour }}>{child.title}</p>
           <p className="text-sm text-pool-200 leading-relaxed">{child.message}</p>
           {child.question && <p className="text-sm text-accent-300">{child.question}</p>}
           <div className="mt-1"><ActionPreview note={child} onChanged={onChanged} onActed={onActed} /></div>

@@ -132,7 +132,7 @@ export default function ZoneNames({ builder }) {
         {form.terminology_levels.map((level, index) => {
           const check = checks[level.id]
           return (
-            <div key={level.id || index} className="bg-pool-700 border border-pool-600 rounded-xl p-3 space-y-2" style={{ borderLeftColor: level.colour, borderLeftWidth: 4 }}>
+            <div key={level.id || index} className="bg-pool-700 border border-pool-600 rounded-xl p-3 space-y-2">
               <div className="grid grid-cols-[42px_1fr_auto] gap-2 items-center">
                 <input type="color" value={level.colour || '#2563eb'} onChange={e => updateLevel(index, 'colour', e.target.value)}
                   aria-label={`${level.label || `Level ${index + 1}`} colour`} className="w-10 h-10 rounded bg-transparent border-0 p-0" />

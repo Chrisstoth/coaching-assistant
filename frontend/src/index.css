@@ -81,8 +81,8 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 6px 20px rgba(0, 0, 0, 0.35);
     --hover: rgba(255, 255, 255, 0.06);
     --rule: rgba(255, 255, 255, 0.06);
-    --desk-bg: linear-gradient(180deg, rgba(38, 38, 48, 0.78), rgba(26, 26, 34, 0.72));
-    --desk-line: rgba(255, 255, 255, 0.07);
+    --desk-bg: #1e1e26;
+    --desk-line: #30303a;
     --desk-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 4px rgba(0, 0, 0, 0.35), 0 12px 28px -10px rgba(0, 0, 0, 0.75);
     --menu-bg: rgba(30, 30, 38, 0.96);
     --menu-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.85);
@@ -150,8 +150,21 @@
   .lanewatch-wordmark--small > .lanewatch-mark { height: 1.2rem; margin-right: 0.35rem; }
   .lanewatch-wordmark--small .lanewatch-name { font-size: 0.58rem; }
 
-  /* Club logos are often drawn for white paper: give one a white backing in dark mode. */
-  :root[data-mode="dark"] .club-logo { background: #fff; border-radius: 4px; padding: 2px 4px; }
+  /* The logo sits straight on the header, so a transparent one stays transparent. */
+
+  /* Bottom navigation: the page you are on sits on a slanted club-colour block. */
+  .nav-tab {
+    position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 0.5rem 0.75rem; font-size: 0.7rem; font-weight: 600; color: rgb(var(--pool-500));
+    transition: color .15s;
+  }
+  .nav-tab:hover { color: rgb(var(--pool-300)); }
+  .nav-tab::before {
+    content: ''; position: absolute; z-index: -1; inset: 4px 0; transform: skewX(-20deg);
+    background: transparent; transition: background .15s;
+  }
+  .nav-tab.is-on { color: rgb(var(--on-accent)); }
+  .nav-tab.is-on::before { background: rgb(var(--accent-600)); }
 
   .lanewatch-name {
     font-family: 'Orbitron', 'Oxanium', sans-serif;
@@ -236,9 +249,11 @@
     align-items: center;
     justify-content: center;
     overflow: visible;
-    border: 1px solid rgba(144, 202, 249, 0.58);
+    border: 1px solid rgb(var(--accent-400) / 0.58);
     border-radius: 1.25rem;
-    background: linear-gradient(145deg, #2196f3 0%, #1565c0 78%);
+    /* The club's colour (LaneWatch blue until one is set). */
+    background: linear-gradient(145deg, rgb(var(--accent-500)) 0%, rgb(var(--accent-700)) 78%);
+    color: rgb(var(--on-accent));
     box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900));
     transform: rotate(-2deg);
     transition: transform 180ms ease, box-shadow 180ms ease;
@@ -251,8 +266,15 @@
     border: 1px solid rgba(255, 255, 255, 0.18);
   }
 
+  /* The mark is drawn in the text colour for the club's colour (white, or ink
+     on a light colour such as gold), using the white mark as a stencil. */
   .lanewatch-ai-button-mark {
+    display: block;
     width: 2.85rem;
+    aspect-ratio: 1167 / 732;
+    background: currentColor;
+    -webkit-mask: url('/lanewatch-mark.png') center / contain no-repeat;
+    mask: url('/lanewatch-mark.png') center / contain no-repeat;
     transform: rotate(2deg);
   }
 
@@ -275,7 +297,7 @@
   }
 
   .lanewatch-ai-button.is-active {
-    box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900)), 0 0 25px rgba(33, 150, 243, 0.48);
+    box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900)), 0 0 25px rgb(var(--accent-500) / 0.48);
     transform: rotate(-2deg) scale(1.06);
   }
 }
@@ -331,37 +353,40 @@
   padding-right: max(1rem, calc((100% - 1120px) / 2 + 1rem));
 }
 
-/* Home's Session Desk: squared, slightly see-through cards that sit on a
-   shadow, a coloured edge for the session's state, and firm buttons. */
+/* Home's cards, in the live results site's shape: a small bevel top-left and
+   bottom-right, no coloured edge. What kind of card it is shows in its heading
+   (and the session's state in its status line), not in a stripe down the side.
+   The shape is drawn behind the content (line, then card 1px inside), so a
+   card's menu can still open over the edge. */
 .desk-card {
+  --cut: 14px;
+  --rise: 34px;
+  --face: var(--desk-bg);
+  --edge: var(--desk-line);
   position: relative;
-  border-radius: 6px;
-  background: var(--desk-bg);
-  border: 1px solid var(--desk-line);
-  box-shadow: var(--desk-shadow);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  isolation: isolate;
   overflow: visible;
 }
-.desk-card::before {
+.desk-card::before,
+.desk-card::after {
   content: '';
   position: absolute;
-  left: -1px; top: -1px; bottom: -1px;
-  width: 3px;
-  border-radius: 6px 0 0 6px;
-  background: transparent;
+  z-index: -1;
+  pointer-events: none;
 }
-.desk-card[data-tone="now"] {
-  background: rgb(var(--accent-950));
-  border-color: rgb(var(--accent-500) / 0.35);
+.desk-card::before {
+  inset: 0;
+  background: var(--edge);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--rise)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--rise));
 }
-:root[data-mode="dark"] .desk-card[data-tone="now"] {
-  background: linear-gradient(180deg, rgb(var(--accent-800) / 0.42), rgb(var(--accent-900) / 0.36));
-  border-color: rgb(var(--accent-400) / 0.22);
+.desk-card::after {
+  inset: 1px;
+  background: var(--face);
+  clip-path: polygon(calc(var(--cut) - 0.6px) 0, 100% 0, 100% calc(100% - var(--rise) + 0.6px), calc(100% - var(--cut) + 0.6px) 100%, 0 100%, 0 calc(var(--rise) - 0.6px));
 }
-.desk-card[data-tone="now"]::before { background: rgb(var(--accent-500)); box-shadow: 0 0 12px rgb(var(--accent-500) / 0.6); }
-.desk-card[data-tone="ready"]::before { background: #14b8a6; }
-.desk-card[data-tone="chase"]::before { background: #f59e0b; }
+.desk-card[data-tone="now"] { --face: rgb(var(--accent-950)); --edge: rgb(var(--accent-500) / 0.45); }
+:root[data-mode="dark"] .desk-card[data-tone="now"] { --face: rgb(var(--accent-900)); --edge: rgb(var(--accent-400) / 0.35); }
+.desk-card[data-tone="dashed"] { --face: rgb(var(--pool-750)); }
 
 .desk-rule { border-top: 1px solid var(--rule); }
 
@@ -450,16 +475,8 @@
 /* Blur makes each card its own layer, so lift the one whose menu is open. */
 .desk-card:has(.desk-menu) { z-index: 20; }
 
-/* The same card language for the rest of Home: the coloured edge says what
-   kind of card it is, the surface stays the same. */
-.desk-card[data-tone="teal"]::before { background: #14b8a6; }
-.desk-card[data-tone="indigo"]::before { background: #818cf8; }
-.desk-card[data-tone="amber"]::before { background: #f59e0b; }
-.desk-card[data-tone="red"]::before { background: #ef4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.45); }
-.desk-card[data-tone="blue"]::before { background: rgb(var(--accent-500)); }
-.desk-card[data-tone="dashed"] { border-style: dashed; border-color: rgb(var(--pool-600)); }
-a.desk-card, button.desk-card { transition: border-color 0.15s, transform 0.08s; }
-a.desk-card:hover { border-color: rgb(var(--pool-500) / 0.45); }
+a.desk-card, button.desk-card { transition: transform 0.08s; }
+a.desk-card:hover { --edge: rgb(var(--pool-500) / 0.6); }
 a.desk-card:active { transform: translateY(1px); }
 
 .desk-divide > * + * { border-top: 1px solid var(--rule); }
@@ -486,3 +503,73 @@ a.desk-card:active { transform: translateY(1px); }
 
 /* Folded lists (e.g. the LaneWatch swimmers): our own chevron, no browser marker. */
 .lw-swimmers > summary::-webkit-details-marker { display: none; }
+
+/* The header's icons: one centred box each, so a button and a link line up. */
+.header-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  height: 44px;
+  border-radius: 8px;
+  transition: color 0.15s, background-color 0.15s;
+}
+.header-icon:hover { background: var(--hover); }
+.header-icon svg { display: block; }
+
+/* A small colour square by a name, in place of a coloured bar down a card's side
+   (as the season planner does). Set --mark to the colour. */
+.lw-mark::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  vertical-align: 0.06em;
+  border-radius: 1px;
+  background: var(--mark, rgb(var(--accent-500)));
+}
+
+/* Home's two views slide in from the side they were swiped from. */
+@keyframes home-from-right { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes home-from-left { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+.home-view-from-right { animation: home-from-right 0.22s ease-out; }
+.home-view-from-left { animation: home-from-left 0.22s ease-out; }
+@media (prefers-reduced-motion: reduce) { .home-view-from-right, .home-view-from-left { animation: none; } }
+
+/* Home's two tabs, slanted like the live results site's: the chosen one a
+   parallelogram in the club's colour. */
+.home-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px;
+}
+.home-tabs button {
+  min-height: 46px;
+  position: relative;
+  z-index: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgb(var(--pool-400));
+  transition: color 0.15s;
+}
+.home-tabs button::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  transform: skewX(-20deg);
+  background: var(--desk-bg);
+  transition: background-color 0.15s;
+}
+.home-tabs button:hover { color: rgb(var(--pool-200)); }
+.home-tabs button[aria-selected="true"] { color: rgb(var(--on-accent)); }
+.home-tabs button[aria-selected="true"]::before { background: rgb(var(--accent-600)); }
