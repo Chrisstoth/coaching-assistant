@@ -10,7 +10,7 @@
 */
 import Sortable from 'sortablejs'
 import { jsPDF } from 'jspdf'
-import { sysDef, useScales, DIST_END, DKW, EFF_ORDER, EFF_STOPS, EFF_SYS, EFF_SYSTEMS, GROUP_COLORS, NUMW, NUMWORD, PART_LINE, PURE_TIME, RX_DIST, RX_PREFIX, RX_REPS, RX_ROUND, RX_SENDOFF, RX_STRONG, SET_START, T_R, T_SO, Z, addPart, appliesTo, avgEff, blockGroupNames, blockStarts, buildDesc, canonOf, capFirst, cellText, clamp, clockAdd, clockMins, cloneWithNewIds, descParts, displayTitle, effAvgText, effFromCanon, effHSL, effSys, effToCanon, esc, expandSeq, extractTiming, fmtDist, fmtTime, groupColor, groupLabel, groupName, hasNoteText, hasTiming, hexRgb, hoistFirstTiming, isBlankLine, isNoteLine, isTalkLine, itemsToText, lineText, lineTiming, looksSpoken, lumOf, matchParen, mergeTiming, newBlock, newLine, newNotes, newRound, nodeStats, normalizeDictation, normalizeSession, parseEffort, parseLineNodes, parseRest, parseSetLine, parseTalkTime, parseText, parseTime, parseTimingCell, partTimings, partsNote, perRep, plainDesc, restLabel, restShort, sendoffText, sessionForGroup, sessionGroups, sessionText, setEffSys, slotSeconds, splitSets, statsOf, timeText, timingMode, timingToken, totalsFor, uid, wordsToDigits, zoneFor } from './core.js'
+import { applySessionText, sessionEditText, sysDef, useScales, DIST_END, DKW, EFF_ORDER, EFF_STOPS, EFF_SYS, EFF_SYSTEMS, GROUP_COLORS, NUMW, NUMWORD, PART_LINE, PURE_TIME, RX_DIST, RX_PREFIX, RX_REPS, RX_ROUND, RX_SENDOFF, RX_STRONG, SET_START, T_R, T_SO, Z, addPart, appliesTo, avgEff, blockGroupNames, blockStarts, buildDesc, canonOf, capFirst, cellText, clamp, clockAdd, clockMins, cloneWithNewIds, descParts, displayTitle, effAvgText, effFromCanon, effHSL, effSys, effToCanon, esc, expandSeq, extractTiming, fmtDist, fmtTime, groupColor, groupLabel, groupName, hasNoteText, hasTiming, hexRgb, hoistFirstTiming, isBlankLine, isNoteLine, isTalkLine, itemsToText, lineText, lineTiming, looksSpoken, lumOf, matchParen, mergeTiming, newBlock, newLine, newNotes, newRound, nodeStats, normalizeDictation, normalizeSession, parseEffort, parseLineNodes, parseRest, parseSetLine, parseTalkTime, parseText, parseTime, parseTimingCell, partTimings, partsNote, perRep, plainDesc, restLabel, restShort, sendoffText, sessionForGroup, sessionGroups, sessionText, setEffSys, slotSeconds, splitSets, statsOf, timeText, timingMode, timingToken, totalsFor, uid, wordsToDigits, zoneFor } from './core.js'
 import { buildSessionPdf, exportFileName, hslRgb } from './pdf.js'
 import { loadPdfFonts } from './sessionPdf.js'
 import { BUILDER_TEMPLATE } from './template.js'
@@ -78,6 +78,9 @@ function loadDone(){ try { done = JSON.parse(globalThis.localStorage.getItem(don
 function saveDone(){ try { globalThis.localStorage.setItem(doneStore(), JSON.stringify(done)); } catch (e) { /* private window: ticks last until the page closes */ } }
 const sel = new Set();
 const textMode = new Set();
+/* Text view: the whole session as one piece of text. What's typed is read into the session as the coach goes
+   (a moment after they stop), so the totals keep up; the text itself is left as they wrote it. */
+let writeTimer = null, writeSrc = '', writePushed = false, writeBlocks = null, writeGroups = '';
 let undoStack = [];
 let sortables = [];
 let lastDragEnd = 0, dragging = false;
@@ -330,6 +333,7 @@ function renderBlocks(focus){
   renderSummary();
   renderSelbar();
   paintComments();
+  if (view === 'text' && (S().blocks !== writeBlocks || groupsKey() !== writeGroups)) fillWrite();
 }
 function renderMeta(){
   const s = S();
@@ -481,11 +485,48 @@ function pinTabs(){
 }
 window.addEventListener('scroll', pinTabs, { passive: true, capture: true });
 window.addEventListener('resize', pinTabs, { passive: true });
+/* ---------- text view ---------- */
+const groupsKey = () => JSON.stringify((S().groups || []).map(g => [g.id, g.name]));
+function sizeWrite(ta){ ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; }
+function fillWrite(){
+  const ta = $('#writeText'); if (!ta || !S()) return;
+  clearTimeout(writeTimer); writeTimer = null;
+  ta.value = writeSrc = sessionEditText(S());
+  writeBlocks = S().blocks; writeGroups = groupsKey(); writePushed = false;
+  sizeWrite(ta); renderWriteBlocks();
+}
+function applyWrite(){
+  clearTimeout(writeTimer); writeTimer = null;
+  const ta = $('#writeText'); if (!ta || !S() || ta.value === writeSrc) return;
+  if (!writePushed) { pushUndo(); writePushed = true; }
+  S().blocks = applySessionText(S(), ta.value);
+  writeSrc = ta.value; writeBlocks = S().blocks; writeGroups = groupsKey();
+  renderSummary(); renderWriteBlocks(); updateBarTitle(); markDirty();
+}
+// sets with a distance but no send-off or swim time add nothing to the session time
+function untimed(items){ let k = 0; walk(items, n => { if (n.t === 'line' && !isTalkLine(n) && n.dist != null && n.int == null && n.est == null) k++; }); return k; }
+// each block as it was read, so the coach can see the headings landed where they meant
+function renderWriteBlocks(){
+  const s = S(), el = $('#writeBlocks'); if (!el) return;
+  el.innerHTML = s.blocks.map(b => {
+    const gn = blockGroupNames(s, b), who = gn.length ? `<span class="wg">${esc(gn.join(', '))}</span>` : '';
+    if (b.kind === 'notes') return `<li><b>${esc(b.name)}</b>${who}<span class="wt">notes</span></li>`;
+    const st = statsOf(b.items), k = untimed(b.items);
+    return `<li><b>${esc(b.name)}</b>${who}<span class="wt">${fmtDist(st.dist)} m · ${fmtTime(st.time) || '0:00'}</span>` +
+      (k ? `<span class="wwarn">${k} set${k === 1 ? ' has' : 's have'} no send-off or swim time, so ${k === 1 ? 'it adds' : 'they add'} nothing to the session time.</span>` : '') + `</li>`;
+  }).join('');
+}
+
 async function setView(v){
+  if (view === 'text' && v !== 'text') applyWrite();
+  const was = view;
   view = v;
   if (opts.onView) opts.onView(v);
-  $('#vEdit').setAttribute('aria-pressed', v === 'edit'); $('#vPool').setAttribute('aria-pressed', v === 'pool');
-  $('#editor').hidden = v !== 'edit'; $('#pool').hidden = v !== 'pool';
+  $('#vText').setAttribute('aria-pressed', v === 'text'); $('#vEdit').setAttribute('aria-pressed', v === 'edit'); $('#vPool').setAttribute('aria-pressed', v === 'pool');
+  $('#editor').hidden = v !== 'edit' && v !== 'text'; $('#pool').hidden = v !== 'pool';
+  root.classList.toggle('sb-text', v === 'text');
+  if (v === 'text' && was !== 'text') { sel.clear(); renderSelbar(); fillWrite(); }
+  if (v === 'edit' && was === 'text') renderBlocks();
   if (v === 'pool') {
     renderPool(); window.scrollTo(0, 0);
     try { if (navigator.wakeLock && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) { wakeLock = null; }
@@ -815,6 +856,7 @@ function toast(msg, actionLabel, action){
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
   const t = e.target; if (!S()) return;
+  if (t.id === 'writeText') { sizeWrite(t); clearTimeout(writeTimer); writeTimer = setTimeout(applyWrite, 350); return; }
   if (t.dataset.gname) {
     const g = (S().groups || []).find(x => x.id === t.dataset.gname); if (!g) return;
     g.name = t.value; t.size = Math.max(5, t.value.length + 1);
@@ -891,6 +933,7 @@ document.addEventListener('keydown', e => {
     if (pm) ins = `\n${ind}${+pm[1] + 1}) `;
     else { const ns = line.trim() ? parseLineNodes(line) : []; ins = ns.length === 1 && ns[0].t === 'round' && !ns[0].items.length ? `\n${ind}  ` : `\n${ind}${line.trim() ? '1) ' : ''}`; }
     t.setRangeText(ins, pos, t.selectionEnd, 'end');
+    if (t.id === 'writeText') t.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
     return;
   }
   if (t.dataset && t.dataset.quick && micOn && micTarget === t.dataset.quick && t.classList.contains('hearing')) { t.classList.remove('hearing'); }
@@ -962,6 +1005,7 @@ document.addEventListener('paste', e => {
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || !S()) return;
+  if (writeTimer) applyWrite();
   const act = b.dataset.act;
   if (act === 'sel') { if (Date.now() - lastDragEnd < 300) return; const host = b.closest('.node[data-id]'); if (host) toggleSel(host.dataset.id, e.shiftKey); return; }
   if (act === 'add-talk') { const l = locate(b.dataset.before); if (l) addTalk(l.arr, l.index); return; }
@@ -1118,7 +1162,7 @@ window.addEventListener('pagehide', flushNow);
     clearTimeout(saveTimer); saveTimer = setTimeout(flush, 900)
     if (opts.onChange) opts.onChange()
   }
-  function flushNow(){ clearTimeout(saveTimer); if (dirty) return flush() }
+  function flushNow(){ if (writeTimer) applyWrite(); clearTimeout(saveTimer); if (dirty) return flush() }
   async function flush(){
     if (!dirty || !S()) return
     if (saving) { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 600); return }
@@ -1145,7 +1189,7 @@ window.addEventListener('pagehide', flushNow);
     if (!Array.isArray(cur.session.blocks)) cur.session.blocks = []
     undoStack = []; sel.clear(); textMode.clear(); dirty = false
     $('#loading').hidden = true
-    $('#editor').hidden = view !== 'edit'; $('#pool').hidden = view !== 'pool'
+    $('#editor').hidden = view !== 'edit' && view !== 'text'; $('#pool').hidden = view !== 'pool'
     renderMeta(); renderBlocks()
     if (view === 'pool') renderPool()
     setStatus('saved', 'Saved')
@@ -1225,7 +1269,7 @@ window.addEventListener('pagehide', flushNow);
   if (speechOK()) { const tip = $('#tipSpeech'), alt = $('#tipDictate'); if (tip) tip.hidden = false; if (alt) alt.hidden = true }
   $('#brandName').textContent = opts.brand || 'Session Builder'
   openSession(opts.id, opts.session)
-  if (opts.view === 'pool') setView('pool')
+  if (opts.view === 'pool' || opts.view === 'text') setView(opts.view)
 
   return {
     flush: flushNow,
@@ -1255,7 +1299,8 @@ window.addEventListener('pagehide', flushNow);
       sortables.forEach(s => { try { s.destroy() } catch (e) {} })
       clearTimeout(saveTimer); clearTimeout(toastTimer)
       listeners.forEach(([t, type, h, o]) => t.removeEventListener(type, h, o))
-      root.innerHTML = ''; root.classList.remove('sb', 'sb-notes')
+      clearTimeout(writeTimer)
+      root.innerHTML = ''; root.classList.remove('sb', 'sb-notes', 'sb-text')
     },
   }
 

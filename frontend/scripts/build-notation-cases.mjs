@@ -77,16 +77,22 @@ export function buildCases(){
     }
   })
 
+  // a whole session written as text: its blocks, and each block's totals
+  const sessionTexts = (inputs.sessionTexts || []).map(({ text, groups }) => {
+    const blocks = N.parseSessionText(text, groups)
+    return { in: text, groups, blocks: clean(blocks), stats: blocks.map(b => N.statsOf(b.items)) }
+  })
+
   const scales = { systems: N.EFF_SYSTEMS, order: N.EFF_ORDER, bands: DEFAULT_ZONE_BANDS.map(b => ({ zone: b.zone, below: Number.isFinite(b.below) ? b.below : null })) }
 
-  return { scales, lines, descs, texts, parts, dictation, effort, times, sessions }
+  return { scales, lines, descs, texts, parts, dictation, effort, times, sessions, sessionTexts }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cases = buildCases()
   writeFileSync(join(dir, 'cases.json'), JSON.stringify(cases, null, 1) + '\n')
   const count = v => (Array.isArray(v) ? v.length : 0)
-  const n = ['lines', 'descs', 'texts', 'parts', 'dictation', 'times', 'sessions'].reduce((a, k) => a + count(cases[k]), 0)
+  const n = ['lines', 'descs', 'texts', 'parts', 'dictation', 'times', 'sessions', 'sessionTexts'].reduce((a, k) => a + count(cases[k]), 0)
     + Object.values(cases.effort).reduce((a, v) => a + v.length, 0)
   console.log(`Wrote ${n} notation cases to shared/notation/cases.json`)
 }

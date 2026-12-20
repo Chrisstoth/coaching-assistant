@@ -80,6 +80,12 @@ class SessionNotationMatchesTheBuilder(unittest.TestCase):
             nodes = N.parse_text(c["in"])
             self.check(c["in"], {"in": c["in"], "nodes": clean(nodes), "text": N.items_to_text(nodes), "stats": N.stats_of(nodes)}, c)
 
+    def test_whole_session_text(self):
+        for c in self.cases["sessionTexts"]:
+            blocks = N.parse_session_text(c["in"], c["groups"])
+            self.check(c["in"][:40], {"in": c["in"], "groups": c["groups"], "blocks": clean(blocks),
+                                      "stats": [N.stats_of(b.get("items")) for b in blocks]}, c)
+
     def test_numbered_lines_added_one_by_one(self):
         for c in self.cases["parts"]:
             first, *rest = c["in"]

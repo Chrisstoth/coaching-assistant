@@ -146,14 +146,21 @@ const T_R = '(\\d{1,2}[:.]\\d{2}|:\\d{2}|\\d{1,3})', T_RU = '(?:\\s*(s|secs?|sec
 function parseRest(v, unit){ const x = String(v).trim(); if (/^:\d{2}$/.test(x)) return +x.slice(1); if (/^\d{1,3}$/.test(x)) return unit && /^m/i.test(unit) ? +x * 60 : +x; return parseTime(x); }
 const restShort = sec => (sec < 60 ? String(sec) : fmtTime(sec));
 const restLabel = sec => (sec < 60 ? `${sec}s rest` : `${fmtTime(sec)} rest`);
+// The second lane's send-off written short: "1:15/20" is 1:15 and 1:20 (the same minute), "1:30/1:40" and "50/55" as they are
+function secondTime(first, second){
+  const a = String(first), b = String(second);
+  if (/[:.]/.test(a) && /^\d{1,2}$/.test(b) && +b < 60) { const f = parseTime(a); if (f != null) return Math.floor(f / 60) * 60 + +b; }
+  return parseTime(b);
+}
 function extractTiming(str){
   let s = ' ' + String(str || '') + ' ', m;
   const out = { int: null, int2: null, rest: null, est: null };
   const cut = () => { s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); };
   if ((m = s.match(new RegExp('(?:^|\\s)@\\s*(\\d+(?:[:.]\\d{1,2})?)' + T_SO2 + T_END)))
     || (m = s.match(new RegExp('\\(\\s*' + T_SO + T_SO2 + '\\s*\\)')))
-    || (m = s.match(new RegExp('(?:^|\\s)(?:on|off)\\s+' + T_SO + T_SO2 + T_END, 'i')))) { out.int = parseTime(m[1]); if (m[2]) out.int2 = parseTime(m[2]); cut(); }
-  else if ((m = s.match(new RegExp('(?:^|\\s)@?r\\s*' + T_R + T_RU + T_END, 'i')))
+    || (m = s.match(new RegExp('(?:^|\\s)(?:on|off)\\s+' + T_SO + T_SO2 + T_END, 'i')))) { out.int = parseTime(m[1]); if (m[2]) out.int2 = secondTime(m[1], m[2]); cut(); }
+  else if ((m = s.match(new RegExp('\\(\\s*\\+\\s*' + T_R + T_RU + '\\s*\\)', 'i')))
+    || (m = s.match(new RegExp('(?:^|\\s)@?r\\s*' + T_R + T_RU + T_END, 'i')))
     || (m = s.match(new RegExp('(?:^|\\s)(?:w\\/)\\s*' + T_R + T_RU + T_END, 'i')))) { out.rest = parseRest(m[1], m[2]); cut(); }
   else if ((m = s.match(new RegExp('(?:^|\\s)rest\\s+' + T_R + T_RU + T_END, 'i')))) { out.rest = parseRest(m[1], m[2]); cut(); out.restWord = true; }
   else if ((m = s.match(new RegExp('(?:^|\\s)(\\d{1,2}[:.]\\d{2}|:\\d{2}|\\d{1,3}(?=\\s*(?:s|secs?|seconds|mins?|minutes)\\b))' + T_RU + '\\s+rest\\b', 'i')))) { out.rest = parseRest(m[1], m[2]); cut(); }
@@ -199,7 +206,7 @@ function parseTimingCell(v){
   if (!x) return { int: null, rest: null };
   const one = parseTime(x); if (one != null) return { int: one, rest: null };
   const two = x.match(/^([\d:.]+)\s*\/\s*([\d:.]+)$/);
-  if (two && parseTime(two[1]) != null && parseTime(two[2]) != null) return { int: parseTime(two[1]), int2: parseTime(two[2]), rest: null };
+  if (two && parseTime(two[1]) != null && parseTime(two[2]) != null) return { int: parseTime(two[1]), int2: secondTime(two[1], two[2]), rest: null };
   const tm = extractTiming(x); if (tm.s) return null;
   if (tm.int != null) return { int: tm.int, int2: tm.int2, rest: null };
   const o = { int: null, rest: tm.rest }; if (tm.est != null) o.est = tm.est; return o;
@@ -401,6 +408,139 @@ function parseText(text){
   }
   return root;
 }
+/* A whole session written as text, the way a coach writes a session sheet:
+
+     Warmup
+     300 Easy
+     10 x 75 kick (1:35/1:45)
+
+     Main (Silver 1)
+     4x
+       1 x 125 (2:00)
+
+   A heading starts a block and the lines under it are its sets (parseText). A heading is a line of words without
+   numbers, at the start or after a blank line, not indented; or any line ending in ":" ("Main 2:"). Groups go in
+   brackets after it, by name; a name that isn't one of the session's groups stays part of the heading.
+   "Notes" starts a notes block ("Notes – Reminders" names it), whose lines are kept as written.
+   Sets before the first heading go in a block called "Main set". */
+const HEAD_MAX = 60, HEAD_WORDS = 6;
+const RX_NOTES_HEAD = /^(?:(?:additional\s+)?notes?)(?:\s*[-–—]\s*(.+))?$/i;
+const RX_COPY_STATS = /\s+·\s+[\d,]+\s*m\b.*$/;   // "MAIN · 2,400 m · 40:00", as Copy text writes a heading
+function headingGroups(inner, groups){
+  const find = n => (groups || []).find(g => String(g.name || '').trim().toLowerCase() === n.trim().toLowerCase());
+  if (/^(?:everyone|all(?:\s+groups)?)$/i.test(inner.trim())) return [];
+  const whole = find(inner); if (whole) return [whole.id];
+  const names = inner.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean), found = names.map(find);
+  return names.length && found.every(Boolean) ? [...new Set(found.map(g => g.id))] : null;
+}
+function readHeading(raw, groups){
+  if (/^\s/.test(raw)) return null;
+  let s = raw.trim().replace(RX_COPY_STATS, '');
+  const colon = /:$/.test(s); if (colon) s = s.slice(0, -1).trim();
+  if (!s || s.length > HEAD_MAX || /^\d/.test(s) || parseTalk(s)) return null;
+  let name = s, gids = [];
+  const gm = s.match(/^(.*\S)\s*\(([^()]*)\)$/);
+  if (gm) { const ids = headingGroups(gm[2], groups); if (ids) { name = gm[1].trim(); gids = ids; } }
+  const nm = name.match(RX_NOTES_HEAD);
+  return { name, groups: gids, colon, notes: nm ? (nm[1] ? nm[1].trim() : name) : null, plain: !/\d/.test(name) && name.split(/\s+/).length <= HEAD_WORDS };
+}
+// The text cut into blocks: { name, groups, notes, lines } each, lines as written (notes is the notes block's name, or null).
+function splitSessionText(text, groups){
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const out = []; let cur = null, prevBlank = true;
+  const startsSet = i => { for (let j = i + 1; j < lines.length; j++) if (lines[j].trim()) return /^\s*\d/.test(lines[j]); return false; };
+  lines.forEach((raw, i) => {
+    const blank = !raw.trim();
+    if (!blank && !/^\s*totals:/i.test(raw)) {
+      const h = readHeading(raw, groups);
+      // in a notes block a heading needs a blank line before it, and a plain one only counts when sets follow it
+      const inNotes = cur && cur.notes != null;
+      const isHead = h && (inNotes ? prevBlank && (h.colon || (h.plain && startsSet(i))) : (h.colon || (h.plain && prevBlank)));
+      if (isHead) { cur = { name: h.notes != null ? h.notes : h.name, groups: h.groups, notes: h.notes, lines: [] }; out.push(cur); }
+      else { if (!cur) { cur = { name: 'Main set', groups: [], notes: null, lines: [] }; out.push(cur); } cur.lines.push(raw.replace(/\s+$/, '')); }
+    } else if (blank && cur && cur.notes != null) cur.lines.push('');
+    prevBlank = blank;
+  });
+  return out;
+}
+function partBlock(p){
+  if (p.notes != null) { const nb = newNotes(p.groups); nb.name = p.name; nb.text = p.lines.join('\n').trim(); return nb; }
+  return newBlock(p.name, p.groups, parseText(p.lines.join('\n')));
+}
+function parseSessionText(text, groups){ return splitSessionText(text, groups).map(partBlock); }
+
+// A block's heading and lines in the text view.
+function blockHeading(s, b, prevNotes){
+  const notes = b.kind === 'notes';
+  let name = String(b.name || '').trim() || (notes ? 'Notes' : 'Block');
+  if (notes && !RX_NOTES_HEAD.test(name)) name = 'Notes – ' + name;
+  const gn = (b.groups || []).map(id => groupName(s, id)).filter(Boolean);
+  const head = name + (gn.length ? ` (${gn.join(', ')})` : '');
+  // ":" when the plain heading wouldn't read back as this block (numbers in it, a long one, or straight after notes)
+  const h = readHeading(head, s.groups), back = h && h.name === name && (h.notes != null) === notes;
+  return head + (!back || !h.plain || prevNotes ? ':' : '');
+}
+function blockLines(b){
+  if (b.kind === 'notes') return String(b.text || '').trim() ? String(b.text).trim().split('\n') : [];
+  return itemsToText(b.items);
+}
+// The session written out for the text view; parseSessionText reads it back the same.
+function sessionEditText(s){
+  const blocks = s.blocks || [], out = [];
+  blocks.forEach((b, i) => {
+    if (i) out.push('');
+    out.push(blockHeading(s, b, i > 0 && blocks[i - 1].kind === 'notes'), ...blockLines(b));
+  });
+  return out.join('\n');
+}
+const sameBlockName = (o, name, notes) => (o.kind === 'notes') === notes && String(o.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase();
+const bodyKey = lines => lines.map(x => x.replace(/\s+$/, '')).filter(x => x.trim()).join('\n');
+/* The session's blocks after the coach edits its text. A block whose lines haven't changed is kept exactly as it was;
+   a changed one is read again, keeping the sets in it that weren't touched (keepIds). */
+function applySessionText(s, text){
+  const old = s.blocks || [], used = new Set();
+  const blocks = splitSessionText(text, s.groups).map((p, i) => {
+    const notes = p.notes != null;
+    const ok = o => o && !used.has(o.id) && sameBlockName(o, p.name, notes);
+    const o = ok(old[i]) ? old[i] : old.find(ok);
+    if (o) used.add(o.id);
+    if (o && bodyKey(blockLines(o)) === bodyKey(p.lines)) {
+      const b = { ...o, name: p.name, groups: p.groups.slice() };
+      if (notes) b.text = p.lines.join('\n').trim();
+      return b;
+    }
+    const b = partBlock(p);
+    if (o) b.id = o.id;
+    return b;
+  });
+  return keepIds(old, blocks);
+}
+/* Sets whose text the coach didn't touch stay as they were saved, ids and all (comments, poolside ticks and notes
+   stay on them, and an old set the parser now reads a little differently is left alone): a new set that reads the
+   same as an old set's written text is that old set. */
+function keepIds(oldBlocks, newBlocks){
+  const sig = n => JSON.stringify(n, (k, v) => (k === 'id' ? undefined : v));
+  const each = (items, fn) => (items || []).forEach(n => { fn(n); if (n.t === 'round') each(n.items, fn); });
+  const oldIds = new Set(), taken = new Set();
+  (oldBlocks || []).forEach(b => each(b.items, n => oldIds.add(n.id)));
+  newBlocks.forEach(b => each(b.items, n => { if (oldIds.has(n.id)) taken.add(n.id); }));   // carried over whole
+  const pool = new Map();
+  (oldBlocks || []).forEach(b => each(b.items, n => {
+    if (taken.has(n.id)) return;
+    const re = parseText(itemsToText([n]).join('\n'));
+    if (re.length !== 1) return;
+    const k = sig(re[0]); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(n);
+  }));
+  const reuse = items => (items || []).forEach((n, i) => {
+    if (taken.has(n.id)) return;
+    const q = pool.get(sig(n)) || [];
+    while (q.length && taken.has(q[0].id)) q.shift();
+    if (q.length) { const o = q.shift(); items[i] = o; each([o], x => taken.add(x.id)); }
+    else if (n.t === 'round') reuse(n.items);
+  });
+  newBlocks.forEach(b => reuse(b.items));
+  return newBlocks;
+}
 // "1) Kick 2) Drill 3) Swim 4) Build" → what each rep does. Markers start at 1 and never go backwards.
 const PART_LINE = /^\s*\d{1,2}\)\s*\S/;
 function descParts(desc, min = 2, keepEmpty = false){
@@ -594,4 +734,4 @@ function normalizeDictation(raw, speech){
   return t.replace(/\s{2,}/g, ' ').replace(/[\s.]+$/, '').trim();
 }
 
-export { CUSTOM_SCALES, STANDARD_SCALES, sysDef, useScales, DIST_END, DKW, EFF_ORDER, EFF_STOPS, EFF_SYS, EFF_SYSTEMS, GROUP_COLORS, NUMW, NUMWORD, PART_LINE, PURE_TIME, RX_DIST, RX_PREFIX, RX_REPS, RX_ROUND, RX_SENDOFF, RX_STRONG, SET_START, T_R, T_SO, Z, addPart, appliesTo, avgEff, blockGroupNames, blockStarts, buildDesc, canonOf, capFirst, cellText, clamp, clockAdd, clockMins, cloneWithNewIds, descParts, displayTitle, effAvgText, effFromCanon, effHSL, effSys, effToCanon, esc, expandSeq, extractTiming, fmtDist, fmtTime, groupColor, groupLabel, groupName, hasNoteText, hasTiming, hexRgb, hoistFirstTiming, isBlankLine, isNoteLine, isTalkLine, itemsToText, lineText, lineTiming, looksSpoken, lumOf, matchParen, mergeTiming, newBlock, newLine, newNotes, newRound, nodeStats, normalizeDictation, normalizeSession, parseEffort, parseLineNodes, parseRest, parseSetLine, parseTalk, parseTalkTime, parseText, parseTime, parseTimingCell, partTimings, partsNote, perRep, plainDesc, restLabel, restShort, sendoffText, sessionForGroup, sessionGroups, sessionText, setEffSys, slotSeconds, splitSets, statsOf, timeText, timingMode, timingToken, totalsFor, uid, wordsToDigits, zoneFor }
+export { applySessionText, blockHeading, keepIds, parseSessionText, readHeading, secondTime, sessionEditText, splitSessionText, CUSTOM_SCALES, STANDARD_SCALES, sysDef, useScales, DIST_END, DKW, EFF_ORDER, EFF_STOPS, EFF_SYS, EFF_SYSTEMS, GROUP_COLORS, NUMW, NUMWORD, PART_LINE, PURE_TIME, RX_DIST, RX_PREFIX, RX_REPS, RX_ROUND, RX_SENDOFF, RX_STRONG, SET_START, T_R, T_SO, Z, addPart, appliesTo, avgEff, blockGroupNames, blockStarts, buildDesc, canonOf, capFirst, cellText, clamp, clockAdd, clockMins, cloneWithNewIds, descParts, displayTitle, effAvgText, effFromCanon, effHSL, effSys, effToCanon, esc, expandSeq, extractTiming, fmtDist, fmtTime, groupColor, groupLabel, groupName, hasNoteText, hasTiming, hexRgb, hoistFirstTiming, isBlankLine, isNoteLine, isTalkLine, itemsToText, lineText, lineTiming, looksSpoken, lumOf, matchParen, mergeTiming, newBlock, newLine, newNotes, newRound, nodeStats, normalizeDictation, normalizeSession, parseEffort, parseLineNodes, parseRest, parseSetLine, parseTalk, parseTalkTime, parseText, parseTime, parseTimingCell, partTimings, partsNote, perRep, plainDesc, restLabel, restShort, sendoffText, sessionForGroup, sessionGroups, sessionText, setEffSys, slotSeconds, splitSets, statsOf, timeText, timingMode, timingToken, totalsFor, uid, wordsToDigits, zoneFor }

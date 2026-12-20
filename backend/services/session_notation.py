@@ -336,6 +336,7 @@ T_END = r"(?=[\s,;)\]]|\Z)"
 _RX_AT = re.compile(r"(?:^|\s)@\s*(\d+(?:[:.]\d{1,2})?)" + T_SO2 + T_END)
 _RX_PAREN = re.compile(r"\(\s*" + T_SO + T_SO2 + r"\s*\)")
 _RX_ONOFF = re.compile(r"(?:^|\s)(?:on|off)\s+" + T_SO + T_SO2 + T_END, I)
+_RX_PLUS = re.compile(r"\(\s*\+\s*" + T_R + T_RU + r"\s*\)", I)   # "(+15)": 15s rest
 _RX_R = re.compile(r"(?:^|\s)@?r\s*" + T_R + T_RU + T_END, I)
 _RX_W = re.compile(r"(?:^|\s)(?:w/)\s*" + T_R + T_RU + T_END, I)
 _RX_RESTWORD = re.compile(r"(?:^|\s)rest\s+" + T_R + T_RU + T_END, I)
@@ -360,6 +361,16 @@ def rest_label(sec) -> str:
     return f"{js_str(sec)}s rest" if sec < 60 else f"{fmt_time(sec)} rest"
 
 
+def second_time(first, second):
+    """The second lane's send-off written short: "1:15/20" is 1:15 and 1:20 (the same minute)."""
+    a, b = str(first), str(second)
+    if re.search(r"[:.]", a) and re.fullmatch(r"\d{1,2}", b) and int(b) < 60:
+        f = parse_time(a)
+        if f is not None:
+            return (f // 60) * 60 + int(b)
+    return parse_time(b)
+
+
 def extract_timing(text) -> dict:
     s = " " + str(text or "") + " "
     out = {"int": None, "int2": None, "rest": None, "est": None}
@@ -371,10 +382,10 @@ def extract_timing(text) -> dict:
     if m:
         out["int"] = parse_time(m.group(1))
         if m.group(2):
-            out["int2"] = parse_time(m.group(2))
+            out["int2"] = second_time(m.group(1), m.group(2))
         s = cut(m)
     else:
-        m = _RX_R.search(s) or _RX_W.search(s)
+        m = _RX_PLUS.search(s) or _RX_R.search(s) or _RX_W.search(s)
         if m:
             out["rest"] = parse_rest(m.group(1), m.group(2))
             s = cut(m)
@@ -488,7 +499,7 @@ def parse_timing_cell(v):
         return {"int": one, "rest": None}
     two = re.fullmatch(r"([\d:.]+)\s*/\s*([\d:.]+)", x)
     if two and parse_time(two.group(1)) is not None and parse_time(two.group(2)) is not None:
-        return {"int": parse_time(two.group(1)), "int2": parse_time(two.group(2)), "rest": None}
+        return {"int": parse_time(two.group(1)), "int2": second_time(two.group(1), two.group(2)), "rest": None}
     tm = extract_timing(x)
     if tm["s"]:
         return None
@@ -832,6 +843,104 @@ def parse_text(text) -> list:
         target["items"].extend(nodes)
         last = nodes[-1]
     return root
+
+
+# ---------------------------------------------------------------- a whole session as text
+# The way a coach writes a session sheet: a heading starts a block, the lines
+# under it are its sets (parse_text). A heading is a line of words without
+# numbers, at the start or after a blank line, not indented; or any line
+# ending in ":". Groups go in brackets after it, by name. "Notes" starts a
+# notes block ("Notes – Reminders" names it). Twin of parseSessionText.
+
+HEAD_MAX, HEAD_WORDS = 60, 6
+RX_NOTES_HEAD = re.compile(r"^(?:(?:additional\s+)?notes?)(?:\s*[-–—]\s*(.+))?$", I)
+_RX_COPY_STATS = re.compile(r"\s+·\s+[\d,]+\s*m\b.*$")
+
+
+def _heading_groups(inner: str, groups):
+    def find(n):
+        n = n.strip().lower()
+        return next((g for g in groups or [] if str(g.get("name") or "").strip().lower() == n), None)
+    if re.fullmatch(r"(?:everyone|all(?:\s+groups)?)", inner.strip(), I):
+        return []
+    whole = find(inner)
+    if whole:
+        return [whole["id"]]
+    names = [x for x in re.split(r"\s*(?:,|&|\+|\band\b)\s*", inner, flags=I) if x]
+    found = [find(n) for n in names]
+    if names and all(found):
+        out = []
+        for g in found:
+            if g["id"] not in out:
+                out.append(g["id"])
+        return out
+    return None
+
+
+def read_heading(raw: str, groups):
+    if re.match(r"\s", raw):
+        return None
+    s = _RX_COPY_STATS.sub("", raw.strip())
+    colon = s.endswith(":")
+    if colon:
+        s = s[:-1].strip()
+    if not s or len(s) > HEAD_MAX or re.match(r"\d", s) or parse_talk(s):
+        return None
+    name, gids = s, []
+    gm = re.match(r"^(.*\S)\s*\(([^()]*)\)$", s)
+    if gm:
+        ids = _heading_groups(gm.group(2), groups)
+        if ids is not None:
+            name, gids = gm.group(1).strip(), ids
+    nm = RX_NOTES_HEAD.match(name)
+    return {"name": name, "groups": gids, "colon": colon,
+            "notes": (nm.group(1).strip() if nm.group(1) else name) if nm else None,
+            "plain": not re.search(r"\d", name) and len(name.split()) <= HEAD_WORDS}
+
+
+def split_session_text(text, groups=None) -> list:
+    lines = str(text or "").replace("\r", "").split("\n")
+    out, cur, prev_blank = [], None, True
+
+    def starts_set(i):
+        for j in range(i + 1, len(lines)):
+            if lines[j].strip():
+                return bool(re.match(r"\s*\d", lines[j]))
+        return False
+
+    for i, raw in enumerate(lines):
+        blank = not raw.strip()
+        if not blank and not re.match(r"\s*totals:", raw, I):
+            h = read_heading(raw, groups)
+            in_notes = cur is not None and cur["notes"] is not None
+            if in_notes:
+                is_head = h and prev_blank and (h["colon"] or (h["plain"] and starts_set(i)))
+            else:
+                is_head = h and (h["colon"] or (h["plain"] and prev_blank))
+            if is_head:
+                cur = {"name": h["notes"] if h["notes"] is not None else h["name"], "groups": h["groups"], "notes": h["notes"], "lines": []}
+                out.append(cur)
+            else:
+                if cur is None:
+                    cur = {"name": "Main set", "groups": [], "notes": None, "lines": []}
+                    out.append(cur)
+                cur["lines"].append(raw.rstrip())
+        elif blank and cur is not None and cur["notes"] is not None:
+            cur["lines"].append("")
+        prev_blank = blank
+    return out
+
+
+def parse_session_text(text, groups=None) -> list:
+    """A whole session written as text → its blocks."""
+    out = []
+    for p in split_session_text(text, groups):
+        if p["notes"] is not None:
+            out.append({"id": uid(), "kind": "notes", "name": p["name"], "groups": list(p["groups"]),
+                        "text": "\n".join(p["lines"]).strip(), "items": []})
+        else:
+            out.append(new_block(p["name"], list(p["groups"]), parse_text("\n".join(p["lines"]))))
+    return out
 
 
 def desc_parts(desc, min_parts: int = 2, keep_empty: bool = False):

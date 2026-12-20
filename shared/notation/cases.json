@@ -8279,6 +8279,518 @@
      "time": 720
     }
    }
+  },
+  {
+   "in": "10 x 75 kick (1:35/1:45) as Alt Fast / Kinda Fast",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 10,
+     "dist": 75,
+     "desc": "kick as Alt Fast / Kinda Fast",
+     "int": 95,
+     "int2": 105,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "10x75 kick as Alt Fast / Kinda Fast @1:35/1:45"
+   ],
+   "stats": {
+    "dist": 750,
+    "time": 950,
+    "time2": 1050,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 750,
+     "time": 950
+    },
+    "unspecified": {
+     "dist": 0,
+     "time": 0
+    }
+   }
+  },
+  {
+   "in": "1 x 75 as 25 Faster 50 Steady (1:15/20)",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": null,
+     "dist": 75,
+     "desc": "25 Faster 50 Steady",
+     "int": 75,
+     "int2": 80,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "75 25 Faster 50 Steady @1:15/1:20"
+   ],
+   "stats": {
+    "dist": 75,
+    "time": 75,
+    "time2": 80,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 75,
+     "time": 75
+    }
+   }
+  },
+  {
+   "in": "4x100 @1:30/45",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 4,
+     "dist": 100,
+     "desc": "",
+     "int": 90,
+     "int2": 105,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "4x100 @1:30/1:45"
+   ],
+   "stats": {
+    "dist": 400,
+    "time": 360,
+    "time2": 420,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 400,
+     "time": 360
+    }
+   }
+  },
+  {
+   "in": "4x100 off 1:50/05",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 4,
+     "dist": 100,
+     "desc": "",
+     "int": 110,
+     "int2": 65,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "4x100 @1:50/1:05"
+   ],
+   "stats": {
+    "dist": 400,
+    "time": 440,
+    "time2": 260,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 400,
+     "time": 440
+    }
+   }
+  },
+  {
+   "in": "6x50 (50/55)",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 6,
+     "dist": 50,
+     "desc": "",
+     "int": 50,
+     "int2": 55,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "6x50 @0:50/0:55"
+   ],
+   "stats": {
+    "dist": 300,
+    "time": 300,
+    "time2": 330,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 300,
+     "time": 300
+    }
+   }
+  },
+  {
+   "in": "10 x 50 Technical / Swim at elevated level of choice (+15)",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 10,
+     "dist": 50,
+     "desc": "Technical / Swim at elevated level of choice",
+     "int": null,
+     "int2": null,
+     "rest": 15,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "10x50 Technical / Swim at elevated level of choice r15"
+   ],
+   "stats": {
+    "dist": 500,
+    "time": 0,
+    "time2": 0,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 500,
+     "time": 0
+    }
+   }
+  },
+  {
+   "in": "4x50 (+ 20s)",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 4,
+     "dist": 50,
+     "desc": "",
+     "int": null,
+     "int2": null,
+     "rest": 20,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "4x50 r20"
+   ],
+   "stats": {
+    "dist": 200,
+    "time": 0,
+    "time2": 0,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 200,
+     "time": 0
+    }
+   }
+  },
+  {
+   "in": "1 x 100 as PB + 15 (1:30)",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": null,
+     "dist": 100,
+     "desc": "PB + 15",
+     "int": 90,
+     "int2": null,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "100 PB + 15 @1:30"
+   ],
+   "stats": {
+    "dist": 100,
+    "time": 90,
+    "time2": 90,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 100,
+     "time": 90
+    }
+   }
   }
  ],
  "descs": [
@@ -8909,10 +9421,10 @@
      "t": "line",
      "reps": 4,
      "dist": 100,
-     "desc": "50 drill or pull 50 swim (+15) as 4 fins + 4 paddles + 4 both, every 3rd",
+     "desc": "50 drill or pull 50 swim as 4 fins + 4 paddles + 4 both, every 3rd",
      "int": null,
      "int2": null,
-     "rest": null,
+     "rest": 15,
      "est": null,
      "eff": ""
     }
@@ -11162,6 +11674,73 @@
     "rest": null,
     "est": null,
     "s": "fast"
+   }
+  },
+  {
+   "in": "1:15/20",
+   "parse": null,
+   "cell": {
+    "int": 75,
+    "int2": 80,
+    "rest": null
+   },
+   "fmt": "",
+   "extract": {
+    "int": null,
+    "int2": null,
+    "rest": null,
+    "est": null,
+    "s": "1:15/20"
+   }
+  },
+  {
+   "in": "1:30/45",
+   "parse": null,
+   "cell": {
+    "int": 90,
+    "int2": 105,
+    "rest": null
+   },
+   "fmt": "",
+   "extract": {
+    "int": null,
+    "int2": null,
+    "rest": null,
+    "est": null,
+    "s": "1:30/45"
+   }
+  },
+  {
+   "in": "@1:15/20",
+   "parse": null,
+   "cell": {
+    "int": 75,
+    "int2": 80,
+    "rest": null
+   },
+   "fmt": "",
+   "extract": {
+    "int": 75,
+    "int2": 80,
+    "rest": null,
+    "est": null,
+    "s": ""
+   }
+  },
+  {
+   "in": "(+15)",
+   "parse": null,
+   "cell": {
+    "int": null,
+    "rest": 15
+   },
+   "fmt": "",
+   "extract": {
+    "int": null,
+    "int2": null,
+    "rest": 15,
+    "est": null,
+    "s": ""
    }
   }
  ],
@@ -17372,6 +17951,764 @@
     "bpsc": "Friday 30th October Silver 2 · PM · 20:30–21:30\nBSV Shallow 4-7\n\nWARM UP · 800 m · 14:30\n400 200 free 200 reverse IM @6:30\n2x200 50K 50Dr @4:00 1) BK 2) no.1 (4:00)\n\nSWIM DOWN · 0 m · 0:00\n\nMAIN SET  · 1,500 m · 33:20\n2x R1) No.1  R2) No.2 instead of No.1\n  2x100 No.1 @1:50 1) 50 fast 50 easy 2) 50 easy 50 fast\n  2x75 no.1 @1:30 1) 25 fast 50 easy 2) 50 easy 25 Fast\n  2x50 no.1 @1:00 1) HVO start (15m max) 2) HVO finish (last 15 max)\n  2x25 MAX @0:45\n  200 easy back @4:30\n2x50 max effort with fins @2:00\n\nSWIM DOWN · 0 m · 0:00\n\nTotals: Everyone 2,300 m · 47:50",
     "sweetenham": "Friday 30th October Silver 2 · PM · 20:30–21:30\nBSV Shallow 4-7\n\nWARM UP · 800 m · 14:30\n400 200 free 200 reverse IM @6:30\n2x200 50K 50Dr @4:00 1) BK 2) no.1 (4:00)\n\nSWIM DOWN · 0 m · 0:00\n\nMAIN SET  · 1,500 m · 33:20\n2x R1) No.1  R2) No.2 instead of No.1\n  2x100 No.1 @1:50 1) 50 fast 50 easy 2) 50 easy 50 fast\n  2x75 no.1 @1:30 1) 25 fast 50 easy 2) 50 easy 25 Fast\n  2x50 no.1 @1:00 1) HVO start (15m max) 2) HVO finish (last 15 max)\n  2x25 MAX @0:45\n  200 easy back @4:30\n2x50 max effort with fins @2:00\n\nSWIM DOWN · 0 m · 0:00\n\nTotals: Everyone 2,300 m · 47:50"
    }
+  }
+ ],
+ "sessionTexts": [
+  {
+   "in": "Warmup\n300 Easy\n10 x 75 kick (1:35/1:45) as Alt Fast / Kinda Fast\n200 Easy Dr/Sw\n8 x 25 as Fly Kick 1 Easy 1 Fast (45)\n100 Easy Dr/Sw\n\nPrep\n10 x 50 Technical / Swim at elevated level of choice (+15)\n\nMain\n1 x 400 Pull Paddle\n4x\n\t1 x 125 as 25 Faster 50 Steady 50 Stronger (2:00)\n\t1 x 100 as PB + 15 (1:30)\n\n1 x 400 Pull Paddle\n4x\n\t1 x 75 as 25 Faster 50 Steady (1:15/20)\n\t1 x 50 as Steady (50/55)\n ",
+   "groups": [
+    {
+     "id": "ga",
+     "name": "Silver 1"
+    },
+    {
+     "id": "gb",
+     "name": "Silver 2"
+    },
+    {
+     "id": "gc",
+     "name": "Bronze"
+    }
+   ],
+   "blocks": [
+    {
+     "name": "Warmup",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 300,
+       "desc": "Easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": 10,
+       "dist": 75,
+       "desc": "kick as Alt Fast / Kinda Fast",
+       "int": 95,
+       "int2": 105,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 200,
+       "desc": "Easy Dr/Sw",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": 8,
+       "dist": 25,
+       "desc": "Fly Kick 1 Easy 1 Fast",
+       "int": 45,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 100,
+       "desc": "Easy Dr/Sw",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Prep",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": 10,
+       "dist": 50,
+       "desc": "Technical / Swim at elevated level of choice",
+       "int": null,
+       "int2": null,
+       "rest": 15,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Main",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 400,
+       "desc": "Pull Paddle",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "round",
+       "times": 4,
+       "note": "",
+       "items": [
+        {
+         "t": "line",
+         "reps": null,
+         "dist": 125,
+         "desc": "25 Faster 50 Steady 50 Stronger",
+         "int": 120,
+         "int2": null,
+         "rest": null,
+         "est": null,
+         "eff": ""
+        },
+        {
+         "t": "line",
+         "reps": null,
+         "dist": 100,
+         "desc": "PB + 15",
+         "int": 90,
+         "int2": null,
+         "rest": null,
+         "est": null,
+         "eff": ""
+        }
+       ]
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 400,
+       "desc": "Pull Paddle",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "round",
+       "times": 4,
+       "note": "",
+       "items": [
+        {
+         "t": "line",
+         "reps": null,
+         "dist": 75,
+         "desc": "25 Faster 50 Steady",
+         "int": 75,
+         "int2": 80,
+         "rest": null,
+         "est": null,
+         "eff": ""
+        },
+        {
+         "t": "line",
+         "reps": null,
+         "dist": 50,
+         "desc": "Steady",
+         "int": 50,
+         "int2": 55,
+         "rest": null,
+         "est": null,
+         "eff": ""
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "stats": [
+    {
+     "dist": 1550,
+     "time": 1310,
+     "time2": 1410,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 500,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 2200,
+     "time": 1340,
+     "time2": 1380,
+     "et": 0,
+     "kt": 0
+    }
+   ]
+  },
+  {
+   "in": "Warm up\n400 easy\n\nMain (Silver 1)\n4x100 @1:30\n\nMain (silver 2, Bronze)\n8x50 @1:00\n\nKick (Juniors)\n200 kick\n\nSprint (Everyone)\n4x25 @0:45\n\nNotes\nBring fins\n\nLane 1 leads\nEquipment:\n\nSwim down\n200 easy",
+   "groups": [
+    {
+     "id": "ga",
+     "name": "Silver 1"
+    },
+    {
+     "id": "gb",
+     "name": "Silver 2"
+    },
+    {
+     "id": "gc",
+     "name": "Bronze"
+    }
+   ],
+   "blocks": [
+    {
+     "name": "Warm up",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 400,
+       "desc": "easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Main",
+     "groups": [
+      "ga"
+     ],
+     "items": [
+      {
+       "t": "line",
+       "reps": 4,
+       "dist": 100,
+       "desc": "",
+       "int": 90,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Main",
+     "groups": [
+      "gb",
+      "gc"
+     ],
+     "items": [
+      {
+       "t": "line",
+       "reps": 8,
+       "dist": 50,
+       "desc": "",
+       "int": 60,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Kick (Juniors)",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 200,
+       "desc": "kick",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Sprint",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": 4,
+       "dist": 25,
+       "desc": "",
+       "int": 45,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "kind": "notes",
+     "name": "Notes",
+     "groups": [],
+     "text": "Bring fins\n\nLane 1 leads\nEquipment:",
+     "items": []
+    },
+    {
+     "name": "Swim down",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 200,
+       "desc": "easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    }
+   ],
+   "stats": [
+    {
+     "dist": 400,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 400,
+     "time": 360,
+     "time2": 360,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 400,
+     "time": 480,
+     "time2": 480,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 200,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 100,
+     "time": 180,
+     "time2": 180,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 0,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 200,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    }
+   ]
+  },
+  {
+   "in": "4x50 @1:00\n200 easy\n\nSwim down\n100 easy",
+   "groups": [
+    {
+     "id": "ga",
+     "name": "Silver 1"
+    },
+    {
+     "id": "gb",
+     "name": "Silver 2"
+    },
+    {
+     "id": "gc",
+     "name": "Bronze"
+    }
+   ],
+   "blocks": [
+    {
+     "name": "Main set",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": 4,
+       "dist": 50,
+       "desc": "",
+       "int": 60,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 200,
+       "desc": "easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Swim down",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 100,
+       "desc": "easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    }
+   ],
+   "stats": [
+    {
+     "dist": 400,
+     "time": 240,
+     "time2": 240,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 100,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    }
+   ]
+  },
+  {
+   "in": "WARM UP · 1,200 m · 20:00\n400 easy\n\nMAIN 2:\n4x100 @1:30\n\nTotals: Everyone 1,600 m · 26:00",
+   "groups": [
+    {
+     "id": "ga",
+     "name": "Silver 1"
+    },
+    {
+     "id": "gb",
+     "name": "Silver 2"
+    },
+    {
+     "id": "gc",
+     "name": "Bronze"
+    }
+   ],
+   "blocks": [
+    {
+     "name": "WARM UP",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 400,
+       "desc": "easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "MAIN 2",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": 4,
+       "dist": 100,
+       "desc": "",
+       "int": 90,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    }
+   ],
+   "stats": [
+    {
+     "dist": 400,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 400,
+     "time": 360,
+     "time2": 360,
+     "et": 0,
+     "kt": 0
+    }
+   ]
+  },
+  {
+   "in": "Notes – Reminders\nFins and paddles\n\nTalk 2 min the main set\n\nMain set 2:\n4x100 @1:40\n  \nNotes\n\nSwim down:",
+   "groups": [
+    {
+     "id": "ga",
+     "name": "Silver 1"
+    },
+    {
+     "id": "gb",
+     "name": "Silver 2"
+    },
+    {
+     "id": "gc",
+     "name": "Bronze"
+    }
+   ],
+   "blocks": [
+    {
+     "kind": "notes",
+     "name": "Reminders",
+     "groups": [],
+     "text": "Fins and paddles\n\nTalk 2 min the main set",
+     "items": []
+    },
+    {
+     "name": "Main set 2",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": 4,
+       "dist": 100,
+       "desc": "",
+       "int": 100,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "kind": "notes",
+     "name": "Notes",
+     "groups": [],
+     "text": "",
+     "items": []
+    },
+    {
+     "name": "Swim down",
+     "groups": [],
+     "items": []
+    }
+   ],
+   "stats": [
+    {
+     "dist": 0,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 400,
+     "time": 400,
+     "time2": 400,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 0,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 0,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    }
+   ]
+  },
+  {
+   "in": "Warm up\n200 easy\n\nFocus on turns\n4x50 @1:00\n\nRest\n\n  Indented words\n4x\n  100 @1:30\n\nKick with board and fins and snorkel today\n200 kick",
+   "groups": [
+    {
+     "id": "ga",
+     "name": "Silver 1"
+    },
+    {
+     "id": "gb",
+     "name": "Silver 2"
+    },
+    {
+     "id": "gc",
+     "name": "Bronze"
+    }
+   ],
+   "blocks": [
+    {
+     "name": "Warm up",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 200,
+       "desc": "easy",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Focus on turns",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": 4,
+       "dist": 50,
+       "desc": "",
+       "int": 60,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    },
+    {
+     "name": "Rest",
+     "groups": [],
+     "items": [
+      {
+       "t": "line",
+       "reps": null,
+       "dist": null,
+       "desc": "Indented words",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "round",
+       "times": 4,
+       "note": "",
+       "items": []
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 100,
+       "desc": "",
+       "int": 90,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": null,
+       "desc": "Kick with board and fins and snorkel today",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      },
+      {
+       "t": "line",
+       "reps": null,
+       "dist": 200,
+       "desc": "kick",
+       "int": null,
+       "int2": null,
+       "rest": null,
+       "est": null,
+       "eff": ""
+      }
+     ]
+    }
+   ],
+   "stats": [
+    {
+     "dist": 200,
+     "time": 0,
+     "time2": 0,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 200,
+     "time": 240,
+     "time2": 240,
+     "et": 0,
+     "kt": 0
+    },
+    {
+     "dist": 300,
+     "time": 90,
+     "time2": 90,
+     "et": 0,
+     "kt": 0
+    }
+   ]
   }
  ]
 }

@@ -16,6 +16,7 @@ export const BUILDER_TEMPLATE = `
     <span class="status" id="status" data-s="idle"><i></i><span id="statusText">Opening…</span></span>
     <nav class="bar-actions" aria-label="Session actions">
       <div class="seg" role="group" aria-label="View">
+        <button type="button" data-act="view" data-v="text" aria-pressed="false" id="vText" title="Write the whole session as text">Text</button>
         <button type="button" data-act="view" data-v="edit" aria-pressed="true" id="vEdit">Plan</button>
         <button type="button" data-act="view" data-v="pool" aria-pressed="false" id="vPool">Poolside</button>
       </div>
@@ -48,7 +49,21 @@ export const BUILDER_TEMPLATE = `
       </section>
       <nav class="gtabs" id="gtabs" aria-label="Groups" hidden></nav>
       <section class="summary" id="summary" aria-label="Session totals"></section>
-      <details class="tipsbox"><summary>Tips for writing sets</summary><div class="tips" id="tips">
+      <section class="panel writer" id="writer" aria-label="The session as text">
+        <textarea id="writeText" data-text="session" spellcheck="false" autocapitalize="sentences" aria-label="The session as text, a heading for each block"
+          placeholder="Warm up&#10;400 easy&#10;8 x 50 kick (1:00)&#10;&#10;Main&#10;4x&#10;  1 x 100 (1:30)&#10;  1 x 50 fast (50/55)&#10;&#10;Swim down&#10;200 easy"></textarea>
+        <ul class="wblocks" id="writeBlocks" aria-label="Blocks as read"></ul>
+        <details class="tipsbox"><summary>How to write it</summary><div class="tips">
+          <span><b>Blocks:</b> a heading on its own line, like <span class="mono">Warm up</span> or <span class="mono">Main</span>, with a blank line before it. A heading with numbers in it needs a colon: <span class="mono">Main 2:</span>.</span>
+          <span><b>Groups:</b> name them in brackets, <span class="mono">Main (Silver 1, Silver 2)</span>. No brackets: everyone swims it.</span>
+          <span><b>Rounds:</b> <span class="mono">4x</span> on its own line, then the sets under it indented with a tab or two spaces. Or on one line: <span class="mono">2 x (4 x 50, 2 x 100)</span>.</span>
+          <span><b>Send-offs:</b> <span class="mono">(1:30)</span>, <span class="mono">@1:30</span>, <span class="mono">on 90</span>. Two lanes: <span class="mono">(1:30/1:40)</span> or <span class="mono">(1:15/20)</span> for 1:15 and 1:20.</span>
+          <span><b>Rest instead:</b> <span class="mono">(+15)</span> or <span class="mono">r15</span> is 15s rest. Add a swim time, <span class="mono">~0:50</span>, so it counts toward the session time.</span>
+          <span><b>Intensity:</b> <span class="mono">[16]</span> or <span class="mono">[Red]</span>, in the session’s scale. <b>Talk:</b> <span class="mono">Talk 2 min purpose</span>. <b>Notes:</b> a <span class="mono">Notes</span> heading, then anything.</span>
+          <span><b>Numbered lines:</b> <span class="mono">4x100 1) Kick 2) Drill</span>, or <kbd>Shift</kbd>+<kbd>Enter</kbd> for the next number under a set.</span>
+        </div></details>
+      </section>
+      <details class="tipsbox" id="tipsRows"><summary>Tips for writing sets</summary><div class="tips" id="tips">
         <span><b>Rounds:</b> swipe down the dots beside your sets (or tap them, Shift-click for a run), then press a number or tap 2×, 3×, 4×. Hold the dots to drag.</span>
         <span><b>Numbered lines:</b> press <kbd>Shift</kbd>+<kbd>Enter</kbd> on a set to add 1), 2), 3)… under it, or type <span class="mono">4x100 1) Kick 2) Drill</span>.</span>
         <span><b>Notes:</b> <b>Add notes</b> at the bottom, or from a block’s ⋯ menu, then drag the dots to move them. A line with only words, like <span class="mono">Fins on</span>, prints as a note too.</span>

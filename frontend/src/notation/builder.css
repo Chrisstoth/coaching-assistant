@@ -546,3 +546,16 @@
 .sb .sc-pin{border-radius:4px;border:1px solid rgba(255,255,255,.07)}
 .sb .sc-pin .who::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;vertical-align:.08em;background:var(--accent);border-radius:1px}
 .sb .sc-pin.safety .who::before{background:var(--bad)}
+
+/* Text view: the whole session as one piece of text; the rows, group tabs and add buttons wait in Plan. */
+.sb:not(.sb-text) #writer{display:none}
+.sb.sb-text #blocks,.sb.sb-text .addrow,.sb.sb-text #gtabs,.sb.sb-text #tipsRows{display:none !important}
+.sb .writer{display:grid;gap:10px}
+.sb .writer textarea{width:100%;min-height:55vh;resize:vertical;font-family:var(--f-data);font-size:15px;line-height:1.6;border:1px solid var(--line);border-radius:4px;padding:12px 14px;background:var(--surface-2);color:var(--ink);tab-size:2}
+.sb .writer textarea:focus{outline:none;border-color:var(--accent);background:var(--surface)}
+.sb .wblocks{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
+.sb .wblocks li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.sb .wblocks b{color:var(--ink)}
+.sb .wblocks .wg{color:var(--muted)}
+.sb .wblocks .wt{margin-left:auto;font-family:var(--f-data);color:var(--muted)}
+.sb .wblocks .wwarn{flex-basis:100%;color:var(--warn,#d9a400)}

@@ -15,7 +15,8 @@ PAGES = [
     ("plan", "/plan", "Plan",
      "The planning hub: recent sessions, written sessions, and the way into the Session Builder and season plan."),
     ("session_builder_new", "/builder/new", "Session Builder",
-     "Write a session in the coach's notation. Jess can draft it from a brief; the staff pin comments on lines. "
+     "Write a session in the coach's notation: the Text view takes the whole session typed or pasted as a sheet "
+     "(a heading per block, groups in brackets), Plan shows it as rows. Jess can draft it from a brief; the staff pin comments on lines. "
      "Mark it Ready when it is done. Right-now notes show here."),
     ("sessions", "/sessions", "Sessions (Session Log)",
      "Past and coming sessions. Open one to run it poolside, take its register, or debrief it."),

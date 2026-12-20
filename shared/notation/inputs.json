@@ -22,7 +22,9 @@
     "Talk 3 min purpose of the main set", "Talk 2:00", "Talk 2", "Talk 90s - turns, then a word with Sam", "talk 1.5 mins", "Talk 3m",
     "Brief 2 mins", "Briefing: 1:30 race plan", "Coach talk 4 minutes", "Team talk 5 min", "Chat 45 seconds", "Explain 2 min why we hold pace",
     "Explain 50 fly", "Explain 25m underwater", "Explain the main set", "Talk about turns", "Talk 4x50", "Talk 400", "Talk 45 min",
-    "talk for 2 minutes about the main set", "Talk 2 min purpose, 4x100 @1:40 [16]", "3 x (Talk 1 min feedback, 4x50 @1:00)"
+    "talk for 2 minutes about the main set", "Talk 2 min purpose, 4x100 @1:40 [16]", "3 x (Talk 1 min feedback, 4x50 @1:00)",
+    "10 x 75 kick (1:35/1:45) as Alt Fast / Kinda Fast", "1 x 75 as 25 Faster 50 Steady (1:15/20)", "4x100 @1:30/45", "4x100 off 1:50/05", "6x50 (50/55)",
+    "10 x 50 Technical / Swim at elevated level of choice (+15)", "4x50 (+ 20s)", "1 x 100 as PB + 15 (1:30)"
   ],
   "descs": [
     "1 Fast 1 Easy",
@@ -94,5 +96,13 @@
       ["21", "maglischo"], ["13.5", "urbanchek"], ["6", "rpe"], ["20.6", "bpsc"]
     ]
   },
-  "times": ["1:30", "1.30", "90", "5", "130", "01:35", ":20", "", "abc", "12:5", "1:30/1:40", "@1:30", "r20", "r20 ~1:20", "~6:00", "fast"]
+  "times": ["1:30", "1.30", "90", "5", "130", "01:35", ":20", "", "abc", "12:5", "1:30/1:40", "@1:30", "r20", "r20 ~1:20", "~6:00", "fast", "1:15/20", "1:30/45", "@1:15/20", "(+15)"],
+  "sessionTexts": [
+    {"text": "Warmup\n300 Easy\n10 x 75 kick (1:35/1:45) as Alt Fast / Kinda Fast\n200 Easy Dr/Sw\n8 x 25 as Fly Kick 1 Easy 1 Fast (45)\n100 Easy Dr/Sw\n\nPrep\n10 x 50 Technical / Swim at elevated level of choice (+15)\n\nMain\n1 x 400 Pull Paddle\n4x\n\t1 x 125 as 25 Faster 50 Steady 50 Stronger (2:00)\n\t1 x 100 as PB + 15 (1:30)\n\n1 x 400 Pull Paddle\n4x\n\t1 x 75 as 25 Faster 50 Steady (1:15/20)\n\t1 x 50 as Steady (50/55)\n ", "groups": [{"id": "ga", "name": "Silver 1"}, {"id": "gb", "name": "Silver 2"}, {"id": "gc", "name": "Bronze"}]},
+    {"text": "Warm up\n400 easy\n\nMain (Silver 1)\n4x100 @1:30\n\nMain (silver 2, Bronze)\n8x50 @1:00\n\nKick (Juniors)\n200 kick\n\nSprint (Everyone)\n4x25 @0:45\n\nNotes\nBring fins\n\nLane 1 leads\nEquipment:\n\nSwim down\n200 easy", "groups": [{"id": "ga", "name": "Silver 1"}, {"id": "gb", "name": "Silver 2"}, {"id": "gc", "name": "Bronze"}]},
+    {"text": "4x50 @1:00\n200 easy\n\nSwim down\n100 easy", "groups": [{"id": "ga", "name": "Silver 1"}, {"id": "gb", "name": "Silver 2"}, {"id": "gc", "name": "Bronze"}]},
+    {"text": "WARM UP · 1,200 m · 20:00\n400 easy\n\nMAIN 2:\n4x100 @1:30\n\nTotals: Everyone 1,600 m · 26:00", "groups": [{"id": "ga", "name": "Silver 1"}, {"id": "gb", "name": "Silver 2"}, {"id": "gc", "name": "Bronze"}]},
+    {"text": "Notes – Reminders\nFins and paddles\n\nTalk 2 min the main set\n\nMain set 2:\n4x100 @1:40\n  \nNotes\n\nSwim down:", "groups": [{"id": "ga", "name": "Silver 1"}, {"id": "gb", "name": "Silver 2"}, {"id": "gc", "name": "Bronze"}]},
+    {"text": "Warm up\n200 easy\n\nFocus on turns\n4x50 @1:00\n\nRest\n\n  Indented words\n4x\n  100 @1:30\n\nKick with board and fins and snorkel today\n200 kick", "groups": [{"id": "ga", "name": "Silver 1"}, {"id": "gb", "name": "Silver 2"}, {"id": "gc", "name": "Bronze"}]}
+  ]
 }

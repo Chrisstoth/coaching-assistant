@@ -193,8 +193,17 @@ function NewSession() {
   )
 }
 
+// Which view a session opens in: poolside for today's written session on a phone,
+// the text view for one with no sets yet, otherwise the plan. ?view=edit, ?view=text
+// or ?view=pool always wins.
+function openingView(asked, session) {
+  if (openInPool(asked, session)) return 'pool'
+  if (asked === 'edit' || asked === 'text') return asked
+  return (session?.blocks || []).some(b => (b.items || []).length) ? 'edit' : 'text'
+}
+
 // On a phone, today's written session opens poolside (big text, screen kept awake);
-// Edit is one tap away. ?view=edit or ?view=pool always wins.
+// Edit is one tap away.
 function openInPool(asked, session) {
   if (asked === 'pool') return true
   if (asked === 'edit') return false
@@ -375,7 +384,7 @@ function Builder({ id }) {
       effSys: payload.effort_scale,
       scales: payload.scales,
       customScales: payload.custom_scales,
-      view: openInPool(params.get('view'), payload.session) ? 'pool' : 'edit',
+      view: openingView(params.get('view'), payload.session),
       pinTop: 48, // the app's fixed header (h-12): poolside group buttons pin below it
       brand: club.name || 'Session Builder',
       logo: club.logo || null,
