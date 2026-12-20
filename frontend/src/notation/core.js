@@ -381,7 +381,7 @@ function parseSetLine(text){
   ['int', 'int2', 'rest', 'est'].forEach(k => { if (tm[k] != null) p[k] = tm[k]; });
   if ((m = s.match(RX_REPS))) { p.reps = +m[1]; p.dist = +m[2]; s = m[3]; }
   else if ((m = s.match(RX_DIST))) { p.dist = +m[1]; s = m[2]; }
-  p.desc = s.replace(/^[\s,;:\-–]+/, '').replace(/^as\s+/i, '').replace(/[\s,;]+$/, '').replace(/\s{2,}/g, ' ').trim();
+  p.desc = s.replace(/^[\s,;:\-–]+/, '').replace(/^as(?:\s+|$)/i, '').replace(/[\s,;]+$/, '').replace(/\s{2,}/g, ' ').trim();
   if (!p.desc && tm.restWord && !tail && p.dist == null) p.desc = 'Rest';
   if (tail) p.desc = (p.desc ? p.desc + ' ' : '') + tail;
   if (p.reps === 1) p.reps = null;

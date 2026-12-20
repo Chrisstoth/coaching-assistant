@@ -800,7 +800,7 @@ def parse_set_line(text):
         if m:
             p["dist"], s = int(m.group(1)), m.group(2)
     d = re.sub(r"^[\s,;:\-–]+", "", s, count=1)
-    d = re.sub(r"^as\s+", "", d, count=1, flags=I)
+    d = re.sub(r"^as(?:\s+|\Z)", "", d, count=1, flags=I)
     d = re.sub(r"[\s,;]+\Z", "", d, count=1)
     p["desc"] = re.sub(r"\s{2,}", " ", d).strip()
     if not p["desc"] and tm.get("restWord") and not tail and p["dist"] is None:

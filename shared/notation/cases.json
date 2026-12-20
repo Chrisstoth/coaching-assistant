@@ -8601,6 +8601,134 @@
    }
   },
   {
+   "in": "1 x 300 as",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": null,
+     "dist": 300,
+     "desc": "",
+     "int": null,
+     "int2": null,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "300"
+   ],
+   "stats": {
+    "dist": 300,
+    "time": 0,
+    "time2": 0,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 300,
+     "time": 0
+    }
+   }
+  },
+  {
+   "in": "4 x 50 as (1:00)",
+   "nodes": [
+    {
+     "t": "line",
+     "reps": 4,
+     "dist": 50,
+     "desc": "",
+     "int": 60,
+     "int2": null,
+     "rest": null,
+     "est": null,
+     "eff": ""
+    }
+   ],
+   "text": [
+    "4x50 @1:00"
+   ],
+   "stats": {
+    "dist": 200,
+    "time": 240,
+    "time2": 240,
+    "et": 0,
+    "kt": 0
+   },
+   "zones": {
+    "recovery": {
+     "dist": 0,
+     "time": 0
+    },
+    "aerobic": {
+     "dist": 0,
+     "time": 0
+    },
+    "threshold": {
+     "dist": 0,
+     "time": 0
+    },
+    "vo2": {
+     "dist": 0,
+     "time": 0
+    },
+    "lact_tol": {
+     "dist": 0,
+     "time": 0
+    },
+    "race_pace": {
+     "dist": 0,
+     "time": 0
+    },
+    "sprint": {
+     "dist": 0,
+     "time": 0
+    },
+    "kicking": {
+     "dist": 0,
+     "time": 0
+    },
+    "unspecified": {
+     "dist": 200,
+     "time": 240
+    }
+   }
+  },
+  {
    "in": "10 x 50 Technical / Swim at elevated level of choice (+15)",
    "nodes": [
     {
@@ -10107,7 +10235,7 @@
      "t": "line",
      "reps": 4,
      "dist": 100,
-     "desc": "as 1) 2nd 50 faster 2) 3rd faster 3) 3rd +6th 25 fast 4) hvo turn 3+6",
+     "desc": "1) 2nd 50 faster 2) 3rd faster 3) 3rd +6th 25 fast 4) hvo turn 3+6",
      "int": null,
      "int2": null,
      "rest": null,
