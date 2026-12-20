@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 
 /* "Right now": injuries, illness and other notes that hold for the swimmers a session
    is for. Usually saved from a debrief; the coach can add, change and clear them here.
-   A note stays until it's cleared, or until its end date passes. */
+   A note stays until it's cleared, or until its end date passes.
+   Also who is away on the session's day (holiday, exams, a meet): that is the swimmer's
+   availability, the same the register goes by, so away is added for dates, not as a note. */
 
-const KINDS = [['injury', 'Injury'], ['illness', 'Illness'], ['other', 'Other']]
+const KINDS = [['injury', 'Injury'], ['illness', 'Illness'], ['away', 'Away / holiday'], ['other', 'Other']]
+const AWAY_REASONS = [['holiday', 'Holiday'], ['exams', 'Exams'], ['work', 'Work'], ['other', 'Other']]
 
 const shortDate = iso => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '')
 
-function NoteForm({ note, swimmers, onSaved, onCancel }) {
+function NoteForm({ note, swimmers, sessionDate, onSaved, onCancel }) {
   const [swimmerId, setSwimmerId] = useState(note?.swimmer_id || '')
+  const [reason, setReason] = useState('holiday')
+  const [from, setFrom] = useState(sessionDate || new Date().toISOString().slice(0, 10))
   const [kind, setKind] = useState(note?.kind || 'injury')
   const [title, setTitle] = useState(note?.title || '')
   const [detail, setDetail] = useState(note?.detail || '')
@@ -19,8 +25,18 @@ function NoteForm({ note, swimmers, onSaved, onCancel }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const away = kind === 'away'
   const save = async () => {
     setBusy(true); setError('')
+    if (away) {
+      try {
+        onSaved(await api.addException(Number(swimmerId), { reason, date_from: from, date_to: until, notes: detail.trim() || null }))
+      } catch (e) {
+        setError(e.message || 'Could not save that.')
+        setBusy(false)
+      }
+      return
+    }
     const body = { kind, title: title.trim(), detail: detail.trim() || null, impact: impact.trim() || null, until: until || null }
     try {
       onSaved(note ? await api.updateCurrentNote(note.id, body) : await api.addCurrentNote({ ...body, swimmer_id: Number(swimmerId) }))
@@ -39,12 +55,29 @@ function NoteForm({ note, swimmers, onSaved, onCancel }) {
           {(swimmers || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}
-      <div className="flex gap-1.5">
-        {KINDS.map(([k, label]) => (
+      <div className="flex gap-1.5 flex-wrap">
+        {KINDS.filter(([k]) => !note || k !== 'away').map(([k, label]) => (
           <button key={k} type="button" onClick={() => setKind(k)}
             className={`rounded px-3 py-1.5 text-xs font-semibold ${kind === k ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>{label}</button>
         ))}
       </div>
+      {away ? (
+        <>
+          <div className="flex gap-1.5 flex-wrap">
+            {AWAY_REASONS.map(([r, label]) => (
+              <button key={r} type="button" onClick={() => setReason(r)}
+                className={`rounded px-2.5 py-1 text-[11px] font-semibold ${reason === r ? 'bg-amber-600 text-white' : 'bg-pool-700 text-pool-300'}`}>{label}</button>
+            ))}
+          </div>
+          <label className="flex items-center gap-2 text-[11px] text-pool-400 flex-wrap">
+            From <input type="date" className={`${field} w-auto`} value={from} onChange={e => setFrom(e.target.value)} />
+            to <input type="date" className={`${field} w-auto`} value={until} min={from} onChange={e => setUntil(e.target.value)} />
+          </label>
+          <input className={field} value={detail} onChange={e => setDetail(e.target.value)} placeholder="Anything to add (optional), e.g. Family trip" />
+          <p className="text-[11px] text-pool-500">Saved on their availability: the register marks them away, and they're left out of the groups for those dates.</p>
+        </>
+      ) : (
+      <>
       <input className={field} value={title} onChange={e => setTitle(e.target.value)}
         placeholder={kind === 'other' ? 'What it is, e.g. Mock exams' : 'What it is, e.g. Left shoulder'} />
       <textarea className={field} rows={2} value={detail} onChange={e => setDetail(e.target.value)} placeholder="What's going on (optional)" />
@@ -54,10 +87,12 @@ function NoteForm({ note, swimmers, onSaved, onCancel }) {
         <input type="date" className={`${field} w-auto`} value={until} onChange={e => setUntil(e.target.value)} />
         {until ? <button type="button" onClick={() => setUntil('')} className="text-accent-400">until I clear it</button> : <span>(blank: until I clear it)</span>}
       </label>
+      </>
+      )}
       {error && <p className="text-[11px] text-red-400">{error}</p>}
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={onCancel} className="px-3 py-1.5 text-xs text-pool-400">Cancel</button>
-        <button type="button" onClick={save} disabled={busy || !title.trim() || (!note && !swimmerId)}
+        <button type="button" onClick={save} disabled={busy || (away ? !until || until < from : !title.trim()) || (!note && !swimmerId)}
           className="px-3 py-1.5 rounded bg-accent-600 text-xs text-white font-semibold disabled:opacity-40">{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </div>
@@ -125,7 +160,8 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
   if (!data) return null
   const injuries = data.injuries || []
   const other = data.other || []
-  const count = injuries.length + other.length
+  const away = data.away || []
+  const count = injuries.length + other.length + away.length
   // Poolside there's no room for an empty box: say nothing unless there's something to say.
   if (!count && poolside && !adding) return null
 
@@ -147,13 +183,28 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
         <p className="font-semibold uppercase tracking-wide text-[10px] text-pool-400">
           Right now{data.scope === 'squad' && count ? ' · squad' : ''}
         </p>
-        {!count && !adding && <p className="text-pool-500">No injuries or notes on file for these swimmers.</p>}
+        {!count && !adding && <p className="text-pool-500">No injuries, notes or anyone away for these swimmers.</p>}
         {!adding && <button type="button" onClick={startAdd} className="ml-auto text-accent-400 font-semibold">+ Add</button>}
       </div>
       {injuries.length > 0 && (
         <div>
           <p className="text-[10px] font-semibold text-red-300/90 mb-0.5">Injured or ill</p>
           {rows(injuries)}
+        </div>
+      )}
+      {away.length > 0 && (
+        <div>
+          <p className="text-[10px] font-semibold text-amber-300/90 mb-0.5">Away</p>
+          <ul className="space-y-1">
+            {away.map(a => (
+              <li key={`${a.swimmer_id}-${a.date_from}`} className="border-l-2 pl-2 border-amber-500/60">
+                <Link to={`/swimmers/${a.swimmer_id}`} className="font-semibold text-pool-100">{a.swimmer_name}</Link>
+                <span className="text-amber-200"> · {a.label}</span>
+                <span className="text-pool-400"> until {shortDate(a.date_to)}</span>
+                {a.detail && <span className="text-pool-300"> — {a.detail}</span>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {other.length > 0 && (
@@ -165,7 +216,7 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
       {flash && <p className="text-teal-300">{flash}</p>}
       {adding && (
         swimmers === null ? <p className="text-pool-400">Loading the squad…</p>
-          : <NoteForm swimmers={swimmers} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); load() }} />
+          : <NoteForm swimmers={swimmers} sessionDate={data.date} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); load() }} />
       )}
     </section>
   )

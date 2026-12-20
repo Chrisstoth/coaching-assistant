@@ -6,11 +6,16 @@ import { api } from '../api'
    it is who swam what, so saving also puts each swimmer who came in their group
    on the register. Attendance itself is only ever changed on the register. */
 
+// Away on the day (holiday, exams, a meet...), as the register shows it, and not marked in.
+const isAway = s => Boolean(s.away) && !s.attended
+const shortDate = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
 // Where each swimmer is now: the register's group for those who came (once it has
-// been split), otherwise the group the session lists them in.
+// been split), otherwise the group the session lists them in. Someone away isn't in one.
 function startingPlaces(groups, data) {
   const out = {}
-  for (const g of groups) for (const sid of g.swimmer_ids || []) if (!(sid in out)) out[sid] = g.id
+  const away = new Set(data.swimmers.filter(isAway).map(s => s.id))
+  for (const g of groups) for (const sid of g.swimmer_ids || []) if (!(sid in out) && !away.has(sid)) out[sid] = g.id
   const came = data.swimmers.filter(s => s.attended)
   // A register taken before the session had groups puts everyone in group 1.
   const split = came.some(s => s.group_done >= 2 && s.group_done <= groups.length)
@@ -33,10 +38,10 @@ export default function GroupSwimmers({ builder, sessionId, focusGroup, onClose,
     return () => { live = false }
   }, [sessionId, groups])
 
-  const [cameList, otherList] = useMemo(() => {
-    if (!data) return [[], []]
-    if (!data.register_taken) return [data.swimmers, []]
-    return [data.swimmers.filter(s => s.attended), data.swimmers.filter(s => !s.attended)]
+  const [cameList, otherList, awayList] = useMemo(() => {
+    if (!data) return [[], [], []]
+    if (!data.register_taken) return [data.swimmers.filter(s => !isAway(s)), [], data.swimmers.filter(isAway)]
+    return [data.swimmers.filter(s => s.attended), data.swimmers.filter(s => !s.attended), []]
   }, [data])
 
   const count = gid => Object.values(place).filter(x => x === gid).length
@@ -45,9 +50,10 @@ export default function GroupSwimmers({ builder, sessionId, focusGroup, onClose,
   const fill = (gid, planName) => {
     const pg = (data?.plan_groups || []).find(p => p.name === planName)
     if (!pg) return
+    const away = new Set((data?.swimmers || []).filter(isAway).map(s => s.id))
     setPlace(p => {
       const next = { ...p }
-      for (const sid of pg.swimmer_ids) next[sid] = gid
+      for (const sid of pg.swimmer_ids) if (!away.has(sid)) next[sid] = gid
       return next
     })
   }
@@ -71,6 +77,11 @@ export default function GroupSwimmers({ builder, sessionId, focusGroup, onClose,
       <div className="flex items-baseline gap-2 min-w-0">
         <span className="text-sm text-pool-100 truncate">{s.name}</span>
         {s.training_group && <span className="text-[10px] text-pool-500 shrink-0">{s.training_group}</span>}
+        {s.away && (
+          <span className="text-[10px] font-semibold text-amber-300 shrink-0" title={s.away.detail || ''}>
+            Away · {s.away.label}{s.away.date_to ? ` until ${shortDate(s.away.date_to)}` : ''}
+          </span>
+        )}
       </div>
       <div className="flex gap-1.5 mt-1">
         {groups.map(g => (
@@ -132,6 +143,13 @@ export default function GroupSwimmers({ builder, sessionId, focusGroup, onClose,
           {data.register_taken && <p className="text-[11px] uppercase tracking-wide font-semibold text-pool-500">Came to this session · {cameList.length}</p>}
           <div className="divide-y divide-pool-700">{cameList.map(row)}</div>
           {data.register_taken && cameList.length === 0 && <p className="text-pool-400 py-2">Nobody is marked in on the register yet.</p>}
+          {awayList.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-amber-300">Away on the day · {awayList.length} <span className="text-pool-400">({awayList.map(s => s.name).join(', ')})</span></summary>
+              <p className="text-pool-500 pt-1">Not put in a group. If one of them comes after all, tap a group for them.</p>
+              <div className="divide-y divide-pool-700">{awayList.map(row)}</div>
+            </details>
+          )}
           {otherList.length > 0 && (
             <details className="mt-2">
               <summary className="cursor-pointer text-pool-400">Not at this session · {otherList.length}</summary>

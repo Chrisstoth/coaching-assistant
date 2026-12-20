@@ -179,9 +179,40 @@ def for_session(db: DBSession, session: models.Session) -> dict:
     out = [note_out(n, on) for n in notes]
     return {
         "scope": scope,
+        "date": session.date.isoformat() if session.date else None,
         "injuries": [n for n in out if n["kind"] in ("injury", "illness")],
         "other": [n for n in out if n["kind"] not in ("injury", "illness")],
+        "away": away_on(db, _away_scope(db, session), session.date) if session.date else [],
     }
+
+
+def _away_scope(db: DBSession, session: models.Session) -> Optional[list]:
+    """Who might be away from a session: the swimmers it was picked for, otherwise its squad (or everyone).
+    Wider than session_swimmer_ids, since someone away is usually left out of its groups."""
+    audience = session.audience or {}
+    if audience.get("swimmer_ids"):
+        return [int(i) for i in audience["swimmer_ids"] if str(i).isdigit()]
+    if session.squad:
+        ids = [sid for (sid,) in db.query(models.Swimmer.id).filter(models.Swimmer.squad == session.squad).all()]
+        if ids:
+            return ids
+    return None
+
+
+def away_on(db: DBSession, swimmer_ids: Optional[Iterable[int]], on: date) -> list:
+    """Who is away on a date (holiday, exams, a meet...), from their availability, as the register shows it.
+    None means every active swimmer."""
+    from backend.services.availability import availability_on_date
+    q = db.query(models.Swimmer).filter(models.Swimmer.status == "active")
+    if swimmer_ids is not None:
+        q = q.filter(models.Swimmer.id.in_(list(swimmer_ids)))
+    names = {s.id: s.name for s in q.all()}
+    found = availability_on_date(db, list(names), on) if names else {}
+    return sorted(({
+        "swimmer_id": sid, "swimmer_name": names[sid], "reason": a["reason"], "label": a["label"],
+        "detail": a.get("detail"), "date_from": a["date_from"].isoformat(), "date_to": a["date_to"].isoformat(),
+        "source": a["source"], "exception_id": a.get("source_id") if a["source"] == "exception" else None,
+    } for sid, a in found.items()), key=lambda x: x["swimmer_name"])
 
 
 # ---------------------------------------------------------------- for the AI

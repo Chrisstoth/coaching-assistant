@@ -278,6 +278,30 @@ class SessionBuilderTests(unittest.TestCase):
             self.assertEqual(out["builder_groups"][0].get("training_group_id"), self.boys_id)
             self.assertEqual(out["builder_groups"][1].get("training_group_id"), self.girls_id)
 
+    def test_who_swims_each_group_knows_who_is_away(self):
+        """A swimmer on holiday shows as away, and a group of their training group without
+        them is still that training group."""
+        http, h = self.client()
+        ruby, ava = self.swimmers["Ruby"], self.swimmers["Ava"]
+        with SessionLocal() as db:
+            db.add(models.SwimmerException(swimmer_id=ava, reason="holiday", date_from=MONDAY, date_to=date(2026, 10, 12),
+                                           notes="Family trip"))
+            db.commit()
+        with http:
+            sid = http.post("/session-builder/sessions", headers=h, json={"date": MONDAY.isoformat()}).json()["id"]
+            got = {s["id"]: s for s in http.get(f"/session-builder/sessions/{sid}/swimmers", headers=h).json()["swimmers"]}
+            self.assertEqual(got[ava]["away"], {"reason": "holiday", "label": "Holiday", "detail": "Family trip", "date_to": "2026-10-12"})
+            self.assertIsNone(got[ruby]["away"])
+
+            session = http.get(f"/session-builder/sessions/{sid}", headers=h).json()["session"]
+            session["groups"] = [{"id": "ga", "name": "Girls", "swimmer_ids": [ruby]}]
+            out = http.put(f"/session-builder/sessions/{sid}/group-swimmers", headers=h, json={"session": session}).json()
+            self.assertEqual(out["builder_groups"][0].get("training_group_id"), self.girls_id)
+
+            notes = http.get(f"/current-notes/session/{sid}", headers=h).json()
+            self.assertEqual([(a["swimmer_name"], a["label"]) for a in notes["away"]], [("Ava", "Holiday")])
+            self.assertEqual(notes["date"], MONDAY.isoformat())
+
     def test_who_swims_each_group_needs_groups(self):
         http, h = self.client()
         with http:

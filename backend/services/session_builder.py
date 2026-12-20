@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend import models
 from backend.services import groups as group_service
+from backend.services.availability import availability_on_date
 from backend.services import session_notation as N
 
 DEFAULT_BLOCKS = ("Warm up", "Main set", "Swim down")
@@ -385,12 +386,16 @@ def swimmers_for(db: DBSession, session: models.Session) -> dict:
     plan = group_service.groups_on(db, session.date, session.squad)
     training = {sid: name for name, g in plan.items() for sid in g["swimmer_ids"]}
     swimmers = db.query(models.Swimmer).filter(models.Swimmer.status == "active").order_by(models.Swimmer.name).all()
+    # away on the day (holiday, exams, a meet...), as the register shows it: not expected in a group
+    away = availability_on_date(db, [s.id for s in swimmers], session.date) if session.date else {}
     return {
         "register_taken": any(e.attended is not None for e in entries.values()),
         "swimmers": [{
             "id": s.id, "name": s.name, "training_group": training.get(s.id),
             "attended": entries[s.id].attended if s.id in entries else None,
             "group_done": entries[s.id].group_done if s.id in entries else None,
+            "away": ({"reason": away[s.id]["reason"], "label": away[s.id]["label"], "detail": away[s.id].get("detail"),
+                      "date_to": away[s.id]["date_to"].isoformat()} if s.id in away else None),
         } for s in swimmers],
         "plan_groups": [{"training_group_id": g["group_id"], "name": name, "swimmer_ids": list(g["swimmer_ids"])}
                         for name, g in plan.items()],
@@ -410,6 +415,11 @@ def set_group_swimmers(db: DBSession, session: models.Session, builder: dict) ->
         raise ValueError("This session has no groups yet: everyone swims the same sets.")
     plan = {frozenset(p["swimmer_ids"]): p["training_group_id"]
             for p in plan_groups(db, session.date, session.squad) if p["swimmer_ids"]}
+    # a training group with its away swimmers left out is still that training group
+    away = set(availability_on_date(db, [sid for k in plan for sid in k], session.date)) if session.date and plan else set()
+    for k, tg in list(plan.items()):
+        if k - away:
+            plan.setdefault(frozenset(k - away), tg)
     seen = set()
     for g in groups:
         ids = []
