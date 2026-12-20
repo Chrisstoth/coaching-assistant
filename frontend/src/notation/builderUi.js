@@ -304,7 +304,7 @@ function renderGroupsEdit(){
   const who = g => {
     if (!opts.onWho) return '';
     const n = (g.swimmer_ids || []).length;
-    return `<button type="button" class="gwho${n ? '' : ' none'}" data-act="who" data-gid="${g.id}" aria-label="Who swims ${esc(g.name)}: ${n} swimmer${n === 1 ? '' : 's'}">${n ? `${n} swimmer${n === 1 ? '' : 's'}` : 'Who?'}</button>`;
+    return `<button type="button" class="gwho${n ? '' : ' none'}" data-act="who" data-gid="${g.id}" title="${n} swimmer${n === 1 ? '' : 's'}: tap to choose who swims ${esc(g.name)}" aria-label="Who swims ${esc(g.name)}: ${n} swimmer${n === 1 ? '' : 's'}">${n ? n : 'Who?'}</button>`;
   };
   $('#groupsEdit').innerHTML = (s.groups || []).map(g => `<span class="gchip" style="--gc:${groupColor(s, g.id)}"><i></i><input id="g-${g.id}" data-gname="${g.id}" value="${esc(g.name)}" aria-label="Group name" autocomplete="off" size="${Math.max(5, g.name.length + 1)}">${who(g)}<button type="button" data-act="del-group" data-gid="${g.id}" aria-label="Remove ${esc(g.name)}">×</button></span>`).join('') +
     `<button class="btn quiet" type="button" data-act="add-group">+ Add group</button>` +
@@ -867,6 +867,7 @@ document.addEventListener('input', e => {
     if (k === 'effSys') { s.effSys = t.value; setEffSys(t.value); renderBlocks(); $('#scaleChart').innerHTML = scaleChartHTML(); if (view === 'pool') renderPool(); markDirty(); return; }
     if (k === 'aim0' || k === 'aim1') { s.aims = s.aims || ['', '']; s.aims[+k.slice(3)] = t.value; }
     else s[k] = t.value;
+    if (k === 'start' && /^\d{1,2}:\d{2}/.test(t.value)) { s.slot = parseInt(t.value, 10) < 12 ? 'AM' : 'PM'; $('#m-slot').value = s.slot; updateBarTitle(); }
     if (k === 'date') $('#m-title').placeholder = displayTitle({ ...s, title: '' });
     refreshTotals(); markDirty(); return;
   }

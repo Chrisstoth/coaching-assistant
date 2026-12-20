@@ -35,10 +35,11 @@ export const BUILDER_TEMPLATE = `
         <input class="title-input" id="m-title" data-meta="title" aria-label="Session title" autocomplete="off">
         <div class="groups-edit"><span class="glabel">Groups</span><div class="gchips" id="groupsEdit"></div></div>
         <div class="meta-grid">
-          <label>Date<input class="field" type="date" id="m-date" data-meta="date"></label>
-          <label>Session<select class="field" id="m-slot" data-meta="slot"><option>AM</option><option>PM</option></select></label>
-          <label>Start<input class="field" type="time" id="m-start" data-meta="start"></label>
-          <label>End<input class="field" type="time" id="m-end" data-meta="end"></label>
+          <div class="when wide">
+            <label>Date<input class="field" type="date" id="m-date" data-meta="date"></label>
+            <label>Time<span class="trange"><input class="field" type="time" id="m-start" data-meta="start" aria-label="Start time"><i>–</i><input class="field" type="time" id="m-end" data-meta="end" aria-label="End time"></span></label>
+            <label class="slotl">AM/PM<select class="field" id="m-slot" data-meta="slot" aria-label="Session"><option>AM</option><option>PM</option></select></label>
+          </div>
           <label class="wide">Pool &amp; lanes<input class="field" id="m-venue" data-meta="venue" placeholder="e.g. BSV shallow end, lanes 1–3"></label>
           <label>Coach<input class="field" id="m-coach" data-meta="coach"></label>
           <label>Week key<input class="field" id="m-week" data-meta="weekKey" placeholder="e.g. 1.2.1"></label>
@@ -63,6 +64,7 @@ export const BUILDER_TEMPLATE = `
           <span><b>Numbered lines:</b> <span class="mono">4x100 1) Kick 2) Drill</span>, or <kbd>Shift</kbd>+<kbd>Enter</kbd> for the next number under a set.</span>
         </div></details>
       </section>
+      <div class="helprow">
       <details class="tipsbox" id="tipsRows"><summary>Tips for writing sets</summary><div class="tips" id="tips">
         <span><b>Rounds:</b> swipe down the dots beside your sets (or tap them, Shift-click for a run), then press a number or tap 2×, 3×, 4×. Hold the dots to drag.</span>
         <span><b>Numbered lines:</b> press <kbd>Shift</kbd>+<kbd>Enter</kbd> on a set to add 1), 2), 3)… under it, or type <span class="mono">4x100 1) Kick 2) Drill</span>.</span>
@@ -79,6 +81,7 @@ export const BUILDER_TEMPLATE = `
       </div></details>
       <details class="scales"><summary>How the intensity scales line up</summary><div class="chart" id="scaleChart"></div>
         <p>Every value is stored on one common scale, so switching scale only changes the labels. The line-up is approximate because the systems are defined by different markers (heart rate, lactate, pace). It follows Sweetenham’s and the BPSC HR colours’ heart-rate bands and how Effort /20 is used alongside them. Editing a set in a coarser scale snaps it to the middle of that zone.</p></details>
+      </div>
       <div id="blocks"></div>
       <div class="addrow"><button class="btn addblock" type="button" data-act="add-block">${ICON_PLUS}Add block</button><button class="btn" type="button" data-act="add-notes">${ICON_NOTES}Add notes</button></div>
     </div>

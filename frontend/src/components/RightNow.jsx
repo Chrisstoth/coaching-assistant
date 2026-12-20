@@ -112,8 +112,8 @@ function NoteRow({ note, open, onToggle, onChanged, onCleared }) {
   }
 
   return (
-    <li className={`border-l-2 pl-2 ${hurt ? 'border-red-500/70' : 'border-amber-500/60'}`}>
-      <button type="button" onClick={onToggle} className="w-full text-left py-0.5">
+    <li>
+      <button type="button" onClick={onToggle} className="w-full text-left py-0.5 min-h-0 min-w-0">
         <span className="font-semibold text-pool-100">{note.swimmer_name}</span>
         <span className={hurt ? 'text-red-300' : 'text-amber-200'}> · {note.title}</span>
         {note.kind === 'illness' && <span className="text-pool-500"> (ill)</span>}
@@ -197,8 +197,8 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
           <p className="text-[10px] font-semibold text-amber-300/90 mb-0.5">Away</p>
           <ul className="space-y-1">
             {away.map(a => (
-              <li key={`${a.swimmer_id}-${a.date_from}`} className="border-l-2 pl-2 border-amber-500/60">
-                <Link to={`/swimmers/${a.swimmer_id}`} className="font-semibold text-pool-100">{a.swimmer_name}</Link>
+              <li key={`${a.swimmer_id}-${a.date_from}`}>
+                <Link to={`/swimmers/${a.swimmer_id}`} className="font-semibold text-pool-100 min-h-0 min-w-0">{a.swimmer_name}</Link>
                 <span className="text-amber-200"> · {a.label}</span>
                 <span className="text-pool-400"> until {shortDate(a.date_to)}</span>
                 {a.detail && <span className="text-pool-300"> — {a.detail}</span>}

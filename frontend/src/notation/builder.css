@@ -419,8 +419,9 @@
 @media (prefers-reduced-motion:reduce){.sb, .sb *{transition:none!important;animation:none!important}}
 
 /* The staff's comments, pinned under a set (app addition) */
-.sb .sc-pin{grid-column:1/-1;margin:2px 0 6px 30px;padding:6px 10px;border-radius:8px;background:var(--surface-2);border-left:3px solid var(--accent);font-size:13px;line-height:1.4;color:var(--ink)}
-.sb .sc-pin.safety{border-left-color:var(--bad)}
+.sb .sc-pin{grid-column:1/-1;margin:2px 0 6px 30px;padding:6px 10px;border-radius:8px;background:var(--surface-2);font-size:13px;line-height:1.4;color:var(--ink)}
+.sb .sc-pin.safety{background:color-mix(in srgb,var(--bad) 12%,var(--surface-2))}
+.sb .sc-pin.safety .who{color:var(--bad)}
 .sb .sc-pin .who{font-weight:600;color:var(--accent-text);margin-right:6px}
 .sb .sc-pin.safety .who{color:var(--bad)}
 .sb .sc-pin .acts{display:flex;gap:6px;margin-top:5px;flex-wrap:wrap}
@@ -569,3 +570,28 @@
 .sb .wblocks .wg{color:var(--muted)}
 .sb .wblocks .wt{margin-left:auto;font-family:var(--f-data);color:var(--muted)}
 .sb .wblocks .wwarn{flex-basis:100%;color:var(--warn,#d9a400)}
+
+/* compact planning header */
+.sb .when{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;grid-column:1/-1}
+.sb .when label{display:grid;gap:3px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-label,var(--muted))}
+.sb .when .trange{display:inline-flex;align-items:center;gap:4px}
+.sb .when .trange i{font-style:normal;color:var(--muted)}
+.sb .when .trange .field{width:104px}
+.sb .when input[type=date]{width:150px}
+.sb .when .slotl select{width:68px;padding-inline:6px}
+.sb .gchip button.gwho{min-width:22px;padding:0 6px;text-align:center}
+.sb .summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}
+.sb .gcard{padding:8px 12px;gap:4px}
+.sb .gname{font-size:13px}
+.sb .gends{font-size:12px}
+.sb .gbig{gap:10px}
+.sb .gbig .d{font-size:24px}
+.sb .gbig .d small{font-size:13px}
+.sb .gbig .t,.sb .gbig .t b{font-size:13px}
+.sb .strip{height:7px}
+.sb .strip-scale{display:none}
+.sb .gfoot{font-size:12px}
+.sb .helprow{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:flex-start}
+.sb .helprow>details{flex:0 0 auto}
+.sb .helprow>details[open]{flex:1 1 100%}
+.sb .helprow summary{font-size:12px;font-weight:500}
