@@ -595,3 +595,18 @@
 .sb .helprow>details{flex:0 0 auto}
 .sb .helprow>details[open]{flex:1 1 100%}
 .sb .helprow summary{font-size:12px;font-weight:500}
+
+/* add box: several lines, a preview, then add */
+.sb .qmulti{align-items:flex-start}
+.sb .qmulti .plus{margin-top:9px}
+.sb .qbox{flex:1;min-width:0;display:grid;gap:6px}
+.sb .qta{width:100%;resize:none;overflow:auto;line-height:1.4;font-family:inherit;white-space:pre-wrap;min-height:36px;padding-top:7px}
+.sb .qmulti .mic{align-self:flex-start}
+.sb .qprev{border:1px dashed var(--line);border-radius:8px;background:var(--surface-2);padding:6px 10px;display:grid;gap:4px;font-size:13px}
+.sb .qprev.armed{border-style:solid;border-color:var(--accent)}
+.sb .qrow{white-space:pre;font-family:var(--f-data);color:var(--ink);overflow-x:auto}
+.sb .qfoot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;color:var(--muted);font-size:12px}
+.sb .qtot{font-family:var(--f-data);color:var(--ink)}
+.sb .qhint{margin-left:auto}
+.sb .qadd{min-height:30px;padding:2px 12px;font-size:13px}
+.sb .qnone{color:var(--muted);font-size:12px}

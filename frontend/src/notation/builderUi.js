@@ -237,6 +237,43 @@ function cleanParts(id){
     else { box.classList.remove('edit'); box.innerHTML = ''; const d = $(`#f-${id}-desc`); if (d) { delete d.dataset.prefix; d.placeholder = 'What they swim'; d.setAttribute('aria-label', 'Description'); } }
   } else repaintLine(id);
 }
+// What the coach has typed in a block's add box but not yet added, kept across repaints
+const quickDraft = new Map(), quickSeen = new Map();
+function quickRead(pid, text){
+  const v = text.trim(); if (!v) return null;
+  const target = locate(pid);
+  if (!v.includes('\n') && PART_LINE.test(v) && target && target.node.items.some(n => n.t === 'line' && !isTalkLine(n))) return { part: true, nodes: [] };
+  const nodes = v.includes('\n') ? parseText(v) : parseLineNodes(normalizeDictation(v, looksSpoken(v)));
+  return nodes.length ? { part: false, nodes } : null;
+}
+function quickPreviewHTML(pid){
+  const text = quickDraft.get(pid) || '', r = quickRead(pid, text);
+  if (!text.trim()) return '';
+  if (!r) return `<div class="qprev"><span class="qnone">Nothing to read here yet.</span></div>`;
+  const target = locate(pid), name = target ? target.node.name : 'block';
+  const armed = quickSeen.get(pid) === text;
+  let body = '', foot = '';
+  if (r.part) body = `<div class="qrow">Adds a numbered line to the last set: <b>${esc(text.trim())}</b></div>`;
+  else {
+    body = itemsToText(r.nodes).map(l => `<div class="qrow">${esc(l)}</div>`).join('');
+    const st = statsOf(r.nodes), k = untimed(r.nodes);
+    foot = `<span class="qtot">${fmtDist(st.dist)} m · ${fmtTime(st.time) || '0:00'}</span>` + (k ? `<span class="wwarn">${k} set${k === 1 ? ' has' : 's have'} no send-off or swim time</span>` : '');
+  }
+  return `<div class="qprev${armed ? ' armed' : ''}">${body}<div class="qfoot">${foot}<span class="qhint">${armed ? 'Press Enter again to add' : 'Enter, then Enter again to add'}</span><button type="button" class="btn qadd" data-act="quick-add" data-for="${pid}">Add to ${esc(name || 'block')}</button></div></div>`;
+}
+function quickRefresh(pid){ const el = document.getElementById('qp-' + pid); if (el) el.innerHTML = quickPreviewHTML(pid); }
+function quickSize(t){ t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 260) + 'px'; }
+function quickCommit(pid){
+  const text = quickDraft.get(pid) || ''; if (!text.trim()) return;
+  if (!quickRead(pid, text)) return;
+  quickDraft.delete(pid); quickSeen.delete(pid);
+  addFromQuick(pid, text.trim());
+}
+function quickMultiHTML(parentId, ph){
+  const on = micOn && micTarget === parentId, draft = quickDraft.get(parentId) || '';
+  return `<div class="quick qmulti"><span class="plus" aria-hidden="true">+</span><div class="qbox"><textarea class="cell qin qta" id="q-${parentId}" data-quick="${parentId}" data-multi="1" rows="1" data-ph="${esc(ph)}" placeholder="${esc(on ? MIC_PH : ph)}" aria-label="Add sets" autocomplete="off" spellcheck="false" enterkeyhint="enter">${esc(draft)}</textarea><div class="qpv" id="qp-${parentId}">${quickPreviewHTML(parentId)}</div></div>` +
+    (speechOK() ? `<button class="mic${on ? ' on' : ''}" type="button" data-act="mic" data-for="${parentId}" aria-pressed="${on}" aria-label="${on ? 'Stop listening' : 'Speak sets into this block'}" title="Speak sets (Chrome)">${ICON.mic}</button>` : '') + `</div>`;
+}
 function quickHTML(parentId, ph){
   const on = micOn && micTarget === parentId;
   return `<div class="quick"><span class="plus" aria-hidden="true">+</span><input class="cell qin" id="q-${parentId}" data-quick="${parentId}" data-ph="${esc(ph)}" placeholder="${esc(on ? MIC_PH : ph)}" aria-label="Add a set" autocomplete="off" enterkeyhint="enter">` +
@@ -287,7 +324,7 @@ function blockHTML(b, starts){
   return `<article class="block" data-id="${b.id}">${head}` +
     `<div class="colhead" aria-hidden="true"><span></span><span>Reps × dist</span><span>Description</span><span class="r">Send-off</span><span class="r">Lane 2</span><span>${esc(effSys().short)}</span><span class="r">Total</span><span></span></div>` +
     `<div class="items" data-parent="${b.id}">${itemsHTML(b.items)}</div>` +
-    quickHTML(b.id, 'Add a set: 4x100 PB+10 off 2:00 [18]  ·  2 x (4 x 50, 2 x 100) makes a round') +
+    quickMultiHTML(b.id, 'Add sets: 4x100 PB+10 off 2:00 [18]  ·  Shift+Enter for a new line, Tab to indent  ·  Enter to preview') +
     `</article>`;
 }
 
@@ -326,6 +363,7 @@ function renderBlocks(focus){
   $('#blocks').innerHTML = visibleBlocks().map(b => blockHTML(b, starts.get(b.id))).join('') || `<div class="panel loading"><b>No blocks for this group yet</b>Add one below, or give it a shared block from its menu.</div>`;
   renderTabs();
   initSortables();
+  $$('.qta').forEach(quickSize);
   if (keep) {
     const el = document.getElementById(keep.id);
     if (el) { el.focus({ preventScroll: !!keep.noScroll }); if (keep.select && el.select) el.select(); else if (keep.pos != null && el.setSelectionRange && el.type !== 'number') { try { el.setSelectionRange(keep.pos, keep.pos); } catch (e) {} } }
@@ -856,6 +894,7 @@ function toast(msg, actionLabel, action){
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
   const t = e.target; if (!S()) return;
+  if (t.dataset && t.dataset.multi) { quickDraft.set(t.dataset.quick, t.value); quickSeen.delete(t.dataset.quick); quickSize(t); quickRefresh(t.dataset.quick); return; }
   if (t.id === 'writeText') { sizeWrite(t); clearTimeout(writeTimer); writeTimer = setTimeout(applyWrite, 350); return; }
   if (t.dataset.gname) {
     const g = (S().groups || []).find(x => x.id === t.dataset.gname); if (!g) return;
@@ -938,6 +977,35 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (t.dataset && t.dataset.quick && micOn && micTarget === t.dataset.quick && t.classList.contains('hearing')) { t.classList.remove('hearing'); }
+  if (t.dataset && t.dataset.multi) {
+    const pid = t.dataset.quick;
+    const edit = (a, b, ins, pos) => { t.setRangeText(ins, a, b, 'end'); if (pos != null) t.setSelectionRange(pos, pos); t.dispatchEvent(new globalThis.Event('input', { bubbles: true })); };
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); quickCommit(pid); return; }
+    if (e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault();
+      const pos = t.selectionStart, ls = t.value.lastIndexOf('\n', pos - 1) + 1, line = t.value.slice(ls, pos);
+      const indent = (line.match(/^\s*/) || [''])[0], num = line.trim().match(/^(\d{1,2})\)/);
+      edit(pos, t.selectionEnd, '\n' + indent + (num ? (+num[1] + 1) + ') ' : ''));
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = t.value;
+      if (!v.trim() || /^\d{1,2}\)$/.test(v.trim())) return;
+      if (quickSeen.get(pid) === v) quickCommit(pid);
+      else { quickSeen.set(pid, v); quickRefresh(pid); }
+      return;
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const pos = t.selectionStart, ls = t.value.lastIndexOf('\n', pos - 1) + 1;
+      if (e.shiftKey) { const m = t.value.slice(ls).match(/^(\t| {1,2})/); if (m) edit(ls, ls + m[0].length, '', Math.max(ls, pos - m[0].length)); }
+      else edit(ls, ls, '  ', pos + 2);
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); if (t.value) { t.value = ''; edit(0, 0, ''); } else t.blur(); return; }
+    return;
+  }
   if (t.dataset && t.dataset.quick) {
     if (e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
@@ -1000,7 +1068,7 @@ document.addEventListener('keydown', e => {
   if (mod && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !(t.matches && t.matches('input,textarea,select'))) { e.preventDefault(); undo(); }
 });
 document.addEventListener('paste', e => {
-  const t = e.target; if (!t.dataset || !t.dataset.quick) return;
+  const t = e.target; if (!t.dataset || !t.dataset.quick || t.dataset.multi) return;
   const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
   if (text.includes('\n')) { e.preventDefault(); addFromQuick(t.dataset.quick, text); }
 });
@@ -1038,6 +1106,7 @@ document.addEventListener('click', e => {
   if (act === 'del-group') return deleteGroup(b.dataset.gid);
   if (act === 'who') { if (opts.onWho) opts.onWho(b.dataset.gid); return; }
   if (act === 'gpick') { if (!pop.hidden && pop.dataset.for === b.dataset.for) closeMenu(); else openGroupPicker(b, b.dataset.for); return; }
+  if (act === 'quick-add') { quickCommit(b.dataset.for); return; }
   if (act === 'mic') { micToggle(b.dataset.for); return; }
   if (act === 'add-notes') { pushUndo(); const nb = newNotes(curGroup ? [curGroup] : []); S().blocks.push(nb); renderBlocks({ id: `f-${nb.id}-text` }); markDirty(); toast('Notes added. Drag the dots beside the heading to move them.'); return; }
   if (act === 'add-block') { pushUndo(); const nb = newBlock('New block', curGroup ? [curGroup] : []); S().blocks.push(nb); renderBlocks({ id: `f-${nb.id}-name` }); const el = $(`#f-${nb.id}-name`); if (el) el.select(); markDirty(); return; }

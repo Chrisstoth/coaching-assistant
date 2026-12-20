@@ -40,12 +40,40 @@ assert.equal($$('#gtabs button').length, 3, 'All groups + two group tabs')
 // typing a set into a block's add box adds it and saves through the app
 const firstBlock = api.getSession().blocks[0]
 const q = () => $(`#q-${firstBlock.id}`)   // the add box is redrawn after every change
-const type = text => { const el = q(); el.value = text; key(el, 'Enter') }
+const typeIn = text => { const el = q(); el.value = text; el.dispatchEvent(new window.Event('input', { bubbles: true })); return el }
+const type = text => { const el = typeIn(text); key(el, 'Enter'); key(el, 'Enter') }   // Enter shows the preview, Enter again adds
 type('4x50 @1:00 [16]')
 let s = api.getSession()
 assert.equal(s.blocks[0].items.length, firstBlock.items.length + 1)
 const added = s.blocks[0].items.at(-1)
 assert.deepEqual([added.reps, added.dist, added.int, added.eff], [4, 50, 60, '16'])
+
+// the add box previews first: one Enter shows it, a change starts over, the second Enter adds
+{
+  const n0 = api.getSession().blocks[0].items.length
+  let el = typeIn('2x100 @1:30')
+  assert.match($(`#qp-${firstBlock.id}`).textContent, /200 m/, 'the preview shows as you type')
+  key(el, 'Enter')
+  assert.equal(api.getSession().blocks[0].items.length, n0, 'one Enter only previews')
+  assert.match($(`#qp-${firstBlock.id}`).textContent, /Enter again to add/)
+  el = typeIn('2x100 @1:35')
+  key(el, 'Enter')
+  assert.equal(api.getSession().blocks[0].items.length, n0, 'a change since the preview means Enter only refreshes it')
+  key(el, 'Enter', { shiftKey: true })
+  assert.equal(api.getSession().blocks[0].items.length, n0, 'Shift+Enter only makes a new line')
+  assert.ok(q().value.includes('\n'))
+  q().value = '2x100 @1:35\n  1) Kick\n  2) Drill'; q().dispatchEvent(new window.Event('input', { bubbles: true }))
+  key(q(), 'Enter'); key(q(), 'Enter')
+  const it = api.getSession().blocks[0].items
+  assert.equal(it.length, n0 + 1, 'several lines add as one set with numbered lines')
+  assert.match(it.at(-1).desc, /1\) Kick 2\) Drill/)
+  assert.equal(q().value, '', 'the box is empty after adding')
+  const el2 = typeIn('3x50 @50'); el2.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
+  assert.equal(api.getSession().blocks[0].items.length, n0 + 2, 'Ctrl+Enter adds at once')
+  window.document.activeElement.blur()
+  key(window.document.body, 'z', { ctrlKey: true }); key(window.document.body, 'z', { ctrlKey: true })   // back to the one set added above
+  assert.equal(api.getSession().blocks[0].items.length, n0, 'undo takes the two added sets off')
+}
 await api.flush()
 assert.equal(saves.length, 1)
 assert.equal(totalsFor(normalizeSession(saves[0]))[0].dist, 3600)
