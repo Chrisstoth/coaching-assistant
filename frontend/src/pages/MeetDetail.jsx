@@ -1341,7 +1341,7 @@ export default function MeetDetail() {
             disabled={extractingSchedule || !scheduleFile || scheduleExtracted !== null}
             className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
           >
-            {extractingSchedule ? 'Extracting…' : scheduleExtracted ? '✓ Extracted' : 'Extract Schedule'}
+            {extractingSchedule ? 'Reading… a long schedule takes a minute or two' : scheduleExtracted ? '✓ Extracted' : 'Extract Schedule'}
           </button>
         </div>
 

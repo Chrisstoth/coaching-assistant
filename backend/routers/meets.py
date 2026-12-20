@@ -589,6 +589,9 @@ async def extract_schedule(
     else:
         schedule_data = openai_service.parse_schedule_document(schedule_content, date_context)
 
+    if not (schedule_data.get("sessions") or schedule_data.get("events")):
+        raise HTTPException(status_code=422, detail=(
+            "Couldn't read a timetable from that file. Try it again, or add the sessions by hand."))
     return {
         "events": schedule_data.get("events", []),
         "by_date": schedule_data.get("by_date", {}),

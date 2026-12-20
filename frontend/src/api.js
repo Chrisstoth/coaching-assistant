@@ -135,6 +135,21 @@ export async function whenAwake(call, { onWaking, attempts = 3 } = {}) {
 // that way is retried through the usual /api route.
 export const LIVE_BASE = import.meta.env.VITE_LIVE_API || BASE
 
+// Reading a document with AI can take over a minute (a gala schedule over three
+// weekends took 75s), longer than the Netlify relay waits (~26s), so these go
+// straight to the API server, falling back to the relay if it can't be reached.
+async function slowRequest(method, path, body = null, isFormData = false) {
+  if (LIVE_BASE !== BASE) {
+    try {
+      return await request(method, path, body, isFormData, { base: LIVE_BASE })
+    } catch (error) {
+      if (error.status) throw error
+      // Couldn't reach the server directly; try through the relay.
+    }
+  }
+  return request(method, path, body, isFormData)
+}
+
 export async function liveFetch(path, init) {
   const token = getToken()
   const headers = { 'Content-Type': 'application/json', ...(init.headers || {}) }
@@ -555,18 +570,18 @@ export const api = {
   extractSchedule: (meetId, scheduleFile) => {
     const fd = new FormData()
     fd.append('schedule_file', scheduleFile)
-    return request('POST', `/meets/${meetId}/extract-schedule`, fd, true)
+    return slowRequest('POST', `/meets/${meetId}/extract-schedule`, fd, true)
   },
   extractEntries: (meetId, entriesFile) => {
     const fd = new FormData()
     fd.append('entries_file', entriesFile)
-    return request('POST', `/meets/${meetId}/extract-entries`, fd, true)
+    return slowRequest('POST', `/meets/${meetId}/extract-entries`, fd, true)
   },
   // { html, text } as copied from the entries page in the coach's own browser
   extractEntriesFromPaste: (meetId, pasted) =>
-    request('POST', `/meets/${meetId}/extract-entries-paste`, pasted),
+    slowRequest('POST', `/meets/${meetId}/extract-entries-paste`, pasted),
   combineExtractions: (meetId, data) => {
-    return request('POST', `/meets/${meetId}/combine-extractions`, data)
+    return slowRequest('POST', `/meets/${meetId}/combine-extractions`, data)
   },
   getMeetTimetable: (meetId) => request('GET', `/meets/${meetId}/timetable`),
   createMeetSession: (meetId, data) => request('POST', `/meets/${meetId}/timetable`, data),
@@ -594,7 +609,7 @@ export const api = {
     const fd = new FormData()
     fd.append('document', document)
     if (meetId) fd.append('meet_id', String(meetId))
-    return request('POST', '/qualification-standards/extract', fd, true)
+    return slowRequest('POST', '/qualification-standards/extract', fd, true)
   },
   updateQualificationSet: (id, data) => request('PATCH', `/qualification-standards/${id}`, data),
   replaceQualificationStandards: (id, rows) => request('PUT', `/qualification-standards/${id}/standards`, rows),
