@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { deskWeekStarts, earlierSessions, isSessionNear, localDateKey, sessionEnded, weekStartKey, weeklySessionQueue } from '../sessionProximity'
@@ -65,10 +65,10 @@ function DeskMenu({ name, onCancel, onDismiss }) {
 // The up arrow: step back to sessions that have already been and gone.
 function EarlierButton({ reach, onEarlier, onHide }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <button type="button" onClick={onEarlier} className="desk-btn desk-btn--sm">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 14l6-6 6 6" /></svg>
-        {reach === 0 ? 'Earlier sessions' : 'Go back another week'}
+    <div className="flex items-center justify-between gap-3 px-0.5">
+      <button type="button" onClick={onEarlier} className="desk-quiet inline-flex items-center gap-1">
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 14l6-6 6 6" /></svg>
+        {reach === 0 ? 'Earlier sessions' : 'Another week back'}
       </button>
       {reach > 0 && <button type="button" onClick={onHide} className="desk-quiet">Hide earlier</button>}
     </div>
@@ -128,16 +128,23 @@ function SessionDesk({ sessions, earlier = [], reach = 0, onEarlier, onHideEarli
             <article key={key} data-tone={current ? 'now' : chaseRegister ? 'chase' : ready ? 'ready' : undefined} className="desk-card p-4">
               <div className="flex items-start justify-between gap-3">
                 <button type="button" onClick={() => onOpen(session)} disabled={busy} className="min-w-0 text-left flex-1">
-                  <span className="flex items-center gap-2">
-                    {current && <span className="w-2 h-2 rounded-full bg-accent-400 animate-pulse" />}
-                    <span className="text-sm font-semibold text-pool-100 truncate">{session.title || session.label || 'Session'}</span>
-                    {ready && <span className="text-[10px] font-semibold text-teal-200 bg-teal-900/45 border border-teal-700/50 rounded px-2 py-0.5 shrink-0">Ready ✓</span>}
-                    {covered && <span className="text-[10px] font-semibold text-pool-300 bg-pool-700 border border-pool-600 rounded px-2 py-0.5 shrink-0 truncate max-w-[9rem]">{session.taken_by ? `Taken by ${session.taken_by}` : 'Someone else'}</span>}
-                    {session.cycle_code && <span className="text-[10px] font-semibold text-teal-300 bg-teal-900/35 rounded px-1.5 py-0.5 shrink-0">{session.cycle_code}</span>}
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="flex items-center gap-2 min-w-0">
+                      {current && <span className="w-2 h-2 rounded-full bg-accent-400 animate-pulse shrink-0" />}
+                      <span className="text-sm font-semibold text-pool-100 truncate">{session.title || session.label || 'Session'}</span>
+                    </span>
+                    <span className="text-xs text-pool-400 whitespace-nowrap shrink-0">
+                      {[day, session.time && `${session.time}${session.end_time ? `–${session.end_time}` : ''}`].filter(Boolean).join(' · ')}
+                    </span>
                   </span>
-                  <span className="block text-xs text-pool-400 mt-1">
-                    {[day, session.time && `${session.time}${session.end_time ? `–${session.end_time}` : ''}`, session.squad].filter(Boolean).join(' · ')}
-                  </span>
+                  {(ready || covered || session.cycle_code || session.squad) && (
+                    <span className="flex items-center gap-2 mt-1.5 flex-wrap">
+                      {session.squad && <span className="text-[11px] text-pool-500">{session.squad}</span>}
+                      {ready && <span className="text-[10px] font-semibold text-teal-200 bg-teal-900/45 border border-teal-700/50 rounded px-2 py-0.5 shrink-0">Ready ✓</span>}
+                      {covered && <span className="text-[10px] font-semibold text-pool-300 bg-pool-700 border border-pool-600 rounded px-2 py-0.5 shrink-0 truncate max-w-[9rem]">{session.taken_by ? `Taken by ${session.taken_by}` : 'Someone else'}</span>}
+                      {session.cycle_code && <span className="text-[10px] font-semibold text-teal-300 bg-teal-900/35 rounded px-1.5 py-0.5 shrink-0">{session.cycle_code}</span>}
+                    </span>
+                  )}
                 </button>
                 <DeskMenu
                   name={session.title || session.label || 'session'}
@@ -653,50 +660,100 @@ function SwimmerPulseRow({ swimmer }) {
   )
 }
 
+// Squad Pulse is one page per attendance band, swiped (or tapped) between.
+const PULSE_BANDS = [
+  { key: 'high', label: '80%+', test: r => r >= 0.8, dot: 'bg-emerald-500', none: 'Nobody is at 80% or above yet.' },
+  { key: 'mid', label: '50–79%', test: r => r >= 0.5 && r < 0.8, dot: 'bg-amber-500', none: 'Nobody is between 50% and 79%.' },
+  { key: 'low', label: '10–49%', test: r => r >= 0.1 && r < 0.5, dot: 'bg-red-500/70', none: 'Nobody is between 10% and 49%.' },
+  { key: 'none', label: 'Under 10%', test: r => r < 0.1, dot: 'bg-pool-500', none: 'Nobody is under 10%.' },
+]
+
+function pulseBands(pulse) {
+  const established = pulse.filter(sw => sw.attendance_state === 'established')
+  const bands = PULSE_BANDS.map(band => ({
+    ...band,
+    swimmers: established.filter(sw => band.test(sw.sessions_expected > 0 ? sw.sessions_attended / sw.sessions_expected : 0)),
+  }))
+  const building = pulse.filter(sw => sw.attendance_state !== 'established')
+  if (building.length) {
+    bands.push({ key: 'building', label: 'Building', dot: 'bg-teal-400', swimmers: building,
+      none: '', note: 'A percentage shows once a swimmer has 4 recorded sessions.' })
+  }
+  return bands
+}
+
 function SquadPulse({ pulse }) {
-  const [expanded, setExpanded] = useState(false)
   const PREVIEW = 6
-  const visible = expanded ? pulse : pulse.slice(0, PREVIEW)
-  const hasMore = pulse.length > PREVIEW
+  const bands = pulseBands(pulse)
+  const [index, setIndex] = useState(0)
+  const [expanded, setExpanded] = useState({})
+  const scroller = useRef(null)
+  const pages = useRef([])
+  const [height, setHeight] = useState(undefined)
+
+  // The box is as tall as the page showing, not the tallest page.
+  useLayoutEffect(() => {
+    const page = pages.current[index]
+    if (page) setHeight(page.offsetHeight)
+  }, [index, expanded, pulse])
+
+  const go = i => {
+    const el = scroller.current
+    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' })
+    setIndex(i)
+  }
+  const onScroll = () => {
+    const el = scroller.current
+    if (!el || !el.clientWidth) return
+    const i = Math.round(el.scrollLeft / el.clientWidth)
+    if (i !== index) setIndex(i)
+  }
 
   return (
     <section>
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex items-center justify-between mb-2">
         <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wider">Squad Pulse</h2>
         <Link to="/swimmers" className="text-xs text-pool-500 hover:text-pool-300">Full squad →</Link>
       </div>
 
-      {/* Legend */}
-      <div className="flex items-center gap-3 mb-2 px-0.5">
-        <span className="text-[10px] text-pool-600">Attendance % shown after 4 recorded sessions</span>
-        <div className="flex gap-1 items-center">
-          <div className="w-1.5 h-2.5 rounded-sm bg-emerald-500" />
-          <span className="text-[10px] text-pool-600">≥80%</span>
-        </div>
-        <div className="flex gap-1 items-center">
-          <div className="w-1.5 h-2.5 rounded-sm bg-amber-500" />
-          <span className="text-[10px] text-pool-600">50–79%</span>
-        </div>
-        <div className="flex gap-1 items-center">
-          <div className="w-1.5 h-2.5 rounded-sm bg-red-500/70" />
-          <span className="text-[10px] text-pool-600">&lt;50%</span>
-        </div>
-      </div>
-
-      <div className="desk-card desk-divide px-4 py-1">
-        {visible.map(sw => (
-          <SwimmerPulseRow key={sw.id} swimmer={sw} />
+      <div className="flex gap-1.5 mb-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }} role="tablist" aria-label="Attendance">
+        {bands.map((band, i) => (
+          <button key={band.key} role="tab" aria-selected={i === index} onClick={() => go(i)}
+            className={`shrink-0 flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md border transition-colors ${
+              i === index ? 'border-accent-500 text-pool-100 bg-pool-800' : 'border-pool-700 text-pool-400'}`}>
+            <span className={`w-1.5 h-2.5 rounded-sm ${band.dot}`} />
+            {band.label}
+            <span className="text-pool-500 font-normal">{band.swimmers.length}</span>
+          </button>
         ))}
       </div>
 
-      {hasMore && (
-        <button
-          onClick={() => setExpanded(e => !e)}
-          className="w-full mt-1.5 text-xs text-pool-500 hover:text-pool-300 py-1.5 transition-colors"
-        >
-          {expanded ? '↑ Show less' : `↓ Show ${pulse.length - PREVIEW} more`}
-        </button>
-      )}
+      <div ref={scroller} onScroll={onScroll}
+        className="flex items-start overflow-x-auto overflow-y-hidden snap-x snap-mandatory"
+        style={{ scrollbarWidth: 'none', height }}>
+        {bands.map((band, bandIndex) => {
+          const open = expanded[band.key]
+          const shown = open ? band.swimmers : band.swimmers.slice(0, PREVIEW)
+          return (
+            <div key={band.key} ref={el => { pages.current[bandIndex] = el }} className="w-full shrink-0 snap-center px-0.5">
+              {band.note && <p className="text-[10px] text-pool-500 mb-1.5 px-0.5">{band.note}</p>}
+              {band.swimmers.length === 0 ? (
+                <div className="desk-card px-4 py-4"><p className="text-xs text-pool-500">{band.none}</p></div>
+              ) : (
+                <div className="desk-card desk-divide px-4 py-1">
+                  {shown.map(sw => <SwimmerPulseRow key={sw.id} swimmer={sw} />)}
+                </div>
+              )}
+              {band.swimmers.length > PREVIEW && (
+                <button onClick={() => setExpanded(e => ({ ...e, [band.key]: !open }))}
+                  className="w-full mt-1.5 text-xs text-pool-500 hover:text-pool-300 py-1.5 transition-colors">
+                  {open ? '↑ Show less' : `↓ Show ${band.swimmers.length - PREVIEW} more`}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }
@@ -1107,6 +1164,23 @@ function AssistantInboxPreview({ inbox }) {
   )
 }
 
+// "Session · Today" says nothing: name the session by what it was and when.
+const GENERIC_TITLES = new Set(['', 'session', 'training'])
+function debriefTitle(item) {
+  const title = String(item.title || '').trim()
+  const named = !GENERIC_TITLES.has(title.toLowerCase())
+  const day = item.date ? new Date(`${item.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long' }) : ''
+  const hour = item.start_time ? Number(String(item.start_time).slice(0, 2)) : null
+  const part = hour === null ? '' : hour < 12 ? 'AM' : 'PM'
+  return named ? title : [day, part, item.squad].filter(Boolean).join(' ') || 'Session'
+}
+function debriefWhen(item) {
+  const day = item.date ? new Date(`${item.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : ''
+  const time = item.start_time ? String(item.start_time).slice(0, 5) : ''
+  const ago = item.days_since === 0 ? 'today' : item.days_since === 1 ? 'yesterday' : `${item.days_since} days ago`
+  return [day, time, ago].filter(Boolean).join(' · ')
+}
+
 function SessionDebriefPrompts({ items, onSkip, busyKey }) {
   if (!items.length) return null
 
@@ -1121,9 +1195,9 @@ function SessionDebriefPrompts({ items, onSkip, busyKey }) {
           <div key={item.session_id} className="px-4 py-3">
             <div className="flex items-center gap-3">
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-pool-100 truncate">{item.title}</p>
+                <p className="text-sm font-medium text-pool-100 truncate">{debriefTitle(item)}</p>
                 <p className="text-xs text-pool-400 mt-0.5">
-                  {item.days_since === 0 ? 'Today' : item.days_since === 1 ? 'Yesterday' : `${item.days_since} days ago`}
+                  {debriefWhen(item)}
                   {` · ${item.attended} swimmer${item.attended === 1 ? '' : 's'}`}
                 </p>
               </div>
@@ -1640,12 +1714,12 @@ export default function Dashboard() {
   return (
     <div className="p-4 space-y-5">
 
-      {/* Date + greeting */}
-      <div className="pt-1">
+      {/* Date on the left, the greeting on the right */}
+      <div className="pt-1 flex items-baseline justify-between gap-3">
         <p className="text-pool-400 text-sm">
           {today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
         </p>
-        <h1 className="text-xl font-bold tracking-tight mt-0.5">
+        <h1 className="text-xl font-bold tracking-tight">
           {today.getHours() < 12 ? 'Morning' : today.getHours() < 17 ? 'Afternoon' : 'Evening'}
         </h1>
       </div>

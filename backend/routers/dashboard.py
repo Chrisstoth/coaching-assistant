@@ -311,8 +311,10 @@ def sessions_awaiting_debrief(db: DBSession = Depends(get_db)):
             continue
         items.append({
             "session_id": session.id,
-            "title": session.title or "Session",
+            "title": session.title or (session.pool_slot.label if session.pool_slot else None) or "Session",
             "date": str(session.date),
+            "start_time": session.start_time,
+            "squad": session.squad,
             "days_since": (today - session.date).days,
             "attended": attended,
         })
