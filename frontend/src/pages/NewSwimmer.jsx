@@ -197,7 +197,7 @@ export default function NewSwimmer() {
                         type="button"
                         onClick={() => toggleEvent(key)}
                         className={`rounded-lg px-3 py-2 text-xs font-medium w-24 text-left transition-colors ${
-                          entry ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-400'
+                          entry ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-400'
                         }`}
                       >
                         {dist}m
@@ -244,7 +244,7 @@ export default function NewSwimmer() {
               className={`flex-1 rounded-lg py-2 text-xs font-medium transition-colors ${
                 form.course_bias === value
                   ? value.includes('scm') ? 'bg-blue-700 text-white'
-                    : value === 'neutral' ? 'bg-pool-500 text-white'
+                    : value === 'neutral' ? 'bg-pool-500 text-pool-100'
                     : 'bg-orange-700 text-white'
                   : 'bg-pool-700 text-pool-400'
               }`}
@@ -289,7 +289,7 @@ export default function NewSwimmer() {
       <button
         onClick={save}
         disabled={saving || !form.name.trim()}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3.5 font-semibold text-sm"
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3.5 font-semibold text-sm"
       >
         {saving ? (form.historical_background ? 'Creating + building AI history...' : 'Creating...') : 'Add Swimmer'}
       </button>

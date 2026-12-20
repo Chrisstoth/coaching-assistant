@@ -43,7 +43,7 @@ function SlotForm({ form, setForm }) {
           <button
             key={c}
             onClick={() => setForm({ ...form, course: c })}
-            className={`flex-1 py-2.5 transition-colors ${form.course === c ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-400'}`}
+            className={`flex-1 py-2.5 transition-colors ${form.course === c ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-400'}`}
           >
             {c === 'SCM' ? 'SC (25m)' : 'LC (50m)'}
           </button>
@@ -186,7 +186,7 @@ function EditSheet({ slot, swimmers, onClose, onSaved, onDeleted }) {
           <button
             onClick={save}
             disabled={saving}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 text-sm font-semibold"
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 text-sm font-semibold"
           >
             {saving ? 'Saving…' : 'Save Changes'}
           </button>
@@ -319,7 +319,7 @@ export default function Schedule() {
         </div>
         <button
           onClick={() => setShowAdd(!showAdd)}
-          className="bg-accent-600 text-white rounded px-4 py-1.5 text-sm font-semibold"
+          className="bg-accent-600 text-on-accent rounded px-4 py-1.5 text-sm font-semibold"
         >
           {showAdd ? 'Cancel' : '+ Add slot'}
         </button>
@@ -332,7 +332,7 @@ export default function Schedule() {
           <button
             onClick={addSlot}
             disabled={saving}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
           >
             {saving ? 'Adding…' : 'Add Session Slot'}
           </button>

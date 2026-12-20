@@ -104,6 +104,7 @@ def _apply_migrations():
 
         if "session_presentation_settings" in insp.get_table_names():
             add_col("session_presentation_settings", "effort_scale", "VARCHAR")
+            add_col("session_presentation_settings", "club_colour", "VARCHAR")
             add_col("session_presentation_settings", "import_roots", "JSON")
             add_col("session_presentation_settings", "custom_scales", "JSON")
             add_col("session_presentation_settings", "hidden_scales", "JSON")

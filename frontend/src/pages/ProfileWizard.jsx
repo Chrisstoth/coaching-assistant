@@ -216,7 +216,7 @@ function FoundationDraftReview({ draft, saving, onSave, onCancel }) {
         </section>
       ))}
 
-      <div className="sticky bottom-0 bg-pool-950/95 border-t border-pool-700 py-3 space-y-2">
+      <div className="sticky bottom-0 bg-pool-900/95 border-t border-pool-700 py-3 space-y-2">
         <p className="text-[10px] text-pool-500 text-center">
           {filled}/9 fields ready · {9 - filled} will remain to cover
         </p>
@@ -693,7 +693,7 @@ export default function ProfileWizard() {
   const canSave = (readySignalled || (messages.length >= 6 && messages.at(-1)?.role === 'assistant')) && !saved
 
   return (
-    <div className="fixed inset-0 bg-pool-950 flex flex-col max-w-lg mx-auto">
+    <div className="fixed inset-0 bg-pool-900 flex flex-col max-w-lg mx-auto">
       {/* Header */}
       <header className="flex items-center justify-between px-4 h-14 border-b border-pool-700/60 shrink-0">
         <button
@@ -719,7 +719,7 @@ export default function ProfileWizard() {
             saved
               ? 'bg-green-800/50 text-green-400'
               : canSave
-              ? `bg-accent-600 text-white hover:bg-accent-500 ${readySignalled ? 'animate-pulse' : ''}`
+              ? `bg-accent-600 text-on-accent hover:bg-accent-500 ${readySignalled ? 'animate-pulse' : ''}`
               : 'text-pool-600 cursor-not-allowed'
           }`}
         >
@@ -763,7 +763,7 @@ export default function ProfileWizard() {
                 type="button"
                 onClick={prepareExistingDraft}
                 disabled={drafting}
-                className="w-full bg-accent-600 hover:bg-accent-500 disabled:opacity-50 rounded-xl py-3 text-sm font-semibold"
+                className="w-full bg-accent-600 text-on-accent hover:bg-accent-500 disabled:opacity-50 rounded-xl py-3 text-sm font-semibold"
               >
                 {drafting ? 'Preparing carry-over…' : 'Carry over existing profile evidence'}
               </button>
@@ -774,7 +774,7 @@ export default function ProfileWizard() {
                 type="button"
                 onClick={startByVoice}
                 disabled={drafting}
-                className={`rounded-xl py-3 px-2 text-sm font-semibold disabled:opacity-50 ${swimmer?.profile_status?.has_profile ? 'border border-pool-600 text-pool-200' : 'bg-accent-600 text-white'}`}
+                className={`rounded-xl py-3 px-2 text-sm font-semibold disabled:opacity-50 ${swimmer?.profile_status?.has_profile ? 'border border-pool-600 text-pool-200' : 'bg-accent-600 text-on-accent'}`}
               >
                 Talk it through
                 <span className="block text-[10px] font-normal opacity-80 mt-0.5">
@@ -870,7 +870,7 @@ export default function ProfileWizard() {
               )}
               <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                 m.role === 'user'
-                  ? 'bg-accent-700 text-white rounded-br-sm'
+                  ? 'bg-accent-700 text-on-accent rounded-br-sm'
                   : 'bg-pool-700 text-pool-200 rounded-bl-sm'
               }`}>
                 {askingFor && (
@@ -978,7 +978,7 @@ export default function ProfileWizard() {
               type="button"
               onClick={toggleVoice}
               className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded border transition-colors ${
-                voiceOn ? 'bg-accent-600 border-accent-500 text-white' : 'border-pool-600 text-pool-400'
+                voiceOn ? 'bg-accent-600 border-accent-500 text-on-accent' : 'border-pool-600 text-pool-400'
               }`}
               aria-pressed={voiceOn}
             >
@@ -1091,9 +1091,9 @@ export default function ProfileWizard() {
             <button
               onClick={send}
               disabled={!input.trim() || sending || pendingReply}
-              className="shrink-0 w-8 h-8 flex items-center justify-center rounded-full bg-accent-600 disabled:opacity-40 transition-opacity"
+              className="shrink-0 w-8 h-8 flex items-center justify-center rounded-full bg-accent-600 text-on-accent disabled:opacity-40 transition-opacity"
             >
-              <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <svg className="w-4 h-4 text-on-accent" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 10.5 7.5-7.5m0 0 7.5 7.5M12 3v18" />
               </svg>
             </button>

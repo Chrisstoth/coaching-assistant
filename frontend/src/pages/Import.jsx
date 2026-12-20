@@ -41,7 +41,7 @@ export default function Import() {
             key={t.id}
             onClick={() => { setTab(t.id); setResult(null) }}
             className={`py-2 rounded-lg text-sm font-medium transition-colors ${
-              tab === t.id ? 'bg-accent-600 text-white' : 'text-pool-400'
+              tab === t.id ? 'bg-accent-600 text-on-accent' : 'text-pool-400'
             }`}
           >
             {t.label}
@@ -155,7 +155,7 @@ function FoundationProfileImport({ setResult }) {
             <p className="text-[11px] text-pool-500 mt-1">Canonical Profile Builder JSON</p>
           </label>
           <button onClick={review} disabled={!file || loading}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 text-sm font-semibold">
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 text-sm font-semibold">
             {loading ? 'Checking profiles…' : 'Review profile matches'}
           </button>
         </>
@@ -189,7 +189,7 @@ function FoundationProfileImport({ setResult }) {
           <div className="flex gap-2">
             <button onClick={() => { setPreview(null); setSelected([]) }} className="flex-1 border border-pool-600 rounded-xl py-2.5 text-sm font-semibold">Choose another</button>
             <button onClick={confirm} disabled={saving || selected.length === 0}
-              className="flex-[1.4] bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
+              className="flex-[1.4] bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
               {saving ? 'Importing…' : `Import ${selected.length} profile${selected.length === 1 ? '' : 's'}`}
             </button>
           </div>
@@ -217,7 +217,7 @@ function CombinedImport({ setResult, setLoading, loading }) {
               key={option.id}
               onClick={() => { setMode(option.id); setResult(null) }}
               className={`py-2 rounded-lg text-sm font-medium transition-colors ${
-                mode === option.id ? 'bg-accent-600 text-white' : 'text-pool-400'
+                mode === option.id ? 'bg-accent-600 text-on-accent' : 'text-pool-400'
               }`}
             >
               {option.label}
@@ -280,7 +280,7 @@ function ClubResultsImport({ setResult, setLoading, loading }) {
       <button
         onClick={submit}
         disabled={loading || !file}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
       >
         {loading ? 'Importing club results…' : 'Import Club Results'}
       </button>
@@ -428,7 +428,7 @@ function SquadWorkbookImport({ setResult, setLoading, loading }) {
       <button
         onClick={submit}
         disabled={loading || !file || !squad.trim()}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
       >
         {loading ? 'Importing squad + times…' : 'Import Combined Workbook'}
       </button>
@@ -484,7 +484,7 @@ function RosterImport({ setResult, setLoading, loading }) {
       <button
         onClick={submit}
         disabled={loading || !file}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
       >
         {loading ? 'Importing...' : 'Import Squad'}
       </button>
@@ -620,7 +620,7 @@ function CSVImport({ setResult, setLoading, loading }) {
       <button
         onClick={submit}
         disabled={loading || !rows.length}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
       >
         {loading ? 'Importing…' : rows.length ? `Import ${rows.length} file${rows.length > 1 ? 's' : ''}` : 'Import Times'}
       </button>
@@ -826,7 +826,7 @@ function ExcelImport({ setResult, setLoading, loading, importContext }) {
         <button
           onClick={extract}
           disabled={loading || !file}
-          className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+          className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
         >
           {loading ? 'Extracting…' : 'Extract & Review'}
         </button>
@@ -1018,7 +1018,7 @@ function ExcelImport({ setResult, setLoading, loading, importContext }) {
                 onClick={() => setGroupCount(count)}
                 className={`rounded-lg border px-2 py-2 text-xs font-semibold ${
                   Object.keys(draft.groups || {}).length === count
-                    ? 'bg-accent-700 border-accent-500 text-white'
+                    ? 'bg-accent-700 border-accent-500 text-on-accent'
                     : 'bg-pool-700 border-pool-600 text-pool-300'
                 }`}
               >
@@ -1048,7 +1048,7 @@ function ExcelImport({ setResult, setLoading, loading, importContext }) {
         <button
           onClick={save}
           disabled={saving || blocked}
-          className="flex-1 bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+          className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
         >
           {saving ? 'Saving…' : 'Save & Open Register'}
         </button>
@@ -1201,7 +1201,7 @@ function PhotoImport({ setResult, setLoading, loading, plannedSessions }) {
         <button
           onClick={extractFromPhotos}
           disabled={loading || files.length === 0}
-          className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+          className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
         >
           {loading ? 'Extracting...' : `Extract from ${files.length} Photo${files.length !== 1 ? 's' : ''}`}
         </button>
@@ -1276,7 +1276,7 @@ function PhotoImport({ setResult, setLoading, loading, plannedSessions }) {
         </button>
         <button
           onClick={proceedToSessionSelection}
-          className="flex-1 bg-accent-600 rounded-xl py-3 font-semibold text-sm"
+          className="flex-1 bg-accent-600 text-on-accent rounded-xl py-3 font-semibold text-sm"
         >
           Next
         </button>
@@ -1337,7 +1337,7 @@ function PhotoImport({ setResult, setLoading, loading, plannedSessions }) {
           <button
             onClick={createOrUpdateSession}
             disabled={creatingSession}
-            className="flex-1 bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
+            className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm"
           >
             {creatingSession ? 'Saving...' : 'Continue to Register'}
           </button>

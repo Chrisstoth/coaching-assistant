@@ -199,7 +199,7 @@ function Editor({ start, onCancel, onSave }) {
       {err && <p className="text-xs text-red-300">{err}</p>}
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={onCancel} className="px-3 py-1.5 text-sm text-pool-300">Cancel</button>
-        <button type="button" onClick={save} disabled={busy} className="px-3 py-1.5 text-sm rounded-lg bg-accent-600 text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save scale'}</button>
+        <button type="button" onClick={save} disabled={busy} className="px-3 py-1.5 text-sm rounded-lg bg-accent-600 text-on-accent disabled:opacity-50">{busy ? 'Saving…' : 'Save scale'}</button>
       </div>
     </div>
   )

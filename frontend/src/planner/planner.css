@@ -2,16 +2,27 @@
    LaneWatch look the rest of the app uses (Oxanium, the pool greys and the
    family blue), squared off like Home's Session Desk (see the end of this file). */
 .sp {
-  --bg:#121212; --surface:#1e1e1e; --surface-2:#2c2c2c; --ink:#e9ebed; --muted:#aeb3b9; --faint:#7f858c;
-  --line:#333333; --line-2:#262626; --accent:#2196f3; --accent-2:#0d2c49; --accent-ink:#ffffff; --accent-soft:#64b5f6; --accent-label:#90caf9;
-  --m0:#5D6873; --m1:#B98F27; --m2:#2F8A80; --m3:#89597C; --moff:#2B323A;
+  --bg:#faf9f6; --surface:#ffffff; --surface-2:#f3f1ec; --ink:#1d1d22; --muted:#55555c; --faint:#8a8a90;
+  --line:#e2ded6; --line-2:#ece9e2; --accent:rgb(var(--accent-500)); --accent-2:rgb(var(--accent-950)); --accent-ink:rgb(var(--on-accent)); --accent-soft:rgb(var(--accent-400));
+  --m0:#5D6873; --m1:#B98F27; --m2:#2F8A80; --m3:#89597C; --moff:#e7e4dd;
+  --sh-hol:rgba(16,16,20,.05); --sh-exam:rgba(139,108,201,.14); --sh-camp:rgba(58,143,208,.14); --sh-alt:rgba(16,16,20,.025);
+  --good:#1f8a4c; --good-bg:#e6f4ec; --warn:#b26a00; --warn-bg:#fdf1dc; --bad:#b3261e; --reg:#1e6bb8; --reg-bg:#e2f1fd; --aer:#c0435a; --ana:#6d4fb8; --spd:#a77d10;
+  --soft-bg:rgba(16,16,20,.03); --soft-line:#dcd8cf; --soft-line-hi:#c9c4b9; --field-line:#d6d1c7; --dash-line:#cfcac0; --tick-line:rgba(16,16,20,.3); --now-bg:rgb(var(--accent-950)); --now-line:rgb(var(--accent-500) / .35); --accent-label:rgb(var(--accent-400));
+  --shadow:none;
+  --f-display:"Montserrat",system-ui,sans-serif;
+  --f-body:"Montserrat",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --f-data:"Oxanium",system-ui,sans-serif;
+  background: transparent; color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; min-height: 100%;
+}
+/* Dark mode (the app's sun/moon button, or the phone's setting). */
+:root[data-mode="dark"] .sp {
+  --bg:#111116; --surface:#1e1e26; --surface-2:#2a2a33; --ink:#e9ebed; --muted:#aeb3b9; --faint:#7f858c;
+  --line:#33333d; --line-2:#26262e;
+  --moff:#2B323A;
   --sh-hol:rgba(210,220,230,.06); --sh-exam:rgba(160,130,225,.13); --sh-camp:rgba(80,160,225,.14); --sh-alt:rgba(255,255,255,.02);
   --good:#58C98A; --good-bg:#16301F; --warn:#F0B44C; --warn-bg:#33270F; --bad:#F2786B; --reg:#7DB3F0; --reg-bg:#15263A; --aer:#D9677A; --ana:#9575D6; --spd:#D9A52A;
-  --shadow:none;
-  --f-display:"Oxanium",system-ui,sans-serif;
-  --f-body:"Oxanium",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
-  --f-data:"Oxanium",system-ui,sans-serif;
-  color-scheme: dark; background: transparent; color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; min-height: 100%;
+  --soft-bg:rgba(255,255,255,.035); --soft-line:rgba(255,255,255,.1); --soft-line-hi:rgba(255,255,255,.16); --field-line:rgba(255,255,255,.12); --dash-line:rgba(255,255,255,.14); --tick-line:rgba(255,255,255,.3); --now-bg:linear-gradient(180deg,rgb(var(--accent-800) / .42),rgb(var(--accent-900) / .36)); --now-line:rgb(var(--accent-400) / .35); --accent-label:rgb(var(--accent-300));
+  color-scheme: dark;
 }
 /* Layout: a season "pool" read left to right — one lane per branch, weeks as columns; summary above, editor below. */
 .sp, .sp *{box-sizing:border-box}
@@ -21,7 +32,7 @@
 .sp button{min-height:0;min-width:0}
 .sp .app{padding-left:16px;padding-right:16px;padding-block:0 40px;max-width:1600px;margin:0 auto}
 /* One slim bar: the four tabs, then save status, undo, redo and saved versions. */
-.sp .top{margin:0 -16px;padding:0 10px 0 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.sp .top{margin:0 -16px;padding:0 10px 0 16px;border-bottom:1px solid var(--rule)}
 .sp .top-row{display:flex;align-items:center;gap:2px}
 .sp .mark{display:none}
 .sp .title{min-width:0;padding:4px 0 2px}
@@ -35,7 +46,7 @@
 .sp .status:not([data-s="error"]){font-size:0;gap:0}
 .sp .btn{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:7px 14px;cursor:pointer;font-weight:600;font-size:13px;white-space:nowrap;color:var(--ink)}
 .sp .btn:hover{border-color:var(--faint)} .sp .btn:focus-visible,.sp .tab:focus-visible,.sp select:focus-visible,.sp input:focus-visible,.sp textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.sp .btn.primary{background:#1e88e5;border-color:#1e88e5;color:var(--accent-ink)}
+.sp .btn.primary{background:rgb(var(--accent-600));border-color:rgb(var(--accent-600));color:var(--accent-ink)}
 .sp .btn.ghost{background:transparent}
 .sp .btn.sm{padding:4px 11px;font-size:12px}
 .sp .btn.icon{border:0;background:transparent;padding:0;width:36px;height:36px;display:inline-grid;place-items:center;color:var(--muted)}
@@ -56,7 +67,7 @@
 .sp .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .sp .toolbar .grow{flex:1;min-width:0}
 .sp .focusbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.sp select.inp,.sp input.inp,.sp textarea.inp{border:1px solid #444;background:var(--surface-2);border-radius:8px;padding:7px 10px;min-width:0;max-width:100%}
+.sp select.inp,.sp input.inp,.sp textarea.inp{border:1px solid var(--field-line);background:var(--surface-2);border-radius:8px;padding:7px 10px;min-width:0;max-width:100%}
 .sp textarea.inp{width:100%;resize:vertical;min-height:58px}
 .sp .focus-banner{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-left:4px solid var(--b,var(--accent))}
 .sp .focus-banner b{font-family:var(--f-display);font-size:20px;font-weight:700}
@@ -298,7 +309,7 @@
 .sp .swc:hover{border-color:var(--line)}
 .sp .bcard{border-top-width:3px}
 .sp .detail{scroll-margin-top:64px}
-.sp #tip{background:#2c2c2c;color:var(--ink);border:1px solid #444;border-radius:10px}
+.sp #tip{background:var(--surface-2);color:var(--ink);border:1px solid var(--field-line);border-radius:10px}
 
 /* Names column: a button in its corner switches between full names and a narrow strip. */
 .sp .lab-head{align-items:center}
@@ -323,20 +334,20 @@
 /* ---- Squared off, like Home's Session Desk ----
    Squared cards on a soft shadow, square buttons and chips, and no thick coloured
    bars along card edges: a group's colour shows as a small square by its name. */
-.sp .card{border-radius:6px;background:linear-gradient(180deg,rgba(38,38,40,.78),rgba(26,26,28,.72));border:1px solid rgba(255,255,255,.07);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 2px 4px rgba(0,0,0,.35),0 12px 28px -10px rgba(0,0,0,.75)}
-.sp .tool{border-radius:4px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
+.sp .card{border-radius:6px;background:var(--desk-bg);border:1px solid var(--desk-line);
+  box-shadow:var(--desk-shadow)}
+.sp .tool{border-radius:4px;background:var(--soft-bg);border:1px solid var(--rule)}
 .sp .stile,.sp .nkey .lv,.sp details.tplcard,.sp .awrow,.sp .goalrow,.sp .bc-macros div,.sp .gtrack,.sp .sheet-prev{border-radius:4px}
 .sp .swc{border-radius:4px}
-.sp select.inp,.sp input.inp,.sp textarea.inp{border-radius:4px;border-color:rgba(255,255,255,.12)}
+.sp select.inp,.sp input.inp,.sp textarea.inp{border-radius:4px;border-color:var(--field-line)}
 .sp #tip{border-radius:4px}
 
 /* buttons and chips: square, firm, no pills */
-.sp .btn{border-radius:5px;background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
-.sp .btn:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16)}
+.sp .btn{border-radius:5px;background:var(--soft-bg);border-color:var(--soft-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.sp .btn:hover{background:var(--rule);border-color:var(--soft-line-hi)}
 .sp .btn:active{transform:translateY(1px)}
 .sp .btn.sm{border-radius:4px}
-.sp .btn.primary{background:linear-gradient(180deg,#2a95ea,#1873c8);border-color:rgba(144,202,249,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.sp .btn.primary{background:linear-gradient(180deg,rgb(var(--accent-500)),rgb(var(--accent-700)));border-color:rgb(var(--accent-300) / .35);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
 .sp .btn.ghost,.sp .btn.icon{background:transparent;box-shadow:none}
 .sp .btn.icon{border-radius:4px}
 .sp .btn[data-armed="1"]{background:var(--bad);border-color:var(--bad)}
@@ -344,8 +355,8 @@
 .sp .vbadge{border-radius:3px}
 
 /* no coloured bars along card edges */
-.sp .bcard,.sp .qcard,.sp .scol{border-top:1px solid rgba(255,255,255,.07)}
-.sp .focus-banner{border-left:1px solid rgba(255,255,255,.07)}
+.sp .bcard,.sp .qcard,.sp .scol{border-top:1px solid var(--rule)}
+.sp .focus-banner{border-left:1px solid var(--rule)}
 .sp .awrow,.sp .goalrow{border-left:1px solid var(--line)}
 /* ...the group's colour is a small square by its name instead */
 .sp .bc-head b::before,.sp .scol h3::before,.sp .qcard h2::before,.sp .focus-banner>div>b:first-child::before{
@@ -365,7 +376,7 @@
 /* Touch screens: the padlock in the top bar, and pinch-zoom (the page allows it here). */
 .sp .lockbtn{display:inline-flex;align-items:center;gap:5px;margin-right:4px;padding:5px 10px 5px 8px;font-size:12px;font-weight:600;color:var(--muted);background:transparent;border:1px solid var(--line)}
 .sp .lockbtn svg{width:16px;height:16px}
-.sp .lockbtn[aria-pressed="true"]{color:#fff;background:var(--accent);border-color:var(--accent)}
+.sp .lockbtn[aria-pressed="true"]{color:rgb(var(--on-accent));background:var(--accent);border-color:var(--accent)}
 /* iOS zooms in on any box under 16px when it's tapped; now that pinch-zoom is on, keep boxes at 16px. */
 @media (pointer:coarse){.sp input:not([type="checkbox"]):not([type="radio"]),.sp select,.sp textarea{font-size:16px}}
 

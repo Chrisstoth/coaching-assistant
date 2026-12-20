@@ -80,7 +80,7 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
       <div className="flex gap-1.5 flex-wrap">
         {[['squad', 'Whole squad'], ['group', 'One training group'], ['camp', 'A camp'], ['swimmer', 'Select swimmers']].map(([k, t]) => (
           <button key={k} onClick={() => setKind(k)}
-            className={`rounded px-3 py-1.5 font-semibold ${kind === k ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>{t}</button>
+            className={`rounded px-3 py-1.5 font-semibold ${kind === k ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{t}</button>
         ))}
       </div>
       {kind === 'group' && (
@@ -103,7 +103,7 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
               const on = picked.includes(String(s.id))
               return (
                 <button key={s.id} type="button" aria-pressed={on} onClick={() => toggle(String(s.id))}
-                  className={`rounded px-2.5 py-1.5 border ${on ? 'bg-accent-600 border-accent-600 text-white font-semibold' : 'bg-pool-700 border-pool-600 text-pool-300'}`}>
+                  className={`rounded px-2.5 py-1.5 border ${on ? 'bg-accent-600 border-accent-600 text-on-accent font-semibold' : 'bg-pool-700 border-pool-600 text-pool-300'}`}>
                   {on ? '✓ ' : ''}{s.name}
                 </button>
               )
@@ -119,7 +119,7 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
       <div className="flex gap-2 justify-end">
         <button onClick={onClose} className="px-3 py-1.5 text-pool-400">Cancel</button>
         <button onClick={save} disabled={busy || (kind === 'group' && !groupId) || (kind === 'swimmer' && !chosen.length)}
-          className="px-3 py-1.5 rounded bg-accent-600 text-white font-semibold disabled:opacity-40">Save</button>
+          className="px-3 py-1.5 rounded bg-accent-600 text-on-accent font-semibold disabled:opacity-40">Save</button>
       </div>
     </div>
   )
@@ -388,6 +388,7 @@ function Builder({ id }) {
       pinTop: 48, // the app's fixed header (h-12): poolside group buttons pin below it
       brand: club.name || 'Session Builder',
       logo: club.logo || null,
+      pdfAccent: club.colour || null,
       pdfHeader: `${squad ? squad + ' · ' : ''}Session plan`,
       pdfFooter: `${club.name ? club.name + ' ' : ''}Session Builder`,
       save: s => api.saveBuilderSession(payload.id, s),
@@ -453,7 +454,7 @@ function Builder({ id }) {
         <>
           <p className="builder-gut py-1.5 bg-pool-900 border-b border-pool-800 text-xs text-pool-400">Tap a set to note something about it, or use + Note.</p>
           <button type="button" onClick={() => openNote(null)}
-            className="fixed bottom-20 right-4 z-40 rounded bg-accent-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-black/40">
+            className="fixed bottom-20 right-4 z-40 rounded bg-accent-600 px-5 py-3 text-sm font-semibold text-on-accent shadow-lg shadow-black/40">
             + Note
           </button>
         </>
@@ -507,7 +508,7 @@ function Builder({ id }) {
           <div className="flex gap-2 justify-end">
             <button onClick={() => setJess(false)} className="px-3 py-1.5 text-pool-400">Cancel</button>
             <button onClick={draftWithJess} disabled={!brief.trim() || drafting === 'Jess is writing…'}
-              className="px-3 py-1.5 rounded bg-accent-600 text-white font-semibold disabled:opacity-40">{drafting === 'Jess is writing…' ? 'Jess is writing…' : 'Write it'}</button>
+              className="px-3 py-1.5 rounded bg-accent-600 text-on-accent font-semibold disabled:opacity-40">{drafting === 'Jess is writing…' ? 'Jess is writing…' : 'Write it'}</button>
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@
    rounds as lane-rope brackets. From the Session Builder artifact; the header and
    footer text and the logo now come from the club's settings. */
 import { DIST_END, DKW, EFF_ORDER, EFF_STOPS, EFF_SYS, EFF_SYSTEMS, GROUP_COLORS, NUMW, NUMWORD, PART_LINE, PURE_TIME, RX_DIST, RX_PREFIX, RX_REPS, RX_ROUND, RX_SENDOFF, RX_STRONG, SET_START, T_R, T_SO, Z, addPart, appliesTo, avgEff, blockGroupNames, blockStarts, buildDesc, canonOf, capFirst, cellText, clamp, clockAdd, clockMins, cloneWithNewIds, descParts, displayTitle, effAvgText, effFromCanon, effHSL, effSys, effToCanon, esc, expandSeq, extractTiming, fmtDist, fmtTime, groupColor, groupLabel, groupName, hasNoteText, hasTiming, hexRgb, hoistFirstTiming, isBlankLine, isNoteLine, isTalkLine, itemsToText, lineText, lineTiming, looksSpoken, lumOf, matchParen, mergeTiming, newBlock, newLine, newNotes, newRound, nodeStats, normalizeDictation, normalizeSession, parseEffort, parseLineNodes, parseRest, parseSetLine, parseText, parseTime, parseTimingCell, partTimings, partsNote, perRep, plainDesc, restLabel, restShort, sendoffText, sessionForGroup, sessionGroups, sessionText, setEffSys, slotSeconds, splitSets, statsOf, timeText, timingMode, timingToken, totalsFor, uid, wordsToDigits, zoneFor } from './core.js'
+import { paperColours } from '../clubTheme.js'
 export function blockGroupLabel(s, b){
   const nm = (b.name || '').trim().toLowerCase();
   return blockGroupNames(s, b).map(grp => (nm && grp.toLowerCase().startsWith(nm + ' ') ? grp.slice(nm.length).trim() : (nm.includes(grp.toLowerCase()) ? '' : grp))).filter(Boolean).join(' / ');
@@ -27,7 +28,11 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
     } catch (e) { FAM = 'helvetica'; custom = false; }
   }
   const safe = t => custom ? String(t == null ? '' : t).replace(/[→⇒]/g, '->') : pdfSafe(t);
-  const INK = [21, 23, 26], MUTED = [94, 101, 112], FAINT = [146, 152, 161], LINE = [221, 224, 229], ORANGE = [232, 100, 28], WHITE = [255, 255, 255], OKC = [44, 122, 75], BADC = [180, 35, 24], WARNC = [154, 83, 6];
+  const INK = [21, 23, 26], MUTED = [94, 101, 112], FAINT = [146, 152, 161], LINE = [221, 224, 229], WHITE = [255, 255, 255], OKC = [44, 122, 75], BADC = [180, 35, 24], WARNC = [154, 83, 6];
+  // The club's colour (label.accent) for the rule, chips and coloured text; the
+  // sheet's own orange until the club picks one. Text on it turns white or ink.
+  const club = paperColours(label.accent || '#e8641c')
+  const ACCENT = club.rgb, ACCENT_TEXT = club.text.match(/\w\w/g).map(h => parseInt(h, 16)), ON_ACCENT = club.onRgb;
   const font = (style, size, rgb) => { doc.setFont(FAM, custom ? style : (style === 'semibold' ? 'bold' : style)); doc.setFontSize(size); doc.setTextColor(...(rgb || INK)); };
   const T = (t, x, yy, o = {}) => doc.text(safe(t), x, yy, { baseline: 'top', ...o });
   const tw = t => doc.getTextWidth(safe(t));
@@ -45,14 +50,14 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
   let weekW = 0, tagW = 0;
   if (s._group) {
     font('bold', 13); tagW = tw(s._group.toUpperCase()) + 8;
-    doc.setFillColor(...ORANGE); doc.roundedRect(PW - M - tagW, y, tagW, 9, 1.4, 1.4, 'F');
-    font('semibold', 6.5, WHITE); T('GROUP', PW - M - tagW + 4, y + 0.9, { charSpace: 0.3 });
-    font('bold', 13, WHITE); T(s._group.toUpperCase(), PW - M - tagW + 4, y + 3.3);
+    doc.setFillColor(...ACCENT); doc.roundedRect(PW - M - tagW, y, tagW, 9, 1.4, 1.4, 'F');
+    font('semibold', 6.5, ON_ACCENT); T('GROUP', PW - M - tagW + 4, y + 0.9, { charSpace: 0.3 });
+    font('bold', 13, ON_ACCENT); T(s._group.toUpperCase(), PW - M - tagW + 4, y + 3.3);
     tagW += 5;
   }
   if (s.weekKey) { font('bold', 18); weekW = Math.max(tw(s.weekKey), 12); font('semibold', 7.5, MUTED); T('WEEK', PW - M - tagW, y + 0.4, { align: 'right', charSpace: 0.35 }); font('bold', 18, INK); T(s.weekKey, PW - M - tagW, y + 4.4, { align: 'right' }); }
   weekW += tagW;
-  font('semibold', 8, ORANGE); T(HEAD, tx, y + 0.4, { charSpace: 0.35 });
+  font('semibold', 8, ACCENT_TEXT); T(HEAD, tx, y + 0.4, { charSpace: 0.35 });
   let ts = 23; font('bold', ts); while (tw(headTitle.toUpperCase()) > PW - M - tx - weekW - 6 && ts > 14) { ts -= 1; font('bold', ts); }
   font('bold', ts, INK); T(headTitle.toUpperCase(), tx, y + 4.2);
   const sub = [[s.slot, s.start && s.end ? `${s.start}–${s.end}` : ''].filter(Boolean).join(' '), s.venue, s.coach].filter(x => x && String(x).trim());
@@ -66,20 +71,20 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
     aims.forEach((x, k) => {
       font('normal', 9.5); const ls = one ? [x.a] : wrap(x.a, CW - labW);
       if (!one && k) { ax = M; }
-      font('semibold', 7.5, ORANGE); T(`AIM ${x.i + 1}`, ax, y + 0.9, { charSpace: 0.3 });
+      font('semibold', 7.5, ACCENT_TEXT); T(`AIM ${x.i + 1}`, ax, y + 0.9, { charSpace: 0.3 });
       font('normal', 9.5, INK); ls.forEach((l, j) => T(l, ax + labW, y + j * LH(9.5)));
       if (one) { ax += labW + tw(x.a) + 8; } else y += ls.length * LH(9.5) + 0.8;
     });
     if (one) y += LH(9.5) + 0.8;
   }
-  doc.setFillColor(...ORANGE); doc.rect(M, y + 0.6, CW, 1.1, 'F'); y += 5;
+  doc.setFillColor(...ACCENT); doc.rect(M, y + 0.6, CW, 1.1, 'F'); y += 5;
 
   /* block rows */
   const qtyText = n => { const hd = n.dist != null && n.dist !== ''; return hd ? (n.reps > 1 ? `${n.reps}×${n.dist}` : `${n.dist}`) : (n.reps > 1 ? `${n.reps}×` : ''); };
   const ropes = (x, yy, h, depth) => {
     for (let i = 0; i < depth; i++) {
       const rxp = x + i * DEP + 1.4, seg = 2.2;
-      for (let k = Math.floor(yy / seg); k * seg < yy + h; k++) { const a = Math.max(yy, k * seg), e = Math.min(yy + h, (k + 1) * seg); if (e > a) { doc.setFillColor(...(k % 2 ? INK : ORANGE)); doc.rect(rxp, a, 1.2, e - a, 'F'); } }
+      for (let k = Math.floor(yy / seg); k * seg < yy + h; k++) { const a = Math.max(yy, k * seg), e = Math.min(yy + h, (k + 1) * seg); if (e > a) { doc.setFillColor(...(k % 2 ? INK : ACCENT)); doc.rect(rxp, a, 1.2, e - a, 'F'); } }
     }
   };
   // send-off "@1:30" (second lane in grey), or a rest interval "20s rest"
@@ -118,7 +123,7 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
     const hh = oneLine ? 8.4 : 12.2;
     rows.push({ h: hh, draw(x, yy){
       font('bold', 12.5, INK); T(nameT, x, yy + 0.8);
-      if (grp) { const cx = x + nameW + 2.5; doc.setFillColor(...ORANGE); doc.roundedRect(cx, yy + 1.3, chipW, 4.2, 0.9, 0.9, 'F'); font('semibold', 7.5, WHITE); T(grp.toUpperCase(), cx + 2, yy + 1.95, { charSpace: 0 }); }
+      if (grp) { const cx = x + nameW + 2.5; doc.setFillColor(...ACCENT); doc.roundedRect(cx, yy + 1.3, chipW, 4.2, 0.9, 0.9, 'F'); font('semibold', 7.5, ON_ACCENT); T(grp.toUpperCase(), cx + 2, yy + 1.95, { charSpace: 0 }); }
       if (clock) { font('normal', 9, MUTED); if (oneLine) T(clock, x + w, yy + 1.7, { align: 'right' }); else T(clock, x, yy + 6.2); }
       doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.line(x, yy + hh - 0.9, x + w, yy + hh - 0.9);
     } });
@@ -140,9 +145,9 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
         font('italic', 9.5); const nl = note ? wrap(note, dW) : [], h = Math.max(6, nl.length * LH(9.5) + 2.6);
         rows.push({ h, draw(x, yy){
           ropes(x, yy, h, depth); const x0 = x + off;
-          font('semibold', 7.5, ORANGE); T('TALK', x0, yy + 1.9, { charSpace: 0.3 });
+          font('semibold', 7.5, ACCENT_TEXT); T('TALK', x0, yy + 1.9, { charSpace: 0.3 });
           font('italic', 9.5, MUTED); nl.forEach((l, i) => T(l, x0 + cols.qty + cols.g, yy + 1.3 + i * LH(9.5)));
-          font('semibold', 9.5, ORANGE); T(fmtTime(n.talk), x + w - cols.eff - cols.g, yy + 1.3, { align: 'right' });
+          font('semibold', 9.5, ACCENT_TEXT); T(fmtTime(n.talk), x + w - cols.eff - cols.g, yy + 1.3, { align: 'right' });
           doc.setDrawColor(...LINE); doc.setLineWidth(0.15); doc.line(x0, yy + h, x + w, yy + h);
         } });
         return;
@@ -156,8 +161,8 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
       if (n.t === 'round') {
         rows.push({ h: 6.4, draw(x, yy){
           ropes(x, yy, 6.4, depth); const x0 = x + off;
-          font('bold', 12, ORANGE); const lab = `${n.times || 0}×`; T(lab, x0, yy + 1.1); const lw = tw(lab);
-          font('semibold', 7.5, ORANGE); const word = n.times == 1 ? 'ROUND' : 'ROUNDS'; T(word, x0 + lw + 1.4, yy + 2.3, { charSpace: 0.3 }); const ww = tw(word) + 0.3 * word.length;
+          font('bold', 12, ACCENT_TEXT); const lab = `${n.times || 0}×`; T(lab, x0, yy + 1.1); const lw = tw(lab);
+          font('semibold', 7.5, ACCENT_TEXT); const word = n.times == 1 ? 'ROUND' : 'ROUNDS'; T(word, x0 + lw + 1.4, yy + 2.3, { charSpace: 0.3 }); const ww = tw(word) + 0.3 * word.length;
           if (n.note) { font('italic', 9, MUTED); const nt = wrap(n.note, w - off - lw - ww - 6)[0] || ''; T(nt, x0 + lw + ww + 3.2, yy + 1.9); }
         } });
         add(n.items, depth + 1); return;
@@ -171,7 +176,7 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
       rows.push({ h, draw(x, yy){
         ropes(x, yy, h, depth); const x0 = x + off, dx = x0 + cols.qty + cols.g;
         font('bold', 11.5, INK); T(qtyText(n), x0, yy + 1.4);
-        if (numbered) { font('semibold', 8.5, ORANGE); T('1', dx, yy + 2.1); }
+        if (numbered) { font('semibold', 8.5, ACCENT_TEXT); T('1', dx, yy + 2.1); }
         font('normal', 10, INK); dl.forEach((l, i) => T(l, dx + (numbered ? 4 : 0), yy + 1.7 + i * LH(10)));
         let r = x + w;
         if (n.eff) pill(n.eff, r, yy + 1.2);
@@ -187,7 +192,7 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
         const ph = Math.max(5.2, pl.length * LH(9.5) + 1.4);
         rows.push({ h: ph, draw(x, yy){
           ropes(x, yy, ph, depth); const dx = x + off + cols.qty + cols.g;
-          font('semibold', 8.5, ORANGE); T(String(pt.n), dx, yy + 0.9);
+          font('semibold', 8.5, ACCENT_TEXT); T(String(pt.n), dx, yy + 0.9);
           font('normal', 9.5, INK); pl.forEach((l, i) => T(l, dx + 4, yy + 0.6 + i * LH(9.5)));
           if (ownT) drawTiming(ownT, x + w - cols.eff - cols.g, yy + 0.7, true);
           if (last) { doc.setDrawColor(...LINE); doc.setLineWidth(0.15); doc.line(x + off, yy + ph + 0.4, x + w, yy + ph + 0.4); }

@@ -49,7 +49,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={loading || !password}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 text-sm font-semibold text-white"
+            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 text-sm font-semibold text-on-accent"
           >
             {loading ? 'Signing in…' : 'Sign in'}
           </button>

@@ -79,7 +79,7 @@ export default function Swimmers() {
             </button>
             <Link
               to="/swimmers/new"
-              className="bg-accent-600 text-white rounded px-4 py-1.5 text-sm font-semibold"
+              className="bg-accent-600 text-on-accent rounded px-4 py-1.5 text-sm font-semibold"
             >
               + Add
             </Link>
@@ -200,7 +200,7 @@ export default function Swimmers() {
                   }`}
                 >
                   <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                    isSelected ? 'border-accent-500 bg-accent-600' : 'border-pool-600'
+                    isSelected ? 'border-accent-500 bg-accent-600 text-on-accent' : 'border-pool-600'
                   }`}>
                     {isSelected && <span className="text-white text-xs">✓</span>}
                   </div>

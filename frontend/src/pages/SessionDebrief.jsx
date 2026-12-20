@@ -61,7 +61,7 @@ function ReviewProposal({ proposal, decision, onChange }) {
           <div className="flex gap-1.5">
             {Object.entries(ONGOING_WORDS).map(([k, word]) => (
               <button key={k} type="button" onClick={() => onChange({ ...decision, status: 'accepted', ongoing_kind: k })}
-                className={`rounded px-2.5 py-1 text-[11px] font-semibold ${(decision?.ongoing_kind ?? proposal.ongoing_kind) === k ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>
+                className={`rounded px-2.5 py-1 text-[11px] font-semibold ${(decision?.ongoing_kind ?? proposal.ongoing_kind) === k ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>
                 {word[0].toUpperCase() + word.slice(1)}
               </button>
             ))}
@@ -275,7 +275,7 @@ export default function SessionDebrief() {
         {debrief.status === 'in_progress' && (debrief.messages || []).map((item, index) => (
           <div key={index} className={item.role === 'coach' ? 'flex justify-end' : 'flex justify-start'}>
             <div className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm ${
-              item.role === 'coach' ? 'bg-accent-600 text-white' : 'bg-pool-800 text-pool-200'
+              item.role === 'coach' ? 'bg-accent-600 text-on-accent' : 'bg-pool-800 text-pool-200'
             }`}>
               {item.message}
             </div>
@@ -391,7 +391,7 @@ export default function SessionDebrief() {
               <button
                 onClick={send}
                 disabled={sending || !input.trim()}
-                className="flex-1 bg-accent-600 rounded-xl py-2.5 text-sm font-semibold disabled:opacity-40"
+                className="flex-1 bg-accent-600 text-on-accent rounded-xl py-2.5 text-sm font-semibold disabled:opacity-40"
               >
                 {sending ? 'Sending…' : 'Send'}
               </button>
@@ -403,7 +403,7 @@ export default function SessionDebrief() {
           <button
             onClick={commit}
             disabled={committing}
-            className="w-full bg-accent-600 rounded-xl py-3 text-sm font-semibold disabled:opacity-40"
+            className="w-full bg-accent-600 text-on-accent rounded-xl py-3 text-sm font-semibold disabled:opacity-40"
           >
             {committing ? 'Saving…' : keptCount ? `Save ${keptCount} to swimmer records` : 'Save nothing'}
           </button>

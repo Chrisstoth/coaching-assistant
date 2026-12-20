@@ -1,5 +1,6 @@
 // The athlete plan as a printable document. Kept free of React so what goes
 // into the shared document can be tested directly.
+import { normaliseHex, paperColours } from './clubTheme.js'
 
 export const AUDIENCE_LABELS = {
   performance: 'Performance staff (e.g. British Swimming)',
@@ -89,8 +90,15 @@ export function planBody(plan) {
   return parts.filter(Boolean).join('\n')
 }
 
-export function buildPlanHtml(plan, { autoPrint = false } = {}) {
+// club: { name, logo, colour } from the club's settings - its logo and name head
+// the plan and its colour draws the rules. Without one, the plain ink sheet.
+export function buildPlanHtml(plan, { autoPrint = false, club = null } = {}) {
   const draft = plan.status !== 'final'
+  const colour = normaliseHex(club?.colour)
+  const rule = colour ? paperColours(colour) : null
+  const clubBand = club && (club.logo || club.name)
+    ? `<div class="club">${club.logo ? `<img src="${escapeHtml(club.logo)}" alt="">` : ''}${club.name ? `<span>${escapeHtml(club.name)}</span>` : ''}</div>`
+    : ''
   const stamp = plan.status === 'final' && plan.finalised_at ? `Final, ${longDate(plan.finalised_at)}` : 'Draft'
   return `<!doctype html>
 <html lang="en-GB"><head><meta charset="utf-8">
@@ -103,7 +111,9 @@ export function buildPlanHtml(plan, { autoPrint = false } = {}) {
   .page { max-width: 760px; margin: 0 auto; padding: 32px 28px 48px; }
   .toolbar { position: sticky; top: 0; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; padding: 8px 12px; text-align: right; font-family: system-ui, sans-serif; }
   .toolbar button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #9ca3af; background: #fff; cursor: pointer; }
-  header { border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 20px; }
+  header { border-bottom: ${rule ? `3px solid ${rule.accent}` : '2px solid #111827'}; padding-bottom: 12px; margin-bottom: 20px; }
+  .club { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-family: system-ui, sans-serif; font-size: 9pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: ${rule ? rule.text : '#4b5563'}; }
+  .club img { height: 34px; width: auto; max-width: 120px; object-fit: contain; }
   h1 { font-size: 20pt; margin: 0 0 4px; line-height: 1.2; }
   .meta { font-family: system-ui, sans-serif; font-size: 9.5pt; color: #4b5563; }
   .stamp { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 8.5pt; border: 1px solid ${draft ? '#b45309' : '#047857'}; color: ${draft ? '#b45309' : '#047857'}; }
@@ -125,11 +135,12 @@ export function buildPlanHtml(plan, { autoPrint = false } = {}) {
 <div class="toolbar"><button onclick="window.print()">Print or save as PDF</button></div>
 <div class="page">
 <header>
+  ${clubBand}
   <h1>${escapeHtml(plan.title)}</h1>
   <div class="meta">${escapeHtml(plan.swimmer_name || '')} &middot; ${escapeHtml(longDate(plan.period_from))} to ${escapeHtml(longDate(plan.period_to))}<span class="stamp">${escapeHtml(stamp)}</span></div>
 </header>
 ${planBody(plan)}
-<footer>Prepared by the coach${plan.status === 'final' && plan.finalised_at ? ` on ${escapeHtml(longDate(plan.finalised_at))}` : ''}.</footer>
+<footer>Prepared by the coach${club?.name ? ` at ${escapeHtml(club.name)}` : ''}${plan.status === 'final' && plan.finalised_at ? ` on ${escapeHtml(longDate(plan.finalised_at))}` : ''}. Made with LaneWatch.</footer>
 </div>
 ${autoPrint ? '<script>window.addEventListener("load", () => window.print())</script>' : ''}
 </body></html>`

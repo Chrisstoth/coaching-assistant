@@ -8,18 +8,28 @@
 @font-face { font-family: 'BarlowSC'; src: url('/fonts/BarlowSemiCondensed-Italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: swap; }
 
 .sb {
-  --bg:#121212; --surface:#1e1e1e; --surface-2:#2c2c2c; --ink:#e9ebed; --muted:#aeb3b9; --faint:#7f858c; --line:#333333;
-  --accent:#2196f3; --accent-text:#64b5f6; --accent-soft:#0b2c4a; --on-accent:#ffffff;
-  --rope-b:#d0d4d8;
-  --bar:#2c2c2c; --bar-ink:#f3f3f4; --bar-muted:#aeb3b9; --bar-line:#444444; --bar-ok:#5fc08a; --bar-bad:#f2786d;
-  --ok:#5fc08a; --ok-soft:#173022; --warn:#f2a845; --warn-soft:#352610; --bad:#f2786d; --bad-soft:#3a1a17;
-  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.25);
-  --f-display:"Oxanium",system-ui,sans-serif;
-  --f-body:"Oxanium",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --bg:#faf9f6; --surface:#ffffff; --surface-2:#f3f1ec; --ink:#1d1d22; --muted:#55555c; --faint:#8a8a90; --line:#e2ded6;
+  --accent:rgb(var(--accent-500)); --accent-text:rgb(var(--accent-400)); --accent-soft:rgb(var(--accent-950));
+  --rope-b:#3c3c42;
+  --bar:#ffffff; --bar-ink:#101014; --bar-muted:#55555c; --bar-line:#dcd8cf; --bar-ok:#1f8a4c; --bar-bad:#b3261e;
+  --ok:#1f8a4c; --ok-soft:#e6f4ec; --warn:#b26a00; --warn-soft:#fdf1dc; --bad:#b3261e; --bad-soft:#fbe9e7;
+  --shadow:0 1px 2px rgba(16,16,20,.05),0 6px 20px rgba(16,16,20,.06);
+  --soft-bg:rgba(16,16,20,.03); --soft-line:#dcd8cf; --soft-line-hi:#c9c4b9; --field-line:#d6d1c7; --dash-line:#cfcac0; --tick-line:rgba(16,16,20,.3); --now-bg:rgb(var(--accent-950)); --now-line:rgb(var(--accent-500) / .35); --accent-label:rgb(var(--accent-400));
+  --f-display:"Montserrat",system-ui,sans-serif;
+  --f-body:"Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --f-data:"Oxanium",system-ui,sans-serif;
-  color-scheme: dark;
   background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.45;
   min-height: 100%;
+}
+/* Dark mode (the app's sun/moon button, or the phone's setting). */
+:root[data-mode="dark"] .sb {
+  --bg:#111116; --surface:#1e1e26; --surface-2:#2a2a33; --ink:#e9ebed; --muted:#aeb3b9; --faint:#7f858c; --line:#33333d;
+  --rope-b:#d0d4d8;
+  --bar:#2a2a33; --bar-ink:#f3f3f4; --bar-muted:#aeb3b9; --bar-line:#44444e; --bar-ok:#5fc08a; --bar-bad:#f2786d;
+  --ok:#5fc08a; --ok-soft:#173022; --warn:#f2a845; --warn-soft:#352610; --bad:#f2786d; --bad-soft:#3a1a17;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.25);
+  --soft-bg:rgba(255,255,255,.035); --soft-line:rgba(255,255,255,.1); --soft-line-hi:rgba(255,255,255,.16); --field-line:rgba(255,255,255,.12); --dash-line:rgba(255,255,255,.14); --tick-line:rgba(255,255,255,.3); --now-bg:linear-gradient(180deg,rgb(var(--accent-800) / .42),rgb(var(--accent-900) / .36)); --now-line:rgb(var(--accent-400) / .35); --accent-label:rgb(var(--accent-300));
+  color-scheme: dark;
 }
 .sb .bar { top: 0; }
 /* Layout: black club band on top, then one sheet column (max 1120px): session details → per-group totals → blocks of sets. Rounds are drawn as lane-rope brackets so nesting is visible at a glance. */
@@ -38,7 +48,7 @@
 .sb .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bar);color:var(--bar-ink);border-bottom:3px solid var(--accent)}
 .sb .bar-in{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding-block:10px}
 .sb .brand{display:flex;align-items:baseline;gap:8px;font-family:var(--f-display);text-transform:uppercase;letter-spacing:.06em}
-.sb .brand .mark{background:var(--accent);color:var(--on-accent);font-weight:700;padding:1px 7px 0;border-radius:3px;font-size:15px}
+.sb .brand .mark{background:var(--accent);color:rgb(var(--on-accent));font-weight:700;padding:1px 7px 0;border-radius:3px;font-size:15px}
 .sb .brand .bname{font-weight:600;font-size:17px}
 .sb .bar-title{flex:1 1 180px;min-width:0;font-weight:500;color:var(--bar-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sb .status{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--bar-muted)}
@@ -52,7 +62,7 @@
 .sb .bbtn svg{width:15px;height:15px}
 .sb .seg{display:inline-flex;border:1px solid var(--bar-line);border-radius:7px;overflow:hidden}
 .sb .seg button{background:transparent;border:0;color:var(--bar-muted);padding:6px 12px;font-size:14px;font-weight:600;font-family:var(--f-display);letter-spacing:.05em;text-transform:uppercase}
-.sb .seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.sb .seg button[aria-pressed="true"]{background:var(--accent);color:rgb(var(--on-accent))}
 
 /* ---------- main ---------- */
 .sb main{padding-block:18px 120px;display:grid;gap:18px}
@@ -223,7 +233,7 @@
 .sb .mic{flex:0 0 30px;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted)}
 .sb .mic:hover{color:var(--ink);border-color:var(--muted)}
 .sb .mic svg{width:15px;height:15px}
-.sb .mic.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);animation:micpulse 1.6s ease-out infinite}
+.sb .mic.on{background:var(--accent);border-color:var(--accent);color:rgb(var(--on-accent));animation:micpulse 1.6s ease-out infinite}
 @keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(232,100,28,.45)}70%{box-shadow:0 0 0 10px rgba(232,100,28,0)}100%{box-shadow:0 0 0 0 rgba(232,100,28,0)}}
 .sb .qin:not(:focus){border-color:transparent}
 .sb .bfoot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
@@ -256,7 +266,7 @@
 
 .sb .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;font-weight:600;font-size:14px}
 .sb .btn:hover{border-color:var(--muted)}
-.sb .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.sb .btn.primary{background:var(--accent);border-color:var(--accent);color:rgb(var(--on-accent))}
 .sb .btn.quiet{border-color:transparent;background:transparent;color:var(--muted)}
 .sb .btn.quiet:hover{color:var(--ink);background:var(--surface-2)}
 .sb .btn svg{width:15px;height:15px}
@@ -312,7 +322,7 @@
 .sb .selbar,.sb .toast{pointer-events:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;background:var(--bar);color:var(--bar-ink);border-radius:12px;padding:8px 10px 8px 14px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px)}
 .sb .selbar .lbl{font-weight:600;margin-right:4px}
 .sb .selbar button,.sb .toast button{border:1px solid var(--bar-line);background:transparent;color:var(--bar-ink);border-radius:7px;padding:5px 10px;font-weight:600;font-size:14px}
-.sb .selbar button.hot{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-family:var(--f-display);letter-spacing:.04em;font-size:15px}
+.sb .selbar button.hot{background:var(--accent);border-color:var(--accent);color:rgb(var(--on-accent));font-family:var(--f-display);letter-spacing:.04em;font-size:15px}
 .sb .toast{font-size:14px}
 .sb .seln{display:inline-flex;align-items:center;gap:3px;font-family:var(--f-display);font-weight:700;font-size:15px}
 .sb .seln input{width:42px;border:1px solid var(--bar-line);background:transparent;color:var(--bar-ink);border-radius:7px;padding:5px 6px;text-align:center;font-family:var(--f-data)}
@@ -378,7 +388,7 @@
 .sb .pblock{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px 14px;min-width:0}
 .sb .pbh{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;border-bottom:2px solid var(--ink);padding-bottom:6px;margin-bottom:8px}
 .sb .pbh h2{margin:0;font-family:var(--f-display);font-weight:700;text-transform:uppercase;font-size:24px;letter-spacing:.03em}
-.sb .pchip{background:var(--accent);color:var(--on-accent);font-family:var(--f-display);font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:1px 8px;border-radius:4px;font-size:14px}
+.sb .pchip{background:var(--accent);color:rgb(var(--on-accent));font-family:var(--f-display);font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:1px 8px;border-radius:4px;font-size:14px}
 .sb .ptot{margin-left:auto;font-family:var(--f-data);color:var(--muted);font-size:14px}
 .sb .pl{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 12px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line);font-size:18px}
 .sb .pl:last-child{border-bottom:0}
@@ -422,7 +432,7 @@
 /* The app gives every button a 44px minimum; the builder sizes its own, or every set row doubles in height. */
 .sb button{min-height:0;min-width:0}
 /* Top bar: the app's page header rather than a black band. */
-.sb .bar{position:static;background:transparent;color:var(--ink);border-bottom:1px solid rgba(255,255,255,.08)}
+.sb .bar{position:static;background:transparent;color:var(--ink);border-bottom:1px solid var(--rule)}
 .sb .bar-in{gap:6px 10px;padding-block:6px 10px}
 .sb .brand{text-transform:none;letter-spacing:0}
 .sb .brand .bname{font-size:20px;font-weight:700}
@@ -433,26 +443,26 @@
 .sb .bbtn{border-radius:999px;background:var(--surface-2);border-color:var(--line);padding:6px 12px;font-size:13px;font-weight:600}
 .sb .seg{border-radius:999px;background:var(--surface-2);border-color:var(--line);padding:2px}
 .sb .seg button{font-family:var(--f-body);text-transform:none;letter-spacing:0;border-radius:999px;padding:5px 14px;font-size:13px}
-.sb .seg button[aria-pressed="true"]{background:#1e88e5}
+.sb .seg button[aria-pressed="true"]{background:rgb(var(--accent-600))}
 /* Cards like the app's: no outline or shadow. */
 .sb .panel,.sb .block{border-color:transparent;box-shadow:none}
 .sb .notesblock{border-color:var(--line)}
-.sb .field{border-color:#444;border-radius:8px;padding:7px 10px}
+.sb .field{border-color:var(--field-line);border-radius:8px;padding:7px 10px}
 .sb .btn{border-radius:999px;background:var(--surface-2);border-color:var(--line)}
-.sb .btn.primary{background:#1e88e5;border-color:#1e88e5}
+.sb .btn.primary{background:rgb(var(--accent-600));border-color:rgb(var(--accent-600))}
 .sb .btn.quiet{background:transparent;border-color:transparent}
 /* Headings in normal case; only the small labels stay in capitals. */
 .sb .title-input,.sb .bname,.sb .gname,.sb .loading b,.sb .times,.sb .dhead h2,.sb .modal-card h3,.sb .imp-head b,
 .sb .phead h1,.sb .pbh h2,.sb .pchip,.sb .prl,.sb .selbar button.hot{text-transform:none;letter-spacing:0}
-.sb .meta-grid label,.sb .glabel,.sb .gpick span.lab,.sb .bgroup span{color:#90caf9;letter-spacing:.1em}
+.sb .meta-grid label,.sb .glabel,.sb .gpick span.lab,.sb .bgroup span{color:var(--accent-label);letter-spacing:.1em}
 .sb .gname{font-size:16px}
 .sb .gtabs{position:static}
 /* Poolside: pinned under the app header once scrolled past, one row that swipes sideways. */
-.sb .ptabs.stuck{position:fixed;z-index:30;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:8px 0;background:var(--bg);border-bottom:1px solid rgba(255,255,255,.08);box-shadow:0 6px 12px rgba(0,0,0,.35)}
+.sb .ptabs.stuck{position:fixed;z-index:30;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--rule);box-shadow:0 6px 12px rgba(0,0,0,.35)}
 .sb .ptabs.stuck::-webkit-scrollbar{display:none}
 .sb .ptabs.stuck button{flex:0 0 auto;padding:9px 16px;font-size:14px}
 .sb .gtabs button{padding:6px 14px;font-size:13px}
-.sb .gtabs button[aria-pressed="true"]{background:#1e88e5;color:#fff;border-color:#1e88e5}
+.sb .gtabs button[aria-pressed="true"]{background:rgb(var(--accent-600));color:rgb(var(--on-accent));border-color:rgb(var(--accent-600))}
 .sb .gchip input{width:auto;max-width:22ch}
 .sb .gchip button{width:26px;height:26px}
 .sb .grip{height:34px}
@@ -465,7 +475,7 @@
 @media (hover:none){.sb .tips .keys{display:none}}
 /* The multi-select bar and messages sit above the app's bottom menu. */
 .sb .dock{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
-.sb .selbar,.sb .toast{border:1px solid #444;border-radius:16px}
+.sb .selbar,.sb .toast{border:1px solid var(--field-line);border-radius:16px}
 @media (max-width:700px){
   /* the block's metres and time get room instead of being cut off at the edge */
   .sb .bhead{grid-template-columns:26px minmax(0,1fr) 34px;grid-template-areas:"g n k" "g p p" "g t t"}
@@ -490,14 +500,14 @@
   .sb #pool .pi,.sb #pool .pe{grid-column:3}
   .sb #pool .pparts{padding-left:42px}
 }
-.sb .ptick{position:relative;width:30px;height:30px;padding:0;align-self:center;display:grid;place-items:center;border:2px solid rgba(255,255,255,.3);border-radius:4px;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sb .ptick{position:relative;width:30px;height:30px;padding:0;align-self:center;display:grid;place-items:center;border:2px solid var(--tick-line);border-radius:4px;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .sb .ptick::before{content:"";position:absolute;inset:-8px}
 .sb .ptick[aria-pressed="true"]{background:#0d9488;border-color:#14b8a6}
 .sb .ptick[aria-pressed="true"]::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
 .sb .pbh .ptick{align-self:center}
 .sb .prl .ptick{align-self:center}
 .sb .ppips{display:inline-flex;flex-wrap:wrap;gap:6px;align-self:center}
-.sb .ppip{min-width:36px;height:32px;padding:0 8px;border:2px solid rgba(255,255,255,.3);border-radius:4px;background:transparent;color:var(--muted);font-family:var(--f-data);font-size:15px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sb .ppip{min-width:36px;height:32px;padding:0 8px;border:2px solid var(--tick-line);border-radius:4px;background:transparent;color:var(--muted);font-family:var(--f-data);font-size:15px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .sb .ppip[aria-pressed="true"]{background:#0d9488;border-color:#14b8a6;color:#fff}
 .sb #pool :is(.pl.done,.pr.done .pl,.pblock.done .pl) > :not(.ptick),
 .sb #pool :is(.pl.done + .pparts,.pr.done .pparts,.pblock.done .pparts),
@@ -510,30 +520,30 @@
 /* ---- Squared off, like Home's Session Desk ----
    Squared cards on a soft shadow, square buttons and chips (no pills), and no
    coloured bars along card edges: a group's colour is a small square. */
-.sb .panel,.sb .block,.sb .pblock{border-radius:6px;background:linear-gradient(180deg,rgba(38,38,40,.78),rgba(26,26,28,.72));border:1px solid rgba(255,255,255,.07);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 2px 4px rgba(0,0,0,.35),0 12px 28px -10px rgba(0,0,0,.75)}
-.sb .notesblock,.sb .pnotes{background:rgba(255,255,255,.025);border:1px dashed rgba(255,255,255,.14)}
-.sb .gcard.cur{border-color:rgba(100,181,246,.35);background:linear-gradient(180deg,rgba(13,71,120,.42),rgba(8,40,68,.36))}
-.sb .ptots div,.sb .litem,.sb .imp-file,.sb .modal-card{border-radius:6px;background:linear-gradient(180deg,rgba(38,38,40,.78),rgba(26,26,28,.72));border-color:rgba(255,255,255,.07)}
-.sb .pop{border-radius:6px;border-color:rgba(255,255,255,.1);box-shadow:0 2px 4px rgba(0,0,0,.35),0 12px 28px -10px rgba(0,0,0,.75)}
+.sb .panel,.sb .block,.sb .pblock{border-radius:6px;background:var(--desk-bg);border:1px solid var(--desk-line);
+  box-shadow:var(--desk-shadow)}
+.sb .notesblock,.sb .pnotes{background:var(--soft-bg);border:1px dashed var(--dash-line)}
+.sb .gcard.cur{border-color:var(--now-line);background:var(--now-bg)}
+.sb .ptots div,.sb .litem,.sb .imp-file,.sb .modal-card{border-radius:6px;background:var(--desk-bg);border-color:var(--desk-line)}
+.sb .pop{border-radius:6px;border-color:var(--soft-line);box-shadow:var(--menu-shadow)}
 .sb .pop button,.sb .pop label{border-radius:4px}
 .sb .selbar,.sb .toast{border-radius:6px}
 .sb .round,.sb .line,.sb .items:empty{border-radius:4px}
 
 /* fields: square */
 .sb .field,.sb .cell,.sb .bname,.sb .ntext,.sb .textmode textarea,.sb .modal-card textarea{border-radius:4px}
-.sb .field{border-color:rgba(255,255,255,.12)}
+.sb .field{border-color:var(--field-line)}
 
 /* buttons and chips: square, firm, no pills */
-.sb .btn,.sb .bbtn{border-radius:5px;background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
-.sb .btn:hover,.sb .bbtn:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16)}
+.sb .btn,.sb .bbtn{border-radius:5px;background:var(--soft-bg);border-color:var(--soft-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.sb .btn:hover,.sb .bbtn:hover{background:var(--rule);border-color:var(--soft-line-hi)}
 .sb .btn:active,.sb .bbtn:active{transform:translateY(1px)}
-.sb .btn.primary{background:linear-gradient(180deg,#2a95ea,#1873c8);border-color:rgba(144,202,249,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.sb .btn.primary{background:linear-gradient(180deg,rgb(var(--accent-500)),rgb(var(--accent-700)));border-color:rgb(var(--accent-300) / .35);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
 .sb .btn.quiet{background:transparent;border-color:transparent;box-shadow:none}
 .sb .seg{border-radius:5px}
 .sb .seg button{border-radius:3px}
-.sb .gtabs button{border-radius:4px;background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.1)}
-.sb .gtabs button[aria-pressed="true"]{background:linear-gradient(180deg,#2a95ea,#1873c8);border-color:rgba(144,202,249,.35)}
+.sb .gtabs button{border-radius:4px;background:var(--soft-bg);border-color:var(--soft-line)}
+.sb .gtabs button[aria-pressed="true"]{background:linear-gradient(180deg,rgb(var(--accent-500)),rgb(var(--accent-700)));border-color:rgb(var(--accent-300) / .35)}
 .sb .gchip,.sb .gpick,.sb .bgroup,.sb .pill,.sb .paims li,.sb .tadd button{border-radius:3px}
 .sb .gchip input,.sb .bgroup input,.sb .gchip button{border-radius:3px}
 .sb .selbar button,.sb .toast button,.sb .seln input,.sb .litem .lrow button,.sb .imp-head button,.sb .sc-pin .acts button{border-radius:4px}
@@ -543,7 +553,7 @@
 .sb .gchip i,.sb .gtabs button i,.sb .gpick i,.sb .pop label i{border-radius:1px}
 
 /* staff comments: no coloured bar down the side; a small square by the name instead */
-.sb .sc-pin{border-radius:4px;border:1px solid rgba(255,255,255,.07)}
+.sb .sc-pin{border-radius:4px;border:1px solid var(--rule)}
 .sb .sc-pin .who::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;vertical-align:.08em;background:var(--accent);border-radius:1px}
 .sb .sc-pin.safety .who::before{background:var(--bad)}
 

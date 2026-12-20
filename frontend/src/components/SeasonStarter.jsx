@@ -41,7 +41,7 @@ export function NextStepCard({ macros, macro, onAsk, busy }) {
           <p className="text-sm font-semibold text-pool-100">Next: {step.title}</p>
           <p className="text-xs text-pool-400 leading-relaxed">{step.detail}</p>
           <button onClick={() => onAsk(step.text)} disabled={busy}
-            className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+            className="w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
             {step.label}
           </button>
         </div>
@@ -172,7 +172,7 @@ export default function SeasonStarter({ onAsk, busy }) {
         </div>
 
         <button onClick={start} disabled={busy}
-          className="w-full py-3 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+          className="w-full py-3 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
           {busy ? 'Working on it…' : targets.length
             ? `Build my season outline (${targets.length} target meet${targets.length === 1 ? '' : 's'})`
             : 'Build my season outline'}

@@ -63,7 +63,7 @@ function OperationCard({ item, onRetry, retrying }) {
             <button
               onClick={() => onRetry(item.id)}
               disabled={retrying}
-              className="rounded-lg bg-accent-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              className="rounded-lg bg-accent-600 px-3 py-2 text-xs font-semibold text-on-accent disabled:opacity-50"
             >
               {retrying ? 'Queueing…' : 'Retry'}
             </button>
@@ -154,7 +154,7 @@ export default function AIOperations() {
 
       <div className="flex gap-1 overflow-x-auto">
         {FILTERS.map(([key, label]) => (
-          <button key={key} onClick={() => setFilter(key)} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs ${filter === key ? 'bg-accent-600 text-white' : 'border border-pool-700 bg-pool-800 text-pool-400'}`}>
+          <button key={key} onClick={() => setFilter(key)} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs ${filter === key ? 'bg-accent-600 text-on-accent' : 'border border-pool-700 bg-pool-800 text-pool-400'}`}>
             {label}
           </button>
         ))}

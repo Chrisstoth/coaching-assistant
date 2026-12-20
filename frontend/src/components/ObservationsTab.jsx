@@ -100,7 +100,7 @@ export default function ObservationsTab({
       <div className="space-y-2">
         <button
           onClick={() => setShowForm(!showForm)}
-          className="w-full bg-accent-600 rounded-xl py-2.5 text-sm font-semibold"
+          className="w-full bg-accent-600 text-on-accent rounded-xl py-2.5 text-sm font-semibold"
         >
           {showForm ? 'Cancel' : '+ Add Observation'}
         </button>
@@ -229,7 +229,7 @@ export default function ObservationsTab({
           <button
             onClick={save}
             disabled={saving || !form.content.trim()}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
           >
             {saving ? 'Saving...' : 'Add Observation'}
           </button>
@@ -241,7 +241,7 @@ export default function ObservationsTab({
         <button
           onClick={() => setObsFilter('all')}
           className={`rounded px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
-            obsFilter === 'all' ? 'bg-pool-500 text-white' : 'bg-pool-700 text-pool-400'
+            obsFilter === 'all' ? 'bg-pool-500 text-pool-100' : 'bg-pool-700 text-pool-400'
           }`}
         >
           All ({observations.length})

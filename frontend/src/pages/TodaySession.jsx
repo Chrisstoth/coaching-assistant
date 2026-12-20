@@ -247,7 +247,7 @@ export default function TodaySession() {
             return (
               <button key={`${item.session_id || 'slot'}-${item.slot_id || item.label}`}
                 onClick={() => setSearchParams(item.session_id ? { session: item.session_id } : { slot: item.slot_id })}
-                className={`shrink-0 rounded px-3 py-1.5 text-xs font-semibold ${active ? 'bg-accent-600 text-white' : 'bg-pool-800 text-pool-400 border border-pool-700'}`}>
+                className={`shrink-0 rounded px-3 py-1.5 text-xs font-semibold ${active ? 'bg-accent-600 text-on-accent' : 'bg-pool-800 text-pool-400 border border-pool-700'}`}>
                 {item.label || item.title} {item.time || ''}
               </button>
             )
@@ -262,7 +262,7 @@ export default function TodaySession() {
           <p className="font-semibold text-pool-100">Register ready</p>
           <p className="text-xs text-pool-400 mt-1">The session record will be created automatically when you open the register.</p>
           <button onClick={startScheduledSession} disabled={starting}
-            className="w-full mt-3 bg-accent-600 disabled:opacity-50 rounded-xl py-3 text-sm font-semibold">
+            className="w-full mt-3 bg-accent-600 text-on-accent disabled:opacity-50 rounded-xl py-3 text-sm font-semibold">
             {starting ? 'Opening…' : 'Take register'}
           </button>
         </section>
@@ -277,7 +277,7 @@ export default function TodaySession() {
                   : `${roster.length} active swimmers · not started`}
               </p>
             </div>
-            <Link to={`/sessions/${session.session_id}/register`} className="bg-accent-600 rounded-xl px-4 py-2.5 text-sm font-semibold">
+            <Link to={`/sessions/${session.session_id}/register`} className="bg-accent-600 text-on-accent rounded-xl px-4 py-2.5 text-sm font-semibold">
               Open register
             </Link>
           </div>

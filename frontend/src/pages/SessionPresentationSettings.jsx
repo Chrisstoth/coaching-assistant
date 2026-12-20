@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { CANONICAL_LABELS, CANONICAL_ZONES, DEFAULT_PRESENTATION, normalisePresentation } from '../sessionPresentation'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
+import { CLUB_PRESETS, LANEWATCH_BLUE, normaliseHex, paperColours } from '../clubTheme'
 
 
 function imageDataUrl(file) {
@@ -28,6 +29,56 @@ function imageDataUrl(file) {
     }
     reader.readAsDataURL(file)
   })
+}
+
+// The club's one colour: presets, any colour, and how it will look. The app,
+// the Session Builder, session sheets and every printout take it in place of
+// LaneWatch blue (clubTheme.js works out the shades and keeps text readable).
+function ClubColour({ value, onChange, clubName, logo }) {
+  const [typed, setTyped] = useState(value || '')
+  useEffect(() => { setTyped(value || '') }, [value])
+  const colour = normaliseHex(value) || LANEWATCH_BLUE
+  const paper = paperColours(colour)
+  const commit = text => {
+    setTyped(text)
+    const hex = normaliseHex(text)
+    if (hex) onChange(hex)
+  }
+  return (
+    <div>
+      <span className="text-xs text-pool-400 block mb-2">Club colour</span>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Club colour">
+        {CLUB_PRESETS.map(p => {
+          const on = colour === p.hex && (value || p.hex === LANEWATCH_BLUE)
+          return (
+            <button key={p.hex} type="button" role="radio" aria-checked={!!on} title={p.name} aria-label={p.name}
+              onClick={() => onChange(p.hex === LANEWATCH_BLUE ? null : p.hex)}
+              className={`w-9 h-9 min-w-0 min-h-0 rounded-full border-2 ${on ? 'border-pool-100 ring-2 ring-accent-400' : 'border-pool-600'}`}
+              style={{ backgroundColor: p.hex }} />
+          )
+        })}
+      </div>
+      <div className="flex items-center gap-2 mt-3">
+        <input type="color" value={colour} onChange={e => commit(e.target.value)} aria-label="Pick any colour"
+          className="w-11 h-11 rounded-lg border border-pool-600 bg-pool-700 p-1 cursor-pointer" />
+        <input value={typed} onChange={e => commit(e.target.value)} placeholder={LANEWATCH_BLUE} aria-label="Colour code"
+          className="w-32 bg-pool-700 border border-pool-600 rounded-lg px-3 py-2.5 text-sm font-mono focus:border-accent-500 focus:outline-none" />
+        {value && <button type="button" onClick={() => onChange(null)} className="text-xs text-pool-400 px-2">Use LaneWatch blue</button>}
+      </div>
+      <div className="lw-paper mt-3 rounded-lg overflow-hidden border border-pool-600 bg-white text-gray-900" aria-label="Preview">
+        <div className="flex items-center gap-2 px-3 py-2" style={{ boxShadow: `inset 0 -3px 0 ${paper.accent}` }}>
+          {logo && <img src={logo} alt="" className="h-6 w-auto max-w-[72px] object-contain" />}
+          <span className="text-sm font-bold truncate">{clubName || 'Your club'}</span>
+        </div>
+        <div className="flex items-center gap-3 px-3 py-3">
+          <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: paper.accent, color: paper.onAccent }}>Save session</span>
+          <span className="text-xs font-semibold" style={{ color: paper.text }}>Link text ›</span>
+          <span className="text-[11px] px-2 py-0.5 rounded" style={{ backgroundColor: paper.tint, color: paper.text }}>Tag</span>
+        </div>
+      </div>
+      <p className="text-[11px] text-pool-500 mt-2">Used across the app, the Session Builder, session sheets and printouts. Text on it turns white or dark, whichever reads, and it is adjusted for dark mode.</p>
+    </div>
+  )
 }
 
 export default function SessionPresentationSettings() {
@@ -119,7 +170,7 @@ export default function SessionPresentationSettings() {
       const saved = await api.updateSessionPresentation(form)
       setForm(normalisePresentation(saved))
       await refresh()
-      setMessage('Session presentation settings saved.')
+      setMessage('Club look and terminology saved.')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -134,8 +185,8 @@ export default function SessionPresentationSettings() {
       <header className="flex items-center gap-3 pt-2">
         <Link to="/settings" aria-label="Back to settings" className="text-pool-400 text-2xl">‹</Link>
         <div>
-          <h1 className="text-lg font-bold">Session print & terminology</h1>
-          <p className="text-xs text-pool-400 mt-0.5">Brand the sheet and translate LaneWatch zones into your coaching language.</p>
+          <h1 className="text-lg font-bold">Club look & terminology</h1>
+          <p className="text-xs text-pool-400 mt-0.5">Your club's name, logo and colour across the app and its printouts, and your coaching language for LaneWatch zones.</p>
         </div>
       </header>
 
@@ -148,7 +199,7 @@ export default function SessionPresentationSettings() {
       <section className="bg-pool-800 border border-pool-700 rounded-xl p-4 space-y-4">
         <div>
           <h2 className="text-sm font-semibold">Club identity</h2>
-          <p className="text-xs text-pool-400 mt-1">Shown in the top-left of printed and PDF session sheets.</p>
+          <p className="text-xs text-pool-400 mt-1">Shown at the top of the app and on session sheets, PDFs and printouts.</p>
         </div>
         <label className="block">
           <span className="text-xs text-pool-400 block mb-1">Club or squad name</span>
@@ -159,7 +210,7 @@ export default function SessionPresentationSettings() {
         <div>
           <span className="text-xs text-pool-400 block mb-2">Club logo</span>
           <div className="flex items-center gap-3">
-            <div className="w-28 h-16 rounded-lg bg-white border border-pool-600 flex items-center justify-center overflow-hidden p-2">
+            <div className="lw-paper w-28 h-16 rounded-lg bg-white border border-pool-600 flex items-center justify-center overflow-hidden p-2">
               {form.logo_data_url
                 ? <img src={form.logo_data_url} alt="Club logo preview" className="max-w-full max-h-full object-contain" />
                 : <span className="text-[10px] text-gray-400 text-center">No club logo</span>}
@@ -172,6 +223,8 @@ export default function SessionPresentationSettings() {
           </div>
           <p className="text-[11px] text-pool-500 mt-2">Transparent PNG works best. The image is resized before it is saved.</p>
         </div>
+        <ClubColour value={form.club_colour} onChange={club_colour => setForm({ ...form, club_colour })}
+          clubName={form.club_name} logo={form.logo_data_url} />
       </section>
 
       <section className="bg-pool-800 border border-pool-700 rounded-xl p-4 space-y-4">
@@ -223,7 +276,7 @@ export default function SessionPresentationSettings() {
       </section>
 
       <button type="button" onClick={save} disabled={saving || form.terminology_levels.some(level => !level.label.trim())}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold text-sm">
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm">
         {saving ? 'Saving…' : 'Save print & terminology settings'}
       </button>
     </div>

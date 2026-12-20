@@ -40,7 +40,8 @@ import IntensityScales from './pages/IntensityScales'
 import HelpGuide from './pages/HelpGuide'
 import SessionDebrief from './pages/SessionDebrief'
 import { LaneWatchAIButton, LaneWatchWordmark } from './components/LaneWatchBrand'
-import { SessionPresentationProvider } from './components/SessionPresentationProvider'
+import ModeToggle from './components/ModeToggle'
+import { SessionPresentationProvider, useSessionPresentation } from './components/SessionPresentationProvider'
 
 // The Session Builder carries the PDF writer, so it loads only when opened.
 const SessionBuilder = lazy(() => import('./pages/SessionBuilder'))
@@ -187,13 +188,22 @@ function AppHeader({ wide }) {
   const location = useLocation()
   const isSettings = location.pathname === '/settings'
   const isInbox = location.pathname === '/assistant'
+  const { settings: club } = useSessionPresentation()
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-pool-900/95 backdrop-blur border-b border-white/10">
+    <header className="fixed top-0 left-0 right-0 z-50 bg-pool-800/95 backdrop-blur shadow-[inset_0_-3px_0_rgb(var(--accent-500))]">
       <div className={`flex items-center justify-between ${wide ? 'max-w-[1600px]' : 'max-w-lg'} mx-auto px-4 h-12`}>
-        <Link to="/" className="flex items-center" aria-label="LaneWatch AI home">
-          <LaneWatchWordmark />
+        {/* The club's logo leads when there is one; LaneWatch sits beside it, smaller. */}
+        <Link to="/" className="flex items-center gap-2.5 min-w-0" aria-label={`${club.club_name || 'LaneWatch AI'} home`}>
+          {club.logo_data_url && (
+            <>
+              <img src={club.logo_data_url} alt="" className="club-logo h-8 w-auto max-w-[96px] object-contain" />
+              <span className="w-px h-6 bg-pool-600 shrink-0" aria-hidden="true" />
+            </>
+          )}
+          <LaneWatchWordmark className={club.logo_data_url ? 'lanewatch-wordmark--small' : ''} />
         </Link>
         <div className="flex items-center gap-1">
+          <ModeToggle className="p-1.5 rounded-lg transition-colors text-pool-400 hover:text-pool-200" />
           <Link to="/assistant" className={`p-1.5 rounded-lg transition-colors ${isInbox ? 'text-accent-400' : 'text-pool-400 hover:text-pool-200'}`} aria-label="Assistant inbox">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
@@ -220,7 +230,7 @@ function BottomNav() {
   if (hide) return null
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-pool-900/95 backdrop-blur border-t border-pool-700/60 safe-bottom">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-pool-800/95 backdrop-blur border-t border-pool-600 safe-bottom">
       <div className="flex items-end justify-around max-w-lg mx-auto px-2 h-16">
 
         <NavLink to="/" end className={({ isActive }) =>

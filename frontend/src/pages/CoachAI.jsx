@@ -1142,7 +1142,7 @@ export default function CoachAI() {
       <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
         <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-2 ${
           m.role === 'user'
-            ? `bg-accent-700 text-white rounded-br-sm ${m.failed ? 'opacity-60' : ''}`
+            ? `bg-accent-700 text-on-accent rounded-br-sm ${m.failed ? 'opacity-60' : ''}`
             : 'bg-pool-700 text-pool-200 rounded-bl-sm'
         }`}>
           {m.imagePreview && (
@@ -1164,7 +1164,7 @@ export default function CoachAI() {
             {l.why}
           </p>
           <button type="button" onClick={() => addSuggested(l.ask)} disabled={sending}
-            className="shrink-0 text-xs font-semibold bg-accent-600 hover:bg-accent-500 rounded-lg px-3 py-1.5 disabled:opacity-40">
+            className="shrink-0 text-xs font-semibold bg-accent-600 text-on-accent hover:bg-accent-500 rounded-lg px-3 py-1.5 disabled:opacity-40">
             Add {staffStyle(l.ask).name}
           </button>
         </div>
@@ -1582,7 +1582,7 @@ export default function CoachAI() {
               type="button"
               onClick={() => send()}
               disabled={sending || (!input.trim() && !attachedImage)}
-              className="w-11 h-11 shrink-0 rounded-full bg-accent-600 hover:bg-accent-500 active:bg-accent-700 disabled:opacity-30 flex items-center justify-center transition-colors"
+              className="w-11 h-11 shrink-0 rounded-full bg-accent-600 text-on-accent hover:bg-accent-500 active:bg-accent-700 disabled:opacity-30 flex items-center justify-center transition-colors"
               aria-label="Send"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor">
@@ -1599,7 +1599,7 @@ export default function CoachAI() {
               disabled={transcribing}
               style={{ touchAction: 'none' }}
               className={`relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center select-none transition-all ${
-                recording ? 'bg-red-600 text-white scale-110' : 'bg-accent-600 hover:bg-accent-500 text-white disabled:opacity-40'
+                recording ? 'bg-red-600 text-white scale-110' : 'bg-accent-600 hover:bg-accent-500 text-on-accent disabled:opacity-40'
               }`}
               aria-label={recording ? (handsFree ? 'Send now' : 'Let go to send') : transcribing ? 'Writing that down' : 'Hold to talk, or tap and talk'}
             >
@@ -1695,7 +1695,7 @@ export default function CoachAI() {
                 Cancel
               </button>
               <button onClick={savePin} disabled={saving}
-                className="flex-1 bg-accent-600 hover:bg-accent-500 disabled:opacity-50 rounded-xl py-2.5 text-sm font-semibold transition-colors">
+                className="flex-1 bg-accent-600 text-on-accent hover:bg-accent-500 disabled:opacity-50 rounded-xl py-2.5 text-sm font-semibold transition-colors">
                 {saving ? 'Saving…' : 'Pin to sessions'}
               </button>
             </div>
@@ -1847,7 +1847,7 @@ function ConversationsSheet({ threads, activeThreadId, onClose, onOpen, onDelete
         </div>
         <div className="px-4 pb-3 space-y-2">
           <button type="button" onClick={onNew}
-            className="w-full bg-accent-600 hover:bg-accent-500 rounded-xl py-2.5 text-sm font-semibold transition-colors">
+            className="w-full bg-accent-600 text-on-accent hover:bg-accent-500 rounded-xl py-2.5 text-sm font-semibold transition-colors">
             New conversation
           </button>
           <div className="flex gap-2">

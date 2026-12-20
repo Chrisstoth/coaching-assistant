@@ -41,7 +41,7 @@ export async function sessionPdf(payload, groupId = null) {
   const club = payload.club || {}
   const doc = buildSessionPdf(jsPDF, one, club.logo || null, fonts && fonts.regular ? fonts : null,
     new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-    { header: `${draft}${payload.squad ? payload.squad + ' · ' : ''}Session plan`, footer: `${club.name ? club.name + ' ' : ''}Session Builder` })
+    { header: `${draft}${payload.squad ? payload.squad + ' · ' : ''}Session plan`, footer: `${club.name ? club.name + ' ' : ''}Session Builder`, accent: club.colour || null })
   return { blob: doc.output('blob'), name: (payload.draft ? 'DRAFT - ' : '') + pdfFileName(s, one._group) }
 }
 

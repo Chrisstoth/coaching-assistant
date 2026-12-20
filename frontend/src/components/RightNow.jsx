@@ -58,7 +58,7 @@ function NoteForm({ note, swimmers, sessionDate, onSaved, onCancel }) {
       <div className="flex gap-1.5 flex-wrap">
         {KINDS.filter(([k]) => !note || k !== 'away').map(([k, label]) => (
           <button key={k} type="button" onClick={() => setKind(k)}
-            className={`rounded px-3 py-1.5 text-xs font-semibold ${kind === k ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>{label}</button>
+            className={`rounded px-3 py-1.5 text-xs font-semibold ${kind === k ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{label}</button>
         ))}
       </div>
       {away ? (
@@ -93,7 +93,7 @@ function NoteForm({ note, swimmers, sessionDate, onSaved, onCancel }) {
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={onCancel} className="px-3 py-1.5 text-xs text-pool-400">Cancel</button>
         <button type="button" onClick={save} disabled={busy || (away ? !until || until < from : !title.trim()) || (!note && !swimmerId)}
-          className="px-3 py-1.5 rounded bg-accent-600 text-xs text-white font-semibold disabled:opacity-40">{busy ? 'Saving…' : 'Save'}</button>
+          className="px-3 py-1.5 rounded bg-accent-600 text-xs text-on-accent font-semibold disabled:opacity-40">{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </div>
   )

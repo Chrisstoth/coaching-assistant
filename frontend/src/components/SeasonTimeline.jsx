@@ -82,7 +82,7 @@ function LoadEditor({ week, macroId, onSaved, onClose }) {
         <button
           onClick={save}
           disabled={saving || !macroId}
-          className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40"
+          className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40"
         >
           {saving ? 'Saving…' : 'Save week'}
         </button>
@@ -313,7 +313,7 @@ function ColumnView({ timeline, series, selected, onSelect, focusMacroId, onPick
 
           {todayIndex >= 0 && (
             <line x1={todayIndex * COL + COL / 2} x2={todayIndex * COL + COL / 2}
-              y1={0} y2={PLOT_H} stroke="#64b5f6" strokeWidth={1.5} strokeDasharray="4 3" />
+              y1={0} y2={PLOT_H} style={{ stroke: "rgb(var(--accent-400))" }} strokeWidth={1.5} strokeDasharray="4 3" />
           )}
 
           {series.map(s => {

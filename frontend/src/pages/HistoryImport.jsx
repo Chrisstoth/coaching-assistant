@@ -107,7 +107,7 @@ export default function HistoryImport() {
             <input value={squad} onChange={e => setSquad(e.target.value)} placeholder="Squad (from the sheet)"
               className="w-36 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-xs" />
           </div>
-          <label className={`block text-center rounded-lg bg-accent-600 text-white px-3 py-2 text-xs font-semibold ${busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
+          <label className={`block text-center rounded-lg bg-accent-600 text-on-accent px-3 py-2 text-xs font-semibold ${busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
             {busy === 'upload' ? 'Sending…' : 'Choose files'}
             <input type="file" multiple accept=".pdf,.docx,.xlsx,.txt,.rtf" className="hidden"
               onChange={e => { const f = [...e.target.files]; e.target.value = ''; send(f) }} />
@@ -123,7 +123,7 @@ export default function HistoryImport() {
           <div className="flex gap-2 flex-wrap">
             <button onClick={saveRoots} className="rounded-lg bg-pool-700 px-3 py-1.5 text-xs font-semibold">Save folders</button>
             <button onClick={scan} disabled={!!busy} className="rounded-lg bg-pool-700 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">{busy === 'scan' ? 'Looking…' : 'Find session files'}</button>
-            <button onClick={run} disabled={!!busy} className="rounded-lg bg-accent-600 text-white px-3 py-1.5 text-xs font-semibold disabled:opacity-50">{busy === 'run' ? 'Reading…' : 'Read the next 50'}</button>
+            <button onClick={run} disabled={!!busy} className="rounded-lg bg-accent-600 text-on-accent px-3 py-1.5 text-xs font-semibold disabled:opacity-50">{busy === 'run' ? 'Reading…' : 'Read the next 50'}</button>
           </div>
           <p className="text-[11px] text-pool-500">Files that are online-only in Dropbox or OneDrive need "Make available offline" first.</p>
         </div>
@@ -176,7 +176,7 @@ export default function HistoryImport() {
             <details><summary className="text-xs text-pool-400 cursor-pointer">The session as Maggie read it</summary>
               <pre className="mt-1 text-[11px] whitespace-pre-wrap font-mono text-pool-300">{it.preview}</pre></details>
             <div className="flex gap-2">
-              <button onClick={() => decide(it, 'import')} className="rounded-lg bg-accent-600 text-white px-3 py-1.5 text-xs font-semibold">Looks right, import</button>
+              <button onClick={() => decide(it, 'import')} className="rounded-lg bg-accent-600 text-on-accent px-3 py-1.5 text-xs font-semibold">Looks right, import</button>
               <button onClick={() => decide(it, 'open')} className="rounded-lg bg-pool-700 px-3 py-1.5 text-xs font-semibold">Import and fix it</button>
               <button onClick={() => decide(it, 'skip')} className="rounded-lg px-3 py-1.5 text-xs text-pool-400">Skip</button>
             </div>

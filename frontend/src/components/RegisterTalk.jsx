@@ -94,7 +94,7 @@ export default function RegisterTalk({
           onClick={toggle}
           aria-pressed={listening}
           aria-label={listening ? 'Stop listening' : 'Start talking'}
-          className={`shrink-0 w-14 h-14 rounded-full flex items-center justify-center transition-colors ${listening ? 'bg-red-600 animate-pulse' : 'bg-accent-600'}`}
+          className={`shrink-0 w-14 h-14 rounded-full flex items-center justify-center transition-colors ${listening ? 'bg-red-600 animate-pulse' : 'bg-accent-600 text-on-accent'}`}
         >
           <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
@@ -191,7 +191,7 @@ export default function RegisterTalk({
           Undo all
         </button>
         <button type="button" onClick={() => { stopAll(); onClose() }}
-          className="flex-1 bg-accent-600 rounded-lg py-2 text-xs font-semibold">
+          className="flex-1 bg-accent-600 text-on-accent rounded-lg py-2 text-xs font-semibold">
           Done talking
         </button>
       </div>

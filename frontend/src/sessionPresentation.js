@@ -1,4 +1,5 @@
 import { setRows, rowsTotalMetres } from './sessionSets.js'
+import { paperColours } from './clubTheme.js'
 
 export const CANONICAL_ZONES = [
   'recovery', 'aerobic', 'threshold', 'vo2', 'race_pace',
@@ -16,6 +17,7 @@ const ZONE_ALIASES = { speed: 'sprint', vo2max: 'vo2', lactate_tolerance: 'lact_
 export const DEFAULT_PRESENTATION = {
   club_name: '',
   logo_data_url: null,
+  club_colour: null,   // one colour; clubTheme.js works out every shade from it
   terminology_name: 'LaneWatch energy zones',
   terminology_levels: [
     { id: 'recovery', label: 'Recovery', description: 'Easy restorative swimming with low physiological cost.', colour: '#16a34a', canonical_zone: 'recovery' },
@@ -278,6 +280,8 @@ function groupHtml(group, index, total, settings) {
 
 export function buildSessionPrintHtml({ session, settings, recommendations = [], autoPrint = true }) {
   const presentation = normalisePresentation(settings)
+  // The club's colour for the rule and the intent bar; the sheet's blue until one is set.
+  const club = paperColours(presentation.club_colour || '#2563eb')
   const lifted = sharedWarmCool(groupList(session.groups))
   const groups = lifted.groups
   const warmUp = session.warm_up || lifted.warm.join('\n')
@@ -302,8 +306,8 @@ export function buildSessionPrintHtml({ session, settings, recommendations = [],
   <title>${escapeHtml(title)} — session sheet</title><style>
   @font-face{font-family:Oxanium;src:url('/fonts/Oxanium-Regular.ttf')}@font-face{font-family:Oxanium;src:url('/fonts/Oxanium-SemiBold.ttf');font-weight:600}@font-face{font-family:Oxanium;src:url('/fonts/Oxanium-Bold.ttf');font-weight:700}
   *{box-sizing:border-box}html{background:#eef1f4}body{width:210mm;min-height:297mm;margin:12px auto;padding:12mm 13mm;background:#fff;color:#17202a;font:12px/1.38 Oxanium,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .sheet-header{display:grid;grid-template-columns:minmax(90px,auto) 1fr;gap:18px;align-items:center;border-bottom:3px solid #2563eb;padding-bottom:10px;margin-bottom:13px}.brand{display:flex;align-items:center;gap:9px}.club-logo{display:block;max-width:38mm;max-height:17mm;object-fit:contain}.lane-logo{width:35px;height:35px;object-fit:contain}.club-name{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#475569}.heading{text-align:right}.heading h1{margin:0;font-size:22px;line-height:1.12}.meta{display:flex;flex-wrap:wrap;gap:4px 11px;justify-content:flex-end;margin-top:5px;color:#52606d}.energy-badge{display:inline-flex;align-items:center;border:1px solid color-mix(in srgb,var(--energy),#fff 58%);border-radius:999px;padding:2px 8px;background:color-mix(in srgb,var(--energy),#fff 88%);color:var(--energy);font-weight:700}
-  .intent{margin:0 0 12px;padding:9px 11px;border-left:4px solid #2563eb;background:#f4f7fb}.intent h3,.warm-cool h3,.section-label{margin:0 0 3px;font-size:9px;letter-spacing:.11em;text-transform:uppercase;color:#64748b}.intent p,.warm-cool p{margin:0}.warm-cool{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px}.warm-cool>div{padding:8px 10px;border:1px solid #dce3ea;border-radius:6px;background:#fafbfc}.warm-cool .set-list{padding:0;font-size:13px}.warm-cool.single{grid-template-columns:1fr}
+  .sheet-header{display:grid;grid-template-columns:minmax(90px,auto) 1fr;gap:18px;align-items:center;border-bottom:3px solid ${club.accent};padding-bottom:10px;margin-bottom:13px}.brand{display:flex;align-items:center;gap:9px}.club-logo{display:block;max-width:38mm;max-height:17mm;object-fit:contain}.lane-logo{width:35px;height:35px;object-fit:contain}.club-name{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#475569}.heading{text-align:right}.heading h1{margin:0;font-size:22px;line-height:1.12}.meta{display:flex;flex-wrap:wrap;gap:4px 11px;justify-content:flex-end;margin-top:5px;color:#52606d}.energy-badge{display:inline-flex;align-items:center;border:1px solid color-mix(in srgb,var(--energy),#fff 58%);border-radius:999px;padding:2px 8px;background:color-mix(in srgb,var(--energy),#fff 88%);color:var(--energy);font-weight:700}
+  .intent{margin:0 0 12px;padding:9px 11px;border-left:4px solid ${club.accent};background:#f4f7fb}.intent h3,.warm-cool h3,.section-label{margin:0 0 3px;font-size:9px;letter-spacing:.11em;text-transform:uppercase;color:#64748b}.intent p,.warm-cool p{margin:0}.warm-cool{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px}.warm-cool>div{padding:8px 10px;border:1px solid #dce3ea;border-radius:6px;background:#fafbfc}.warm-cool .set-list{padding:0;font-size:13px}.warm-cool.single{grid-template-columns:1fr}
   .section-label{padding-bottom:4px;border-bottom:1px solid #cbd5e1;margin-bottom:8px}.groups-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}.groups-grid.count-1{grid-template-columns:1fr}.groups-grid.count-3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.group-card{border:1px solid #cfd8e3;border-top:4px solid var(--group);border-radius:6px;overflow:hidden;break-inside:avoid}.group-header{display:flex;justify-content:space-between;gap:8px;padding:7px 9px;background:#f5f7f9;border-bottom:1px solid #dce3ea}.group-header h2{margin:0;font-size:14px}.group-header p{margin:1px 0 0;color:#52606d;font-size:10px}.group-total{white-space:nowrap}
   /* Every set reads as four columns: dose, what to swim, effort, clock. */
   .set-list{list-style:none;margin:0;padding:3px 9px;font-size:14px}.group-header h2{font-size:15px}.col-effort{font-size:10.5px}

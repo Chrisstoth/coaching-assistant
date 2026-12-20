@@ -49,7 +49,7 @@ export default function CoachGuidancePanel() {
                         className="w-full bg-pool-900 rounded-lg px-2 py-1.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none" />
                       <div className="flex gap-2">
                         <button onClick={() => act(async () => { await api.updateCoachGuidance(rule.id, { text: editing.text }); setEditing(null) })}
-                          className="text-xs font-semibold bg-accent-600 text-white rounded-lg px-3 py-1">Save</button>
+                          className="text-xs font-semibold bg-accent-600 text-on-accent rounded-lg px-3 py-1">Save</button>
                         <button onClick={() => setEditing(null)} className="text-xs text-pool-400">Cancel</button>
                       </div>
                     </div>
@@ -74,7 +74,7 @@ export default function CoachGuidancePanel() {
           <input value={adding} onChange={e => setAdding(e.target.value)} placeholder="Add one yourself, e.g. always include a skills set"
             className="flex-1 bg-pool-900 rounded-lg px-2.5 py-1.5 text-sm border border-pool-700 focus:border-accent-500 focus:outline-none" />
           <button disabled={!adding.trim()} onClick={() => act(async () => { await api.addCoachGuidance({ text: adding }); setAdding('') })}
-            className="text-xs font-semibold bg-accent-600 disabled:opacity-40 text-white rounded-lg px-3">Add</button>
+            className="text-xs font-semibold bg-accent-600 disabled:opacity-40 text-on-accent rounded-lg px-3">Add</button>
         </div>
         {error && <p className="text-xs text-red-300">{error}</p>}
       </div>

@@ -87,7 +87,7 @@ function RecommendationCard({ item, busy, onDiscuss, onStart, onUpdate, onSnooze
 
       {!isClosed ? (
         <div className="flex flex-wrap gap-2 pt-0.5">
-          <button onClick={() => onDiscuss(item)} disabled={busy} className="bg-accent-600 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-40">
+          <button onClick={() => onDiscuss(item)} disabled={busy} className="bg-accent-600 text-on-accent rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-40">
             Discuss
           </button>
           <button onClick={() => onStart(item)} disabled={busy} className="bg-pool-700 border border-pool-600 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-40">
@@ -228,7 +228,7 @@ export default function AssistantInbox() {
             key={option.id}
             onClick={() => setFilter(option.id)}
             className={`shrink-0 rounded-lg px-3 py-1.5 text-xs transition-colors ${
-              filter === option.id ? 'bg-accent-600 text-white' : 'bg-pool-800 text-pool-400 border border-pool-700'
+              filter === option.id ? 'bg-accent-600 text-on-accent' : 'bg-pool-800 text-pool-400 border border-pool-700'
             }`}
           >{option.label}</button>
         ))}

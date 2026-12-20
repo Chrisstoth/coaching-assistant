@@ -48,8 +48,8 @@ PAGES = [
      "(this month so far, per day, cost by operation)."),
     ("intensity_scales", "/settings/intensity-scales", "Intensity scales",
      "The coach's intensity scales; changing one changes only how sessions are shown, never the sessions."),
-    ("session_print", "/settings/session-presentation", "Session print & terminology",
-     "How sessions print and the words they use."),
+    ("session_print", "/settings/session-presentation", "Club look & terminology",
+     "The club's name, logo and colour, used across the app and on every printout; and the words sessions use."),
     ("ai_usage", "/ai-operations", "AI Operations", "The AI jobs that have run and their cost."),
     ("help", "/help", "How the app works", "The staff, what each does, and how their work joins up."),
 ]

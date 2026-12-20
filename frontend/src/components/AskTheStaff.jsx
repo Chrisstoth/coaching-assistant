@@ -81,7 +81,7 @@ export default function AskTheStaff({ subject, subjectLabel, placeholder, trigge
         <button
           onClick={ask}
           disabled={busy || !text.trim()}
-          className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40"
+          className="w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40"
         >
           {busy ? 'Asking…' : roles.length ? `Ask the ${roles.map(r => staffStyle(r).title).join(' & ')}` : 'Ask the staff'}
         </button>

@@ -116,7 +116,7 @@ function QualificationPanel({ meetId }) {
       <div className="flex gap-2">
         <input type="file" accept=".pdf,image/*" onChange={e => setFile(e.target.files?.[0] || null)}
           className="min-w-0 flex-1 block text-xs text-pool-400 border border-pool-600 rounded-lg p-2 bg-pool-700" />
-        <button onClick={extract} disabled={!file || busy} className="px-3 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40">
+        <button onClick={extract} disabled={!file || busy} className="px-3 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">
           {busy ? 'Working…' : 'Extract'}
         </button>
       </div>
@@ -386,7 +386,7 @@ function MeetRelaysPanel({ meetId, meet }) {
           {error && <p className="text-xs text-red-300">{error}</p>}
           <div className="flex gap-2">
             <button onClick={save} disabled={saving}
-              className="flex-1 bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold">
+              className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold">
               {saving ? 'Saving…' : 'Save relay'}
             </button>
             <button onClick={() => setForm(null)} className="px-3 text-xs text-pool-400">Cancel</button>
@@ -588,7 +588,7 @@ function MeetResultsPanel({ meetId, meet }) {
                   )}
                   <p className="text-[11px] text-pool-500">{group.swimmers.join(', ')}</p>
                   <button onClick={() => tieGroup(group)} disabled={finding}
-                    className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-1.5 text-xs font-semibold">
+                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-1.5 text-xs font-semibold">
                     Add these {group.swims} to this gala
                   </button>
                 </div>
@@ -630,7 +630,7 @@ function MeetResultsPanel({ meetId, meet }) {
           />
           <div className="flex gap-2">
             <button onClick={readPastedResults} disabled={readingPaste || !pastedPages.length}
-              className="flex-1 bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold">
+              className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold">
               {readingPaste ? 'Reading…' : 'Add pasted results'}
             </button>
             {pastedPages.length > 0 && !readingPaste && (
@@ -722,7 +722,7 @@ function MeetResultsPanel({ meetId, meet }) {
             </div>
           )}
           <button onClick={save} disabled={saving}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
             {saving ? 'Saving…' : 'Save results'}
           </button>
         </div>
@@ -1140,7 +1140,7 @@ export default function MeetDetail() {
                 {['SCM', 'LCM'].map(c => (
                   <button key={c}
                     onClick={() => setDetailsForm({ ...detailsForm, course: detailsForm.course === c ? '' : c })}
-                    className={`flex-1 py-2.5 ${detailsForm.course === c ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-400'}`}>
+                    className={`flex-1 py-2.5 ${detailsForm.course === c ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-400'}`}>
                     {c === 'SCM' ? 'SC' : 'LC'}
                   </button>
                 ))}
@@ -1172,7 +1172,7 @@ export default function MeetDetail() {
             <button onClick={() => setEditingDetails(false)}
               className="flex-1 bg-pool-700 rounded-xl py-2.5 text-sm font-semibold text-pool-300">Cancel</button>
             <button onClick={saveDetails} disabled={savingDetails || !detailsForm.name.trim()}
-              className="flex-1 bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
+              className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
               {savingDetails ? 'Saving…' : 'Save details'}
             </button>
           </div>
@@ -1267,7 +1267,7 @@ export default function MeetDetail() {
             <div className="flex gap-2">
               <button onClick={() => setShowTimetableForm(false)} className="flex-1 py-2 text-xs bg-pool-700 rounded-lg">Cancel</button>
               <button onClick={saveTimetableSession} disabled={timetableSaving || !timetableForm.name.trim()}
-                className="flex-1 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40">
+                className="flex-1 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">
                 {timetableSaving ? 'Saving…' : 'Save session'}
               </button>
             </div>
@@ -1288,7 +1288,7 @@ export default function MeetDetail() {
             <div className="text-xs text-pool-300 leading-relaxed space-y-1">
               {raceAnalysis.split('\n').map((line, i) => {
                 if (line.startsWith('**') && line.endsWith('**')) {
-                  return <p key={i} className="font-semibold text-white mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
+                  return <p key={i} className="font-semibold text-pool-100 mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
                 }
                 if (line.startsWith('- ')) {
                   return <p key={i} className="pl-3 text-pool-300">{line}</p>
@@ -1339,7 +1339,7 @@ export default function MeetDetail() {
           <button
             onClick={handleExtractSchedule}
             disabled={extractingSchedule || !scheduleFile || scheduleExtracted !== null}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
           >
             {extractingSchedule ? 'Reading… a long schedule takes a minute or two' : scheduleExtracted ? '✓ Extracted' : 'Extract Schedule'}
           </button>
@@ -1363,7 +1363,7 @@ export default function MeetDetail() {
           <button
             onClick={handleExtractEntries}
             disabled={extractingEntries || !entriesFile || entriesExtracted !== null}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
           >
             {extractingEntries ? 'Extracting…' : entriesExtracted ? '✓ Extracted' : 'Extract Entries'}
           </button>
@@ -1389,7 +1389,7 @@ export default function MeetDetail() {
               <button
                 onClick={handleExtractPastedEntries}
                 disabled={extractingEntries || !pastedEntries}
-                className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
+                className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
               >
                 {extractingEntries ? 'Reading…' : 'Read Pasted Entries'}
               </button>
@@ -1527,7 +1527,7 @@ export default function MeetDetail() {
           <div className="bg-pool-800 rounded-xl p-6 text-center">
             <p className="text-pool-400 text-sm">No swimmers assigned yet.</p>
             {unassigned.length > 0 && (
-              <button onClick={openAddSwimmer} className="mt-3 bg-accent-600 rounded-xl px-4 py-2 text-sm font-semibold">
+              <button onClick={openAddSwimmer} className="mt-3 bg-accent-600 text-on-accent rounded-xl px-4 py-2 text-sm font-semibold">
                 Assign first swimmer
               </button>
             )}
@@ -1633,7 +1633,7 @@ export default function MeetDetail() {
                     onClick={() => setAssignForm({ ...assignForm, priority: p })}
                     className={`flex-1 py-2.5 rounded-xl text-sm font-bold transition-colors ${
                       assignForm.priority === p
-                        ? p === 'A' ? 'bg-emerald-700 text-white' : p === 'B' ? 'bg-blue-800 text-white' : 'bg-pool-600 text-white'
+                        ? p === 'A' ? 'bg-emerald-700 text-white' : p === 'B' ? 'bg-blue-800 text-white' : 'bg-pool-600 text-pool-100'
                         : 'bg-pool-700 text-pool-400'
                     }`}
                   >
@@ -1653,7 +1653,7 @@ export default function MeetDetail() {
                     onClick={() => toggleEvent(ev)}
                     className={`text-sm rounded px-3 py-1.5 border transition-colors ${
                       assignForm.events.includes(ev)
-                        ? 'bg-accent-600 border-accent-500 text-white'
+                        ? 'bg-accent-600 border-accent-500 text-on-accent'
                         : 'bg-pool-700 border-pool-600 text-pool-300'
                     }`}
                   >
@@ -1698,7 +1698,7 @@ export default function MeetDetail() {
             <button
               onClick={saveAssignment}
               disabled={saving || (!editingTarget && !assignForm.swimmer_id) || assignForm.events.length === 0}
-              className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 text-sm font-semibold"
+              className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 text-sm font-semibold"
             >
               {saving ? 'Saving…' : editingTarget ? 'Save changes' : 'Add to meet'}
             </button>

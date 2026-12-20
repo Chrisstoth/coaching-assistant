@@ -345,7 +345,7 @@ function StaffAsksCard() {
     <section className="space-y-2">
       <div className="flex items-center justify-between px-0.5">
         <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">The staff need you</p>
-        <span className="text-[11px] font-bold text-white bg-accent-600 rounded px-2 py-0.5 tabular-nums">{asks.items.length}</span>
+        <span className="text-[11px] font-bold text-on-accent bg-accent-600 rounded px-2 py-0.5 tabular-nums">{asks.items.length}</span>
       </div>
       {asks.items.slice(0, 6).map(a => {
         const open = openKey === a.key
@@ -391,7 +391,7 @@ function SetupChecklist() {
         </div>
         <button type="button" onClick={hide} className="desk-quiet">Hide</button>
       </div>
-      <div className="h-1.5 bg-pool-700 rounded-full overflow-hidden"><div className="h-full bg-accent-500" style={{ width: `${(list.done / list.total) * 100}%` }} /></div>
+      <div className="h-1.5 bg-pool-700 rounded-full overflow-hidden"><div className="h-full bg-accent-500 text-on-accent" style={{ width: `${(list.done / list.total) * 100}%` }} /></div>
       <ol className="space-y-1.5">
         {list.steps.map(s => (
           <li key={s.key}>
@@ -405,7 +405,6 @@ function SetupChecklist() {
           </li>
         ))}
       </ol>
-      <Link to="/help" className="block text-xs text-accent-400">How the app works ›</Link>
     </section>
   )
 }
@@ -609,7 +608,7 @@ function SwimmerPulseRow({ swimmer }) {
 
           {/* Skill flag */}
           {has_recent_skill_flag && (
-            <span className="w-1.5 h-1.5 rounded-full bg-accent-500 shrink-0" title="Recent AI review" />
+            <span className="w-1.5 h-1.5 rounded-full bg-accent-500 text-on-accent shrink-0" title="Recent AI review" />
           )}
 
           {/* Target chip */}

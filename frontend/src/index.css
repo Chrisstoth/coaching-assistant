@@ -1,3 +1,23 @@
+/* Montserrat is the LaneWatch text face (as on the live results site). One variable
+   file covers every weight; latin-ext is only fetched for accented names. */
+@font-face {
+  font-family: 'Montserrat';
+  src: url('/fonts/montserrat-latin-ext.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('/fonts/montserrat-latin.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @font-face {
   font-family: 'Oxanium';
   src: url('/fonts/Oxanium-Regular.ttf') format('truetype');
@@ -43,12 +63,35 @@
 @tailwind utilities;
 
 @layer base {
+  /* Shades the custom classes below share. The Tailwind colours themselves (pool,
+     accent, red...) switch with the mode in tailwind.config.js. */
+  :root {
+    --shadow: 0 1px 2px rgba(16, 16, 20, 0.05), 0 6px 20px rgba(16, 16, 20, 0.06);
+    --hover: rgba(16, 16, 20, 0.045);
+    --rule: rgba(16, 16, 20, 0.08);
+    --desk-bg: #ffffff;
+    --desk-line: #e7e4dd;
+    --desk-shadow: var(--shadow);
+    --menu-bg: #ffffff;
+    --menu-shadow: 0 16px 40px -8px rgba(16, 16, 20, 0.22);
+    --lift-shadow: 0 9px 24px rgba(16, 16, 20, 0.22);
+  }
+
+  :root[data-mode="dark"] {
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --hover: rgba(255, 255, 255, 0.06);
+    --rule: rgba(255, 255, 255, 0.06);
+    --desk-bg: linear-gradient(180deg, rgba(38, 38, 48, 0.78), rgba(26, 26, 34, 0.72));
+    --desk-line: rgba(255, 255, 255, 0.07);
+    --desk-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 4px rgba(0, 0, 0, 0.35), 0 12px 28px -10px rgba(0, 0, 0, 0.75);
+    --menu-bg: rgba(30, 30, 38, 0.96);
+    --menu-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.85);
+    --lift-shadow: 0 9px 24px rgba(0, 0, 0, 0.55);
+  }
+
   body {
     @apply bg-pool-900 text-pool-200 font-sans;
-    background-image:
-      radial-gradient(circle at 50% -20%, rgba(33, 150, 243, 0.09), transparent 38rem),
-      linear-gradient(rgba(255, 255, 255, 0.012) 1px, transparent 1px);
-    background-size: auto, 100% 4rem;
+    font-weight: 500;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -61,13 +104,24 @@
 }
 
 @layer components {
+  /* Sign-in and loading: paper with a soft blue glow, or near-black in dark mode. */
   .brand-canvas {
-    background-color: #101010;
+    background-color: rgb(var(--pool-900));
+    background-image: radial-gradient(circle at 50% 38%, rgba(33, 150, 243, 0.14), transparent 19rem);
+  }
+
+  :root[data-mode="dark"] .brand-canvas {
     background-image:
       radial-gradient(circle at 50% 38%, rgba(33, 150, 243, 0.18), transparent 19rem),
       linear-gradient(135deg, rgba(255, 255, 255, 0.025) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.025) 75%);
     background-size: auto, 34px 34px;
   }
+
+  /* The mark comes in white (for dark) and ink (for paper); an "auto" mark carries
+     both and shows the one that suits the mode. */
+  :root .lanewatch-mark--on-dark { display: none; }
+  :root[data-mode="dark"] .lanewatch-mark--on-dark { display: block; }
+  :root[data-mode="dark"] .lanewatch-mark--on-paper { display: none; }
 
   .lanewatch-mark {
     display: block;
@@ -79,7 +133,7 @@
   .lanewatch-wordmark {
     display: inline-flex;
     align-items: center;
-    color: #fff;
+    color: rgb(var(--pool-100));
     white-space: nowrap;
   }
 
@@ -91,6 +145,13 @@
     height: 1.75rem;
     margin-right: 0.48rem;
   }
+
+  /* Beside the club's logo in the header, LaneWatch steps back. */
+  .lanewatch-wordmark--small > .lanewatch-mark { height: 1.2rem; margin-right: 0.35rem; }
+  .lanewatch-wordmark--small .lanewatch-name { font-size: 0.58rem; }
+
+  /* Club logos are often drawn for white paper: give one a white backing in dark mode. */
+  :root[data-mode="dark"] .club-logo { background: #fff; border-radius: 4px; padding: 2px 4px; }
 
   .lanewatch-name {
     font-family: 'Orbitron', 'Oxanium', sans-serif;
@@ -107,8 +168,8 @@
     margin-top: -0.18rem;
     padding: 0.16rem 0.35rem 0.13rem;
     border-radius: 999px;
-    background: #fff;
-    color: #121212;
+    background: rgb(var(--pool-100));
+    color: rgb(var(--pool-900));
     font-family: 'Orbitron', 'Oxanium', sans-serif;
     font-size: 0.42rem;
     font-weight: 700;
@@ -127,7 +188,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    color: #fff;
+    color: rgb(var(--pool-100));
   }
 
   .lanewatch-lockup-mark {
@@ -153,7 +214,7 @@
 
   .lanewatch-descriptor {
     margin-top: 0.78rem;
-    color: #90caf9;
+    color: rgb(var(--accent-400));
     font-size: 0.58rem;
     font-weight: 600;
     letter-spacing: 0.24em;
@@ -178,7 +239,7 @@
     border: 1px solid rgba(144, 202, 249, 0.58);
     border-radius: 1.25rem;
     background: linear-gradient(145deg, #2196f3 0%, #1565c0 78%);
-    box-shadow: 0 9px 24px rgba(0, 0, 0, 0.55), 0 0 0 5px #121212;
+    box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900));
     transform: rotate(-2deg);
     transition: transform 180ms ease, box-shadow 180ms ease;
   }
@@ -201,7 +262,7 @@
     bottom: -0.15rem;
     min-width: 1.45rem;
     padding: 0.26rem 0.3rem 0.21rem;
-    border: 3px solid #121212;
+    border: 3px solid rgb(var(--pool-900));
     border-radius: 999px;
     background: #fff;
     color: #101010;
@@ -214,7 +275,7 @@
   }
 
   .lanewatch-ai-button.is-active {
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 5px #121212, 0 0 25px rgba(33, 150, 243, 0.48);
+    box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900)), 0 0 25px rgba(33, 150, 243, 0.48);
     transform: rotate(-2deg) scale(1.06);
   }
 }
@@ -248,6 +309,10 @@
     border-color: #cbd5e1 !important;
   }
 
+  /* ...except the club's own rule and name at the top of the sheet. */
+  .season-plan-print .club-print-head { border-bottom-color: var(--club-rule) !important; }
+  .season-plan-print .club-print-head span { color: var(--club-text) !important; }
+
   .season-plan-print > div:last-of-type {
     overflow: visible !important;
   }
@@ -271,12 +336,9 @@
 .desk-card {
   position: relative;
   border-radius: 6px;
-  background: linear-gradient(180deg, rgba(38, 38, 40, 0.78), rgba(26, 26, 28, 0.72));
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 2px 4px rgba(0, 0, 0, 0.35),
-    0 12px 28px -10px rgba(0, 0, 0, 0.75);
+  background: var(--desk-bg);
+  border: 1px solid var(--desk-line);
+  box-shadow: var(--desk-shadow);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   overflow: visible;
@@ -290,14 +352,18 @@
   background: transparent;
 }
 .desk-card[data-tone="now"] {
-  background: linear-gradient(180deg, rgba(13, 71, 120, 0.42), rgba(8, 40, 68, 0.36));
-  border-color: rgba(100, 181, 246, 0.22);
+  background: rgb(var(--accent-950));
+  border-color: rgb(var(--accent-500) / 0.35);
 }
-.desk-card[data-tone="now"]::before { background: #2196f3; box-shadow: 0 0 12px rgba(33, 150, 243, 0.6); }
+:root[data-mode="dark"] .desk-card[data-tone="now"] {
+  background: linear-gradient(180deg, rgb(var(--accent-800) / 0.42), rgb(var(--accent-900) / 0.36));
+  border-color: rgb(var(--accent-400) / 0.22);
+}
+.desk-card[data-tone="now"]::before { background: rgb(var(--accent-500)); box-shadow: 0 0 12px rgb(var(--accent-500) / 0.6); }
 .desk-card[data-tone="ready"]::before { background: #14b8a6; }
 .desk-card[data-tone="chase"]::before { background: #f59e0b; }
 
-.desk-rule { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.desk-rule { border-top: 1px solid var(--rule); }
 
 .desk-btn {
   display: inline-flex;
@@ -310,24 +376,24 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #e9ebed;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  color: rgb(var(--pool-200));
+  background: rgb(var(--pool-700) / 0.55);
+  border: 1px solid rgb(var(--pool-600));
   transition: background-color 0.15s, border-color 0.15s, transform 0.08s, filter 0.15s;
 }
-.desk-btn:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.16); }
+.desk-btn:hover { background: rgb(var(--pool-700)); border-color: rgb(var(--pool-500) / 0.5); }
 .desk-btn:active { transform: translateY(1px); }
 .desk-btn:disabled { opacity: 0.5; }
 .desk-btn svg { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.9; }
 
+/* The club's colour (clubTheme.js), LaneWatch blue until one is set. */
 .desk-btn--primary {
-  color: #fff;
-  background: linear-gradient(180deg, #2a95ea, #1873c8);
-  border-color: rgba(144, 202, 249, 0.35);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px -4px rgba(33, 150, 243, 0.55);
+  color: rgb(var(--on-accent));
+  background: linear-gradient(180deg, rgb(var(--accent-500)), rgb(var(--accent-700)));
+  border-color: rgb(var(--accent-300) / 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px -4px rgb(var(--accent-500) / 0.55);
 }
-.desk-btn--primary:hover { background: linear-gradient(180deg, #3aa0f0, #1e7fd6); border-color: rgba(144, 202, 249, 0.5); }
+.desk-btn--primary:hover { background: linear-gradient(180deg, rgb(var(--accent-500)), rgb(var(--accent-600))); border-color: rgb(var(--accent-300) / 0.5); }
 
 .desk-btn--warn {
   color: #1a1206;
@@ -337,7 +403,7 @@
 }
 .desk-btn--warn:hover { background: linear-gradient(180deg, #f8b23a, #e08f14); }
 
-.desk-btn--done { color: #99f6e4; border-color: rgba(45, 212, 191, 0.3); background: rgba(20, 184, 166, 0.08); }
+.desk-btn--done { color: rgb(var(--teal-200)); border-color: rgba(45, 212, 191, 0.35); background: rgba(20, 184, 166, 0.08); }
 
 .desk-more {
   display: grid;
@@ -346,10 +412,10 @@
   height: 44px;
   margin: -8px -8px 0 0;
   border-radius: 6px;
-  color: #7f858c;
+  color: rgb(var(--pool-500));
   transition: background-color 0.15s, color 0.15s;
 }
-.desk-more:hover, .desk-more[aria-expanded="true"] { background: rgba(255, 255, 255, 0.06); color: #e9ebed; }
+.desk-more:hover, .desk-more[aria-expanded="true"] { background: var(--hover); color: rgb(var(--pool-200)); }
 
 .desk-menu {
   position: absolute;
@@ -359,9 +425,9 @@
   min-width: 13rem;
   padding: 4px;
   border-radius: 6px;
-  background: rgba(30, 30, 32, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.85);
+  background: var(--menu-bg);
+  border: 1px solid rgb(var(--pool-600));
+  box-shadow: var(--menu-shadow);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
@@ -374,10 +440,10 @@
   border-radius: 4px;
   font-size: 0.8rem;
   text-align: left;
-  color: #d0d4d8;
+  color: rgb(var(--pool-300));
 }
-.desk-menu button:hover { background: rgba(255, 255, 255, 0.06); }
-.desk-menu button.danger { color: #fca5a5; }
+.desk-menu button:hover { background: var(--hover); }
+.desk-menu button.danger { color: rgb(var(--red-300)); }
 .desk-menu button.danger:hover { background: rgba(239, 68, 68, 0.12); }
 .desk-menu svg { width: 15px; height: 15px; flex-shrink: 0; }
 .desk-more svg { width: 18px; height: 18px; }
@@ -390,13 +456,13 @@
 .desk-card[data-tone="indigo"]::before { background: #818cf8; }
 .desk-card[data-tone="amber"]::before { background: #f59e0b; }
 .desk-card[data-tone="red"]::before { background: #ef4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.45); }
-.desk-card[data-tone="blue"]::before { background: #2196f3; }
-.desk-card[data-tone="dashed"] { border-style: dashed; border-color: rgba(255, 255, 255, 0.14); }
+.desk-card[data-tone="blue"]::before { background: rgb(var(--accent-500)); }
+.desk-card[data-tone="dashed"] { border-style: dashed; border-color: rgb(var(--pool-600)); }
 a.desk-card, button.desk-card { transition: border-color 0.15s, transform 0.08s; }
-a.desk-card:hover { border-color: rgba(255, 255, 255, 0.14); }
+a.desk-card:hover { border-color: rgb(var(--pool-500) / 0.45); }
 a.desk-card:active { transform: translateY(1px); }
 
-.desk-divide > * + * { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.desk-divide > * + * { border-top: 1px solid var(--rule); }
 
 .desk-btn--sm { padding: 0 0.9rem; flex-shrink: 0; }
 .desk-btn--teal {
@@ -415,5 +481,5 @@ a.desk-card:active { transform: translateY(1px); }
 .desk-btn--indigo:hover { background: linear-gradient(180deg, #7880f3, #5a61dd); }
 
 /* Quiet "not now" style links under a card's main action. */
-.desk-quiet { font-size: 11px; color: #7f858c; min-height: 32px; }
-.desk-quiet:hover { color: #d0d4d8; }
+.desk-quiet { font-size: 11px; color: rgb(var(--pool-500)); min-height: 32px; }
+.desk-quiet:hover { color: rgb(var(--pool-300)); }

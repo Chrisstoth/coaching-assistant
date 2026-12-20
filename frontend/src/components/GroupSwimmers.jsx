@@ -86,7 +86,7 @@ export default function GroupSwimmers({ builder, sessionId, focusGroup, onClose,
       <div className="flex gap-1.5 mt-1">
         {groups.map(g => (
           <button key={g.id} type="button" onClick={() => put(s.id, g.id)} aria-pressed={place[s.id] === g.id}
-            className={`flex-1 min-w-0 min-h-9 rounded-lg px-2 text-xs font-semibold flex items-center justify-center gap-1.5 ${place[s.id] === g.id ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-400'}`}>
+            className={`flex-1 min-w-0 min-h-9 rounded-lg px-2 text-xs font-semibold flex items-center justify-center gap-1.5 ${place[s.id] === g.id ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-400'}`}>
             <i className="w-2 h-2 rounded-full shrink-0" style={{ background: g.color }} />
             <span className="truncate">{g.name}</span>
           </button>
@@ -163,7 +163,7 @@ export default function GroupSwimmers({ builder, sessionId, focusGroup, onClose,
       <div className="flex gap-2 justify-end sticky bottom-0 bg-pool-800 py-1">
         <button type="button" onClick={onClose} className="px-3 py-2 text-pool-400">Cancel</button>
         <button type="button" onClick={save} disabled={busy || !data}
-          className="px-4 py-2 rounded-lg bg-accent-600 text-white font-semibold disabled:opacity-40">{busy ? 'Saving…' : 'Save'}</button>
+          className="px-4 py-2 rounded-lg bg-accent-600 text-on-accent font-semibold disabled:opacity-40">{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </div>
   )

@@ -66,7 +66,7 @@ export default function ThisWeekCard() {
         <ul className="space-y-1">
           {items.slice(0, 8).map(item => (
             <li key={item.key}>
-              <Link to={item.to} className="block text-sm text-pool-200 hover:text-white">{item.text} ›</Link>
+              <Link to={item.to} className="block text-sm text-pool-200 hover:text-pool-100">{item.text} ›</Link>
             </li>
           ))}
           {items.length > 8 && <li className="text-xs text-pool-400">and {items.length - 8} more</li>}
@@ -96,7 +96,7 @@ export default function ThisWeekCard() {
           <input value={adding} onChange={e => setAdding(e.target.value)} placeholder="Add a job for yourself"
             className="flex-1 min-w-0 bg-pool-900 border border-pool-600 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-accent-500" />
           <button type="submit" disabled={busy === 'add' || !adding.trim()}
-            className="text-xs font-semibold bg-accent-600 rounded-lg px-3 py-1.5 disabled:opacity-40">Add</button>
+            className="text-xs font-semibold bg-accent-600 text-on-accent rounded-lg px-3 py-1.5 disabled:opacity-40">Add</button>
         </form>
         {error && <p className="text-xs text-red-300">{error}</p>}
       </div>

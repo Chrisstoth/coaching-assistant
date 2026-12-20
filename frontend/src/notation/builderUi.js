@@ -1146,7 +1146,7 @@ window.addEventListener('pagehide', flushNow);
   async function pdfReady(){ let fonts = null; try { fonts = await loadPdfFonts() } catch (e) { fonts = null } return fonts || {} }
   const pdfFor = (sess, fonts) => buildSessionPdf(jsPDF, sess, opts.logo || null, fonts && fonts.regular ? fonts : null,
     new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-    { header: opts.pdfHeader || 'Session plan', footer: opts.pdfFooter || 'Session plan' })
+    { header: opts.pdfHeader || 'Session plan', footer: opts.pdfFooter || 'Session plan', accent: opts.pdfAccent || null })
   const pdfName = (s, gname) => exportFileName(s).replace(/\.xlsx$/, '') + (gname ? ` - ${gname.replace(/[\/:*?"<>|]/g, '-')}` : '') + '.pdf'
   async function saveFile(filename, blob, okMsg){ try { await downloads.save({ filename, data: blob }); toast(okMsg) } catch (e) { toast('The file could not be saved here.') } }
   async function exportAllPdfs(){

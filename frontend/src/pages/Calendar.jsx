@@ -86,7 +86,7 @@ function SessionActionSheet({ item, dayDate, onClose, onDeleted, onStart, onCanc
         {(item.status === 'completed' || item.status === 'unlogged') && item.session_id && (
           <button
             onClick={() => navigate(`/sessions/${item.session_id}/register`)}
-            className="w-full bg-accent-600 rounded-xl py-3 font-semibold text-sm"
+            className="w-full bg-accent-600 text-on-accent rounded-xl py-3 font-semibold text-sm"
           >
             Open Register
           </button>
@@ -95,7 +95,7 @@ function SessionActionSheet({ item, dayDate, onClose, onDeleted, onStart, onCanc
         {item.status === 'active' && item.session_id && (
           <button
             onClick={() => navigate(`/sessions/${item.session_id}`, { state: { from: 'calendar' } })}
-            className="w-full bg-accent-600 rounded-xl py-3 font-semibold text-sm"
+            className="w-full bg-accent-600 text-on-accent rounded-xl py-3 font-semibold text-sm"
           >
             Continue Session
           </button>
@@ -104,7 +104,7 @@ function SessionActionSheet({ item, dayDate, onClose, onDeleted, onStart, onCanc
         {upcoming(item, dayDate, toIso(new Date())) && (item.slot_id || item.session_id) && (
           <button
             onClick={() => navigate(builderLink(item, dayDate))}
-            className={`w-full rounded-xl py-3 font-semibold text-sm ${isFuture ? 'bg-accent-600' : 'bg-pool-700 border border-pool-600'}`}
+            className={`w-full rounded-xl py-3 font-semibold text-sm ${isFuture ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 border border-pool-600'}`}
           >
             {item.has_plan ? 'Edit the plan' : 'Write it'}
           </button>
@@ -113,7 +113,7 @@ function SessionActionSheet({ item, dayDate, onClose, onDeleted, onStart, onCanc
         {(item.status === 'planned' || item.status === 'unlogged') && item.slot_id && !isFuture && (
           <button
             onClick={() => { onClose(); onStart() }}
-            className="w-full bg-accent-600 rounded-xl py-3 font-semibold text-sm"
+            className="w-full bg-accent-600 text-on-accent rounded-xl py-3 font-semibold text-sm"
           >
             {isPast ? 'Log Session' : 'Start Session'}
           </button>
@@ -264,7 +264,7 @@ function SessionCard({ item, dayDate, starting, onStart, onCancel, onOpen, onWri
         {toRun && (
           <button
             onClick={onWrite}
-            className={`text-xs rounded-lg px-3 py-1.5 font-medium ${isFuture ? 'bg-accent-600' : 'bg-pool-700 border border-pool-600 text-pool-200'}`}
+            className={`text-xs rounded-lg px-3 py-1.5 font-medium ${isFuture ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 border border-pool-600 text-pool-200'}`}
           >
             {item.has_plan ? 'Edit plan' : 'Write it'}
           </button>
@@ -275,7 +275,7 @@ function SessionCard({ item, dayDate, starting, onStart, onCancel, onOpen, onWri
               <button
                 onClick={onStart}
                 disabled={starting}
-                className="text-xs bg-accent-600 disabled:opacity-40 rounded-lg px-3 py-1.5 font-medium"
+                className="text-xs bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg px-3 py-1.5 font-medium"
               >
                 {starting ? '…' : isPast ? 'Log session' : 'Start'}
               </button>
@@ -464,7 +464,7 @@ export default function Calendar() {
                 <button
                   key={r}
                   onClick={() => setCancelReason(r)}
-                  className={`text-sm rounded px-3 py-1.5 border ${cancelReason === r ? 'bg-accent-600 border-accent-500 text-white' : 'bg-pool-700 border-pool-600 text-pool-200'}`}
+                  className={`text-sm rounded px-3 py-1.5 border ${cancelReason === r ? 'bg-accent-600 border-accent-500 text-on-accent' : 'bg-pool-700 border-pool-600 text-pool-200'}`}
                 >
                   {r}
                 </button>

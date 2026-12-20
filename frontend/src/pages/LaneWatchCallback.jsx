@@ -40,7 +40,7 @@ export default function LaneWatchCallback() {
         )}
         {result.state === 'failed' && <p className="text-sm text-red-300">{result.message}</p>}
         {result.state !== 'working' && (signedIn ? (
-          <Link to="/settings" replace className="block w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl">
+          <Link to="/settings" replace className="block w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl">
             {result.state === 'connected' ? 'Pair your swimmers' : 'Back to Settings'}
           </Link>
         ) : (

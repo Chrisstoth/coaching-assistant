@@ -101,7 +101,7 @@ function SwimmerChips({ swimmers, chosen, onToggle }) {
       <div className="flex flex-wrap gap-1.5">
         {shown.map(s => (
           <button key={s.id} type="button" onClick={() => onToggle(s.id)} aria-pressed={chosen.has(s.id)}
-            className={`rounded px-2.5 py-1 text-xs font-medium border ${chosen.has(s.id) ? 'bg-accent-600 border-accent-500 text-white' : 'bg-pool-800 border-pool-600 text-pool-300'}`}>
+            className={`rounded px-2.5 py-1 text-xs font-medium border ${chosen.has(s.id) ? 'bg-accent-600 border-accent-500 text-on-accent' : 'bg-pool-800 border-pool-600 text-pool-300'}`}>
             {short(s)}
           </button>
         ))}
@@ -192,7 +192,7 @@ export function NoteComposer({ sessionId, swimmers = [], setGroups = [], presetS
       {canTalk ? (
         <>
           <button type="button" onClick={talk} disabled={voice.transcribing || saving}
-            className={`w-full flex items-center justify-center gap-2.5 rounded-xl py-4 text-base font-semibold text-white disabled:opacity-70 ${voice.recording ? 'bg-red-600 animate-pulse' : 'bg-accent-600 active:bg-accent-700'}`}>
+            className={`w-full flex items-center justify-center gap-2.5 rounded-xl py-4 text-base font-semibold disabled:opacity-70 ${voice.recording ? 'bg-red-600 text-white animate-pulse' : 'bg-accent-600 text-on-accent active:bg-accent-700'}`}>
             <span aria-hidden="true">🎤</span>{label}
           </button>
           {!busy && !text && (
@@ -219,7 +219,7 @@ export function NoteComposer({ sessionId, swimmers = [], setGroups = [], presetS
         )}
         {text.trim() && (
           <button type="button" onClick={() => save(text)} disabled={saving}
-            className="shrink-0 bg-accent-600 disabled:opacity-40 rounded-lg px-4 py-2 text-sm font-semibold text-white">
+            className="shrink-0 bg-accent-600 disabled:opacity-40 rounded-lg px-4 py-2 text-sm font-semibold text-on-accent">
             {saving ? 'Saving…' : 'Save'}
           </button>
         )}

@@ -170,7 +170,7 @@ export default function CoachCheckIn() {
               <button
                 onClick={applyProposals}
                 disabled={applying || accepted.size === 0}
-                className="w-full rounded-xl bg-accent-600 text-white text-sm font-semibold py-2.5 disabled:opacity-40"
+                className="w-full rounded-xl bg-accent-600 text-on-accent text-sm font-semibold py-2.5 disabled:opacity-40"
               >
                 {applying
                   ? 'Updating profile…'

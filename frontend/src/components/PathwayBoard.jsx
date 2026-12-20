@@ -84,7 +84,7 @@ function MemberPicker({ pathway, swimmers, groups, onSaved, onCancel }) {
             onClick={() => toggle(s.id)}
             className={`text-[11px] rounded px-2.5 py-1 border transition-colors ${
               chosen.has(s.id)
-                ? 'bg-accent-600 border-accent-500 text-white'
+                ? 'bg-accent-600 border-accent-500 text-on-accent'
                 : 'bg-pool-700 border-pool-600 text-pool-300'
             }`}
           >
@@ -108,7 +108,7 @@ function MemberPicker({ pathway, swimmers, groups, onSaved, onCancel }) {
         <button
           onClick={save}
           disabled={saving}
-          className="flex-1 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40"
+          className="flex-1 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40"
         >
           {saving ? 'Saving…' : 'Save swimmers'}
         </button>
@@ -325,7 +325,7 @@ export default function PathwayBoard({ macroId, onChanged }) {
           <button
             onClick={create}
             disabled={!name.trim()}
-            className="w-full py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40"
+            className="w-full py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40"
           >
             Create pathway
           </button>

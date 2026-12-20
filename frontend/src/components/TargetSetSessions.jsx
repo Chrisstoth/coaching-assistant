@@ -61,7 +61,7 @@ export default function TargetSetSessions({ setId }) {
             <input value={note} onChange={e => setNote(e.target.value)} maxLength={200}
               placeholder="Which part? e.g. Main set 16 x 25" className={field} />
             <button onClick={() => run(() => api.addTargetSetToSession(setId, Number(pick), { note }))} disabled={busy}
-              className="w-full bg-accent-600 text-white rounded-lg py-2 text-sm font-semibold disabled:opacity-40">
+              className="w-full bg-accent-600 text-on-accent rounded-lg py-2 text-sm font-semibold disabled:opacity-40">
               {busy ? 'Adding…' : 'Add to session'}
             </button>
           </>)}

@@ -95,7 +95,7 @@ function ActionPreview({ note, onChanged, onActed }) {
       {status === 'proposed' && (
         <div className="flex gap-2 pt-0.5">
           <button onClick={approve} disabled={busy}
-            className="flex-1 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40">
+            className="flex-1 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">
             {busy ? 'Working…' : action.label || 'Do it'}
           </button>
           <button onClick={decline} disabled={busy}
@@ -189,7 +189,7 @@ function DecisionCard({ note, replies, onChanged, onActed, onWorkIn }) {
               placeholder="What do you want to do instead?"
               className="flex-1 bg-pool-700 border border-pool-600 rounded-xl px-3 py-2 text-sm text-pool-100 placeholder-pool-500 focus:border-accent-500 focus:outline-none resize-none" />
             <button onClick={() => decide(null)} disabled={busy || !own.trim()}
-              className="bg-accent-600 disabled:opacity-40 rounded-xl px-3 py-2 text-xs font-semibold text-white shrink-0">
+              className="bg-accent-600 disabled:opacity-40 rounded-xl px-3 py-2 text-xs font-semibold text-on-accent shrink-0">
               {busy ? '…' : 'Decide'}
             </button>
           </div>
@@ -302,7 +302,7 @@ function VoiceCard({ note, replies, onChanged, onActed, onWorkIn, compact }) {
               className="flex-1 bg-pool-700 border border-pool-600 rounded-xl px-3 py-2 text-sm text-pool-100 placeholder-pool-500 focus:border-accent-500 focus:outline-none resize-none"
             />
             <button onClick={send} disabled={busy || !text.trim()}
-              className="bg-accent-600 disabled:opacity-40 rounded-xl px-3 py-2 text-xs font-semibold text-white shrink-0">
+              className="bg-accent-600 disabled:opacity-40 rounded-xl px-3 py-2 text-xs font-semibold text-on-accent shrink-0">
               {busy ? '…' : 'Send'}
             </button>
           </div>
@@ -357,7 +357,7 @@ export function AllAtOnce({ notes, onChanged, onActed }) {
   if (waiting.length > 1) {
     return (
       <button type="button" disabled={busy} onClick={() => run(waiting, api.applyStaffAction, 'Stopped there:')}
-        className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+        className="w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
         {busy ? 'Working…' : `Do all ${waiting.length}`}
       </button>
     )

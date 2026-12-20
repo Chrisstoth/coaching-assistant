@@ -80,7 +80,7 @@ function SectionEditor({ plan, section, onPlan, locked }) {
                   placeholder={`Tell the ${style.title.toLowerCase()} what to change (optional)`}
                   className="flex-1 min-w-0 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-xs text-pool-100" />
                 <button onClick={redraft} disabled={busy}
-                  className="px-3 py-1.5 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40 shrink-0">
+                  className="px-3 py-1.5 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40 shrink-0">
                   {busy ? 'Drafting…' : 'Redraft'}
                 </button>
               </div>
@@ -178,7 +178,7 @@ function PlanEditor({ plan, onPlan, onClose, onChanged }) {
         </button>
         {locked ? (
           <button disabled={Boolean(busy)} onClick={() => act('copy', async () => { onPlan(await api.copySwimmerPlan(plan.id)); onChanged() })}
-            className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+            className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
             {busy === 'copy' ? 'Copying…' : 'Make a new version'}
           </button>
         ) : (
@@ -187,7 +187,7 @@ function PlanEditor({ plan, onPlan, onClose, onChanged }) {
               if (gaps.length && !window.confirm(`There are still ${gaps.length} gaps marked "to add". Make it final anyway?`)) return
               act('final', async () => { onPlan(await api.finaliseSwimmerPlan(plan.id)); onChanged() })
             }}
-            className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+            className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
             {busy === 'final' ? 'Saving…' : 'Mark final'}
           </button>
         )}
@@ -279,7 +279,7 @@ export default function SwimmerPlanPanel({ swimmer }) {
           </div>
         </div>
         <button onClick={create} disabled={creating}
-          className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+          className="w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
           {creating ? 'The staff are drafting it… (about half a minute)' : 'Draft a new plan'}
         </button>
       </section>

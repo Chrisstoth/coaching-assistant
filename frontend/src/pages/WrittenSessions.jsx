@@ -125,7 +125,7 @@ function Review({ steps, error, busy, onRegister, onApply, onClose }) {
                   <span className="text-pool-400">The {s.happened}:</span>
                   {[[true, 'Goes with the plan'], [false, 'Stays there']].map(([goes, text]) => (
                     <button key={text} type="button" disabled={busy} aria-pressed={s.register_goes === goes} onClick={() => onRegister(s.session_id, goes)}
-                      className={`rounded px-2.5 py-1.5 font-semibold ${s.register_goes === goes ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>{text}</button>
+                      className={`rounded px-2.5 py-1.5 font-semibold ${s.register_goes === goes ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{text}</button>
                   ))}
                 </div>
               )}
@@ -137,7 +137,7 @@ function Review({ steps, error, busy, onRegister, onApply, onClose }) {
           <button type="button" onClick={onClose} disabled={busy} className="px-4 py-2.5 text-sm text-pool-300">Back</button>
           {!error && (
             <button type="button" onClick={onApply} disabled={busy || !steps}
-              className="rounded bg-accent-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+              className="rounded bg-accent-600 px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-50">
               {busy ? 'Moving…' : count === 1 ? 'Move it' : 'Move them'}
             </button>
           )}
@@ -259,7 +259,7 @@ export default function WrittenSessions() {
         {editing
           ? <button type="button" onClick={stopEditing} className="rounded border border-pool-600 px-3 py-2 text-xs font-semibold text-pool-200">Stop editing</button>
           : <button type="button" onClick={() => { setDone(''); setEditing(true) }} disabled={!all.length}
-            className="rounded bg-accent-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">Edit</button>}
+            className="rounded bg-accent-600 px-4 py-2 text-xs font-semibold text-on-accent disabled:opacity-40">Edit</button>}
       </header>
 
       {done && <p role="status" className="rounded-lg border border-emerald-800/50 bg-emerald-950/25 px-3 py-2.5 text-sm text-emerald-200">{done}</p>}
@@ -379,7 +379,7 @@ export default function WrittenSessions() {
             </p>
             {dirty && <button type="button" onClick={() => setPicks({})} className="text-xs text-pool-400 px-2 py-2">Undo all</button>}
             <button type="button" onClick={() => openReview()} disabled={!moves.length || unfinished > 0}
-              className="rounded bg-accent-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">Review</button>
+              className="rounded bg-accent-600 px-4 py-2.5 text-sm font-semibold text-on-accent disabled:opacity-40">Review</button>
           </div>
         </div>
       )}

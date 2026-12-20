@@ -79,12 +79,12 @@ export default function SessionPreview({ noteId, status, busy, onApprove, onClos
           </button>
           {status === 'proposed' ? (
             <button type="button" onClick={onApprove} disabled={!data || busy}
-              className="flex-1 py-2.5 text-sm font-semibold rounded-xl bg-accent-600 disabled:opacity-40">
+              className="flex-1 py-2.5 text-sm font-semibold rounded-xl bg-accent-600 text-on-accent disabled:opacity-40">
               {busy ? 'Writing…' : 'Write it in'}
             </button>
           ) : (
             <button type="button" onClick={() => navigate(`/builder/${data.id}`)} disabled={!data}
-              className="flex-1 py-2.5 text-sm font-semibold rounded-xl bg-accent-600 disabled:opacity-40">
+              className="flex-1 py-2.5 text-sm font-semibold rounded-xl bg-accent-600 text-on-accent disabled:opacity-40">
               Edit in Builder
             </button>
           )}

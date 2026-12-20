@@ -5,6 +5,7 @@ import ExportPlanButton from '../components/ExportPlanButton'
 import { aimLabels } from '../squadGroups'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 import SeasonTimeline from '../components/SeasonTimeline'
+import ClubPrintHeader from '../components/ClubPrintHeader'
 
 const VOLUME_LABELS = {
   aerobic: 'Aer', threshold: 'Thr', vo2: 'VO2', race_pace: 'RP',
@@ -107,7 +108,7 @@ function BlockForm({ initial, onSave, onCancel }) {
             await onSave(form)
             setSaving(false)
           }}
-          className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40"
+          className="flex-1 py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40"
         >{saving ? 'Saving…' : 'Save block'}</button>
       </div>
     </div>
@@ -255,7 +256,7 @@ function BlockProgression({ blockId }) {
             <div className="text-xs text-pool-300 leading-relaxed space-y-1">
               {analysis.split('\n').map((line, i) => {
                 if (line.startsWith('**') && line.endsWith('**')) {
-                  return <p key={i} className="font-semibold text-white mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
+                  return <p key={i} className="font-semibold text-pool-100 mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
                 }
                 return line.trim() ? <p key={i}>{line}</p> : null
               })}
@@ -410,7 +411,7 @@ function MicrocycleBoard({ meso, microcycles, onReload, printMode = false }) {
             ))}
           </div>
           <div className="flex gap-2 no-print">
-            <button onClick={saveDraft} disabled={saving} className="flex-1 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40">
+            <button onClick={saveDraft} disabled={saving} className="flex-1 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">
               {saving ? 'Saving…' : 'Save weekly plan'}
             </button>
             <button onClick={() => setDraft(null)} className="px-3 py-2 text-xs bg-pool-700 rounded-lg">Dismiss</button>
@@ -443,7 +444,7 @@ function MesoCard({ meso, upcomingMeets, microcycles = [], onEdit, onDelete, pri
         <div className="flex items-center justify-between gap-2">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              {meso.is_current && <span className="text-xs bg-accent-600 text-white rounded px-1.5 py-0.5 font-semibold">NOW</span>}
+              {meso.is_current && <span className="text-xs bg-accent-600 text-on-accent rounded px-1.5 py-0.5 font-semibold">NOW</span>}
               <span className={`text-sm font-semibold ${c.text}`}>{meso.name}</span>
               <span className="text-xs text-pool-500 capitalize">{meso.phase_type}</span>
             </div>
@@ -544,7 +545,7 @@ function MacroCard({ macro, upcomingMeets, microcycles, onReload, onDelete, prin
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              {macro.is_current && <span className="text-xs bg-accent-600 text-white rounded px-2 py-0.5 font-semibold">NOW</span>}
+              {macro.is_current && <span className="text-xs bg-accent-600 text-on-accent rounded px-2 py-0.5 font-semibold">NOW</span>}
               {macro.is_past && <span className="text-xs text-pool-600">Past</span>}
               <span className="text-sm font-bold text-pool-100">{macro.name}</span>
               {macro.squad && <span className="text-xs text-pool-500">{macro.squad}</span>}
@@ -622,7 +623,7 @@ function MacroCard({ macro, upcomingMeets, microcycles, onReload, onDelete, prin
                 <button
                   onClick={createFromDraft}
                   disabled={creatingFromDraft}
-                  className="flex-1 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40"
+                  className="flex-1 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40"
                 >
                   {creatingFromDraft ? 'Creating…' : 'Create this block'}
                 </button>
@@ -755,7 +756,7 @@ function PlanningAgentPanel({ macros }) {
             <select value={macroId} onChange={e => setMacroId(e.target.value)} className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-xs border border-pool-600">
               {macros.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
-            <button onClick={refresh} disabled={busy || !macroId} className="px-3 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40">
+            <button onClick={refresh} disabled={busy || !macroId} className="px-3 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">
               {busy ? 'Updating…' : 'Refresh state'}
             </button>
           </div>
@@ -843,7 +844,7 @@ function PlanningAgentPanel({ macros }) {
                 </label>)}
               </div>
               <div className="flex gap-2">
-                <button onClick={createPathway} disabled={busy || !form.name} className="flex-1 py-2 text-xs font-semibold bg-accent-600 rounded-lg disabled:opacity-40">Save pathway</button>
+                <button onClick={createPathway} disabled={busy || !form.name} className="flex-1 py-2 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">Save pathway</button>
                 <button onClick={() => setAdding(false)} className="px-3 py-2 text-xs bg-pool-700 rounded-lg">Cancel</button>
               </div>
             </div>
@@ -957,6 +958,8 @@ export default function SeasonPlan() {
 
   return (
     <div className="flex flex-col h-screen season-plan-print">
+      {/* On paper only: the club's logo and name over the plan. */}
+      <div className="hidden print:block lw-paper"><ClubPrintHeader /></div>
       <div className="bg-pool-800 px-4 pt-4 pb-3 shrink-0 border-b border-pool-700">
         <div className="flex items-center justify-between">
           <div>
@@ -966,7 +969,7 @@ export default function SeasonPlan() {
           <div className="flex gap-2 no-print">
             <button onClick={printPlan} className="bg-pool-700 rounded-xl px-3 py-1.5 text-xs font-semibold">Print plan</button>
             {macros.length > 0 && <ExportPlanButton className="rounded-xl px-3 py-1.5" />}
-            <Link to="/ai" className="bg-accent-600 rounded-xl px-3 py-1.5 text-xs font-semibold">Plan in AI</Link>
+            <Link to="/ai" className="bg-accent-600 text-on-accent rounded-xl px-3 py-1.5 text-xs font-semibold">Plan in AI</Link>
           </div>
         </div>
       </div>
@@ -993,7 +996,7 @@ export default function SeasonPlan() {
               </p>
             </div>
             <div className="flex gap-2">
-              <button onClick={saveHandoff} disabled={savingHandoff} className="flex-1 py-2.5 text-xs font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+              <button onClick={saveHandoff} disabled={savingHandoff} className="flex-1 py-2.5 text-xs font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
                 {savingHandoff ? 'Saving…' : `Save ${planHandoff.plan_type} plan`}
               </button>
               <button onClick={dismissHandoff} className="px-4 py-2.5 text-xs bg-pool-700 rounded-xl">Dismiss</button>
@@ -1008,7 +1011,7 @@ export default function SeasonPlan() {
             <p className="text-pool-500 text-xs leading-relaxed max-w-xs mx-auto">
               Go to the AI chat and describe your season — squads, phases, key meets, group structure. The AI will create the blueprint for you.
             </p>
-            <Link to="/ai" className="inline-block bg-accent-600 rounded-xl px-4 py-2.5 text-sm font-semibold">Open AI Chat →</Link>
+            <Link to="/ai" className="inline-block bg-accent-600 text-on-accent rounded-xl px-4 py-2.5 text-sm font-semibold">Open AI Chat →</Link>
           </div>
         )}
 
@@ -1095,7 +1098,7 @@ function MeetPin({ meet, compact }) {
   if (compact) {
     return (
       <div className="flex items-center gap-2 py-0.5">
-        <span className="w-1.5 h-1.5 rounded-full bg-accent-500 shrink-0" />
+        <span className="w-1.5 h-1.5 rounded-full bg-accent-500 text-on-accent shrink-0" />
         <span className="text-xs text-pool-300">{meet.name}</span>
         <span className={`text-xs ${urgency} ml-auto`}>{new Date(meet.date + 'T00:00:00').toLocaleDateString('en-GB', {day:'numeric',month:'short'})}</span>
       </div>
@@ -1103,7 +1106,7 @@ function MeetPin({ meet, compact }) {
   }
   return (
     <Link to={`/meets/${meet.id}`} className="flex items-center gap-3 bg-pool-900/40 rounded-xl px-3 py-2.5">
-      <div className="w-2 h-2 rounded-full bg-accent-500 shrink-0" />
+      <div className="w-2 h-2 rounded-full bg-accent-500 text-on-accent shrink-0" />
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium">{meet.name}</p>
         <p className="text-xs text-pool-400">

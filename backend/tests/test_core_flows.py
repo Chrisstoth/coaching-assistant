@@ -114,6 +114,32 @@ class CoreFlowTests(unittest.TestCase):
             db.query(models.SessionPresentationSettings).delete()
             db.commit()
 
+    def test_club_colour_is_kept_checked_and_left_alone_when_not_sent(self):
+        base = {"club_name": "Test Swimming Club", "terminology_levels": [{
+            "id": "red", "label": "Red", "colour": "#dc2626", "canonical_zone": "vo2"}]}
+
+        fresh = self.client.get("/session-presentation", headers=self.headers).json()
+        self.assertIsNone(fresh["club_colour"], "No colour until the club picks one: LaneWatch blue.")
+
+        saved = self.client.put("/session-presentation", headers=self.headers, json={**base, "club_colour": "C8102E"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["club_colour"], "#c8102e")
+        self.assertEqual(self.client.put("/session-presentation", headers=self.headers,
+                                         json={**base, "club_colour": "#abc"}).json()["club_colour"], "#aabbcc")
+
+        bad = self.client.put("/session-presentation", headers=self.headers, json={**base, "club_colour": "red; x"})
+        self.assertEqual(bad.status_code, 422)
+
+        # A save that doesn't mention the colour keeps it; an empty one clears it.
+        kept = self.client.put("/session-presentation", headers=self.headers, json=base)
+        self.assertEqual(kept.json()["club_colour"], "#aabbcc")
+        cleared = self.client.put("/session-presentation", headers=self.headers, json={**base, "club_colour": ""})
+        self.assertIsNone(cleared.json()["club_colour"])
+
+        with SessionLocal() as db:
+            db.query(models.SessionPresentationSettings).delete()
+            db.commit()
+
     def test_blank_programme_groups_do_not_create_narrow_print_columns(self):
         created = self.client.post(
             "/sessions",

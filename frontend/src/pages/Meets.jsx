@@ -67,7 +67,7 @@ export default function Meets() {
           </button>
           <button
             onClick={() => { setShowForm(!showForm); setShowImport(false) }}
-            className="bg-accent-600 text-white rounded px-3 py-1.5 text-xs font-semibold"
+            className="bg-accent-600 text-on-accent rounded px-3 py-1.5 text-xs font-semibold"
           >
             {showForm ? 'Cancel' : '+ Add meet'}
           </button>
@@ -106,7 +106,7 @@ export default function Meets() {
             <div className="flex rounded-xl overflow-hidden border border-pool-600 text-sm font-semibold flex-1">
               {['SCM', 'LCM'].map(c => (
                 <button key={c} onClick={() => setForm({ ...form, course: c })}
-                  className={`flex-1 py-2.5 ${form.course === c ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-400'}`}>
+                  className={`flex-1 py-2.5 ${form.course === c ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-400'}`}>
                   {c === 'SCM' ? 'SC' : 'LC'}
                 </button>
               ))}
@@ -131,7 +131,7 @@ export default function Meets() {
           <textarea placeholder="Notes (optional)" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2}
             className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none" />
           <button onClick={save} disabled={saving || !form.name}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
             {saving ? 'Saving…' : 'Add Meet'}
           </button>
         </div>
@@ -223,7 +223,7 @@ function MeetExcelImport({ onImported, onDone }) {
       <div className="bg-emerald-900/20 border border-emerald-700/50 rounded-xl p-4 space-y-3">
         <p className="font-semibold text-emerald-300">{result.created_count} gala{result.created_count === 1 ? '' : 's'} imported</p>
         {result.skipped_count > 0 && <p className="text-xs text-pool-400">{result.skipped_count} duplicate or invalid row{result.skipped_count === 1 ? '' : 's'} skipped.</p>}
-        <button onClick={onDone} className="w-full bg-accent-600 rounded-xl py-2.5 text-sm font-semibold">Done</button>
+        <button onClick={onDone} className="w-full bg-accent-600 text-on-accent rounded-xl py-2.5 text-sm font-semibold">Done</button>
       </div>
     )
   }
@@ -248,7 +248,7 @@ function MeetExcelImport({ onImported, onDone }) {
             <p className="text-[11px] text-pool-500 mt-1">.xlsx · first worksheet</p>
           </label>
           <button onClick={review} disabled={!file || loading}
-            className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
+            className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
             {loading ? 'Reading workbook…' : 'Review galas'}
           </button>
         </>
@@ -282,7 +282,7 @@ function MeetExcelImport({ onImported, onDone }) {
           <div className="flex gap-2">
             <button onClick={() => { setPreview(null); setSelectedRows([]) }} className="flex-1 border border-pool-600 rounded-xl py-2.5 text-sm font-semibold">Choose another</button>
             <button onClick={confirm} disabled={saving || selectedRows.length === 0}
-              className="flex-[1.4] bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
+              className="flex-[1.4] bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
               {saving ? 'Importing…' : `Import ${selectedRows.length} gala${selectedRows.length === 1 ? '' : 's'}`}
             </button>
           </div>

@@ -130,7 +130,7 @@ export default function TargetTimes() {
           {sets.map(s => (
             <button key={s.id} onClick={() => setSelectedId(s.id)}
               className={`shrink-0 rounded px-3 py-1.5 text-xs font-medium border transition-colors ${
-                s.id === selectedId ? 'bg-accent-600 border-accent-600 text-white' : 'border-pool-600 text-pool-300'}`}>
+                s.id === selectedId ? 'bg-accent-600 border-accent-600 text-on-accent' : 'border-pool-600 text-pool-300'}`}>
               {s.name}
             </button>
           ))}
@@ -172,12 +172,12 @@ export default function TargetTimes() {
             <span className={label}>Strokes</span>
             <div className="flex flex-wrap gap-1.5">
               <button onClick={() => set('strokes', null)}
-                className={`rounded px-2.5 py-1 text-xs border ${!draft.strokes ? 'bg-accent-600 border-accent-600 text-white' : 'border-pool-600 text-pool-300'}`}>
+                className={`rounded px-2.5 py-1 text-xs border ${!draft.strokes ? 'bg-accent-600 border-accent-600 text-on-accent' : 'border-pool-600 text-pool-300'}`}>
                 Their target events
               </button>
               {STROKES.map(s => (
                 <button key={s} onClick={() => set('strokes', toggleStroke(draft.strokes, s))}
-                  className={`rounded px-2.5 py-1 text-xs border ${draft.strokes?.includes(s) ? 'bg-accent-600 border-accent-600 text-white' : 'border-pool-600 text-pool-300'}`}>
+                  className={`rounded px-2.5 py-1 text-xs border ${draft.strokes?.includes(s) ? 'bg-accent-600 border-accent-600 text-on-accent' : 'border-pool-600 text-pool-300'}`}>
                   {SHORT_STROKE[s]}
                 </button>
               ))}
@@ -221,7 +221,7 @@ export default function TargetTimes() {
 
           <div className="flex gap-2 pt-1">
             <button onClick={save} disabled={busy}
-              className="flex-1 bg-accent-600 text-white rounded-lg py-2 text-sm font-semibold disabled:opacity-50">
+              className="flex-1 bg-accent-600 text-on-accent rounded-lg py-2 text-sm font-semibold disabled:opacity-50">
               {busy ? 'Saving…' : 'Save target set'}
             </button>
             {(sets.length > 0 || editing !== 'new') && (

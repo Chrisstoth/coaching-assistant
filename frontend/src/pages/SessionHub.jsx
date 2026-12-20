@@ -272,7 +272,7 @@ function Hub({ id }) {
         {loadState === 'failed' ? (
           <>
             <p className="text-sm text-pool-200">Couldn't reach the server to open this session.</p>
-            <button type="button" onClick={() => setAttempt(a => a + 1)} className="bg-accent-600 rounded-xl px-4 py-2.5 text-sm font-semibold">Try again</button>
+            <button type="button" onClick={() => setAttempt(a => a + 1)} className="bg-accent-600 text-on-accent rounded-xl px-4 py-2.5 text-sm font-semibold">Try again</button>
           </>
         ) : loadState === 'missing' ? (
           <p className="text-sm text-pool-300">This session doesn't exist any more.</p>
@@ -356,7 +356,7 @@ function Hub({ id }) {
         <section className="space-y-2">
           {written ? (
             <Link to={`/builder/${id}?view=pool`}
-              className="flex items-center justify-between rounded-2xl bg-accent-600 px-4 py-4 active:opacity-80">
+              className="flex items-center justify-between rounded-2xl bg-accent-600 text-on-accent px-4 py-4 active:opacity-80">
               <span>
                 <span className="block text-base font-bold text-white">Poolside view</span>
                 <span className="block text-xs text-white/80 mt-0.5">Big text, screen stays on. Tap a set to note something.</span>
@@ -367,7 +367,7 @@ function Hub({ id }) {
             <div className="rounded-2xl border border-amber-700/40 bg-amber-900/15 px-4 py-3.5">
               <p className="text-sm font-semibold text-amber-100">Not written yet</p>
               <div className="flex items-center gap-3 mt-2.5">
-                <Link to={`/builder/${id}?view=edit`} className="rounded-lg bg-accent-600 px-4 py-2 text-sm font-semibold text-white">Write it</Link>
+                <Link to={`/builder/${id}?view=edit`} className="rounded-lg bg-accent-600 px-4 py-2 text-sm font-semibold text-on-accent">Write it</Link>
                 <Link to={importLink} className="text-xs text-accent-400">or import a workbook</Link>
               </div>
             </div>

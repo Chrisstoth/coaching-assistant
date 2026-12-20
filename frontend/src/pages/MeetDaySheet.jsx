@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
+import ClubPrintHeader, { usePrintColours } from '../components/ClubPrintHeader'
 
 // A gala day by day: each session, and our swimmers' races in the order they
 // are swum - for the phone on poolside or the clipboard. Races whose event is
@@ -10,6 +11,7 @@ export default function MeetDaySheet() {
   const [sheet, setSheet] = useState(null)
   const [error, setError] = useState('')
   const [day, setDay] = useState('all')
+  const colours = usePrintColours()
 
   useEffect(() => {
     api.getMeetDaySheet(id).then(setSheet).catch(e => setError(e.message))
@@ -19,8 +21,8 @@ export default function MeetDaySheet() {
     if (sheet) document.title = `${sheet.meet.name} — day sheet`
   }, [sheet])
 
-  if (error) return <div className="fixed inset-0 bg-white text-red-700 p-8">Could not load the day sheet: {error}</div>
-  if (!sheet) return <div className="fixed inset-0 bg-white text-gray-500 p-8">Preparing the day sheet…</div>
+  if (error) return <div className="lw-paper fixed inset-0 bg-white text-red-700 p-8">Could not load the day sheet: {error}</div>
+  if (!sheet) return <div className="lw-paper fixed inset-0 bg-white text-gray-500 p-8">Preparing the day sheet…</div>
 
   const clashKey = (swimmerId, dayLabel, session, event) => `${swimmerId}|${dayLabel}|${session}|${event}`
   const tight = new Set()
@@ -34,9 +36,9 @@ export default function MeetDaySheet() {
     : `${sheet.meet.first_day} – ${sheet.meet.last_day}`
 
   return (
-    <div className="min-h-screen bg-white text-gray-900 p-4 print:p-0">
+    <div className="lw-paper min-h-screen bg-white text-gray-900 p-4 print:p-0">
       <div className="no-print flex flex-wrap items-center gap-2 mb-4">
-        <Link to={`/meets/${sheet.meet.id}`} className="text-sm text-blue-700">‹ Back to the gala</Link>
+        <Link to={`/meets/${sheet.meet.id}`} className="text-sm" style={colours.link}>‹ Back to the gala</Link>
         <div className="ml-auto flex flex-wrap gap-1">
           {sheet.days.length > 1 && (
             <>
@@ -49,10 +51,11 @@ export default function MeetDaySheet() {
             </>
           )}
           <button onClick={() => window.print()}
-            className="rounded-lg bg-blue-700 text-white px-4 py-1.5 text-sm font-semibold">Print</button>
+            className="rounded-lg px-4 py-1.5 text-sm font-semibold" style={colours.button}>Print</button>
         </div>
       </div>
 
+      <ClubPrintHeader />
       <header className="mb-3">
         <h1 className="text-lg font-bold">{sheet.meet.name}</h1>
         <p className="text-xs text-gray-600">

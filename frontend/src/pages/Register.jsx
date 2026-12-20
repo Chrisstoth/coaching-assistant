@@ -518,7 +518,7 @@ export default function Register() {
           <p className="text-sm text-pool-200">Couldn't reach the server to open this register.</p>
           <p className="text-xs text-pool-500">Check you have signal, then try again.</p>
           <button type="button" onClick={() => setLoadAttempt(value => value + 1)}
-            className="bg-accent-600 rounded-xl px-4 py-2.5 text-sm font-semibold">
+            className="bg-accent-600 text-on-accent rounded-xl px-4 py-2.5 text-sm font-semibold">
             Try again
           </button>
         </div>
@@ -577,7 +577,7 @@ export default function Register() {
             <button
               type="button"
               onClick={() => startTalk()}
-              className="flex items-center gap-1 text-xs font-semibold bg-accent-600 text-white rounded-lg px-2.5 py-1.5"
+              className="flex items-center gap-1 text-xs font-semibold bg-accent-600 text-on-accent rounded-lg px-2.5 py-1.5"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
@@ -617,7 +617,7 @@ export default function Register() {
                 <button
                   key={count}
                   onClick={() => chooseGroupCount(count)}
-                  className={`rounded-lg border px-2 py-2 text-xs font-semibold ${groupCount === count ? 'bg-accent-700 border-accent-500 text-white' : 'bg-pool-700 border-pool-600 text-pool-300'}`}
+                  className={`rounded-lg border px-2 py-2 text-xs font-semibold ${groupCount === count ? 'bg-accent-700 border-accent-500 text-on-accent' : 'bg-pool-700 border-pool-600 text-pool-300'}`}
                 >
                   {label}
                 </button>
@@ -731,7 +731,7 @@ export default function Register() {
                           onClick={() => update(entry.swimmer_id, 'group_done', g)}
                           className={`flex-1 rounded-lg py-2 text-sm font-semibold transition-colors ${
                             entry.group_done === g
-                              ? 'bg-accent-600 text-white'
+                              ? 'bg-accent-600 text-on-accent'
                               : 'bg-pool-700 text-pool-400'
                           }`}
                         >
@@ -751,7 +751,7 @@ export default function Register() {
                         onClick={() => update(entry.swimmer_id, 'sub_group_done', label)}
                         className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition-colors ${
                           entry.sub_group_done === label
-                            ? 'bg-accent-700 text-white'
+                            ? 'bg-accent-700 text-on-accent'
                             : 'bg-pool-700 text-pool-500'
                         }`}
                       >
@@ -809,7 +809,7 @@ export default function Register() {
               <button
                 key={key}
                 onClick={() => setAsSwum(asSwum?.status === key ? null : { status: key, note: asSwum?.note || '' })}
-                className={`flex-1 rounded-lg py-2 text-xs font-semibold ${asSwum?.status === key ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-400'}`}
+                className={`flex-1 rounded-lg py-2 text-xs font-semibold ${asSwum?.status === key ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-400'}`}
               >
                 {label}
               </button>
@@ -836,7 +836,7 @@ export default function Register() {
           <button
             onClick={() => submit(true, true)}
             disabled={submitting || !groupCount}
-            className="flex-1 bg-accent-600 rounded-xl py-3 text-sm font-semibold disabled:opacity-40"
+            className="flex-1 bg-accent-600 text-on-accent rounded-xl py-3 text-sm font-semibold disabled:opacity-40"
           >
             {!groupCount ? 'Choose session groups first' : submitting ? 'Saving…' : session.status === 'completed' ? 'Reassess observations' : 'Finish + assess'}
           </button>

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { DEFAULT_PRESENTATION, energyPresentation, normalisePresentation } from '../sessionPresentation'
+import { applyClubTheme } from '../clubTheme'
 
 
 const SessionPresentationContext = createContext({
@@ -18,6 +19,9 @@ export function SessionPresentationProvider({ children }) {
     try {
       const value = normalisePresentation(await api.getSessionPresentation())
       setSettings(value)
+      // Only once the club's settings have arrived: until then the colour kept
+      // from the last visit stays on (index.html), rather than flashing blue.
+      applyClubTheme(value.club_colour)
       return value
     } finally {
       setReady(true)

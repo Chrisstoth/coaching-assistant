@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#101010" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="application-name" content="LaneWatch AI" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,13 +14,34 @@
     <link rel="icon" type="image/png" sizes="48x48" href="/lanewatch-favicon-48.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/lanewatch-apple-touch-icon.png" />
     <title>LaneWatch AI</title>
+    <!-- Light or dark before anything is drawn: the coach's own pick (the sun/moon
+         button) if they've made one on this device, else the phone's setting, followed
+         live. Same rules and storage key as the LaneWatch live results site. -->
+    <script>(function(){
+      var K='lw:mode',r=document.documentElement,q=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');
+      function own(){try{var v=localStorage.getItem(K);return v==='light'||v==='dark'?v:''}catch(e){return ''}}
+      function sys(){return q&&q.matches?'dark':'light'}
+      function apply(){var m=own()||sys();r.setAttribute('data-mode',m);
+        var t=document.querySelector('meta[name="theme-color"]');if(t)t.setAttribute('content',m==='dark'?'#1e1e26':'#ffffff');
+        try{window.dispatchEvent(new CustomEvent('lw:mode',{detail:m}))}catch(e){}}
+      function toggle(){var n=(own()||sys())==='dark'?'light':'dark';try{if(n===sys())localStorage.removeItem(K);else localStorage.setItem(K,n)}catch(e){}apply()}
+      window.lwMode={get:function(){return own()||sys()},toggle:toggle};
+      if(q){if(q.addEventListener)q.addEventListener('change',apply);else if(q.addListener)q.addListener(apply)}
+      window.addEventListener('storage',function(e){if(e.key===K)apply()});
+      apply();
+      // The club's colour from the last visit (clubTheme.js keeps it), so the app
+      // opens in the club's colours before the settings arrive.
+      try{var c=localStorage.getItem('lw:club-theme');if(c&&/^html:root\{[^<]*$/.test(c)){var st=document.createElement('style');st.id='club-theme';st.textContent=c;document.head.appendChild(st)}}catch(e){}
+    })();</script>
     <style>
+      html { background: #faf9f6; }
+      html[data-mode="dark"] { background: #111116; }
       @media print {
         .no-print { display: none !important; }
       }
     </style>
   </head>
-  <body style="background-color:#121212;margin:0">
+  <body style="margin:0">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

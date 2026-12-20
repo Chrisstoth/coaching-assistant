@@ -343,7 +343,7 @@ function ProfileProgressCard({ status, physicalProfile, psychologicalProfile, on
 
       <button
         onClick={onOpenWizard}
-        className="w-full bg-accent-600 hover:bg-accent-500 rounded-lg py-2.5 text-sm font-semibold transition-colors"
+        className="w-full bg-accent-600 text-on-accent hover:bg-accent-500 rounded-lg py-2.5 text-sm font-semibold transition-colors"
       >
         {status.next_action}
       </button>
@@ -711,7 +711,7 @@ export default function SwimmerDetail() {
                 <div className="text-sm text-pool-200 leading-relaxed whitespace-pre-wrap space-y-1">
                   {adaptationReview.split('\n').map((line, i) => {
                     if (line.startsWith('**') && line.endsWith('**')) {
-                      return <p key={i} className="font-semibold text-white mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
+                      return <p key={i} className="font-semibold text-pool-100 mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
                     }
                     return line.trim() ? <p key={i} className="text-pool-300">{line}</p> : null
                   })}
@@ -753,7 +753,7 @@ export default function SwimmerDetail() {
                 <div className="text-sm text-pool-200 leading-relaxed whitespace-pre-wrap space-y-1">
                   {taperResult.split('\n').map((line, i) => {
                     if (line.startsWith('**') && line.endsWith('**')) {
-                      return <p key={i} className="font-semibold text-white mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
+                      return <p key={i} className="font-semibold text-pool-100 mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
                     }
                     return line.trim() ? <p key={i} className="text-pool-300">{line}</p> : null
                   })}
@@ -813,7 +813,7 @@ export default function SwimmerDetail() {
                 <h3 className="font-semibold text-sm text-pool-300">Attendance</h3>
                 <div className="flex gap-4">
                   <div className="flex-1 bg-pool-700/50 rounded-lg p-3 text-center">
-                    <p className="text-2xl font-bold text-white">{attendanceStats.overall_pct}%</p>
+                    <p className="text-2xl font-bold text-pool-100">{attendanceStats.overall_pct}%</p>
                     <p className="text-xs text-pool-400 mt-0.5">overall</p>
                     <p className="text-xs text-pool-500">{attendanceStats.overall_attended}/{attendanceStats.overall_total} sessions</p>
                   </div>
@@ -1616,7 +1616,7 @@ export default function SwimmerDetail() {
                         setEventsForm(prev => [...prev, { event: newEvent.event.trim(), course: newEvent.course }])
                         setNewEvent({ event: '', course: 'SCM' })
                       }}
-                      className="bg-accent-600 rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
+                      className="bg-accent-600 text-on-accent rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
                     >Add</button>
                   </div>
                   <datalist id="target-event-list">
@@ -1653,7 +1653,7 @@ export default function SwimmerDetail() {
                       setSavingEvents(false)
                     }}
                     disabled={savingEvents}
-                    className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
+                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
                   >
                     {savingEvents ? 'Saving…' : 'Save Target Events'}
                   </button>
@@ -1868,7 +1868,7 @@ export default function SwimmerDetail() {
                     setSavingNarrative(false)
                   }}
                   disabled={savingNarrative || racingNarrativeDraft === racingNarrative}
-                  className="flex-1 bg-accent-600 disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
+                  className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
                 >
                   {savingNarrative ? 'Saving…' : 'Save Racing Story'}
                 </button>
@@ -2005,7 +2005,7 @@ export default function SwimmerDetail() {
                       onClick={() => toggleSlot(slot.id)}
                       className={`w-full flex justify-between items-center rounded-xl p-3 text-sm transition-colors ${
                         attendingIds.has(slot.id)
-                          ? 'bg-accent-600 text-white'
+                          ? 'bg-accent-600 text-on-accent'
                           : 'bg-pool-700 text-pool-400'
                       }`}
                     >
@@ -2145,7 +2145,7 @@ export default function SwimmerDetail() {
                       setShowLoadForm(false)
                     }}
                     disabled={!loadForm.date_from}
-                    className="w-full bg-accent-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
+                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
                   >
                     Add Load Event
                   </button>
@@ -2417,7 +2417,7 @@ export default function SwimmerDetail() {
               <h2 className="text-lg font-bold">Edit Swimmer</h2>
               <button
                 onClick={() => setShowEditModal(false)}
-                className="text-pool-400 hover:text-white text-2xl"
+                className="text-pool-400 hover:text-pool-100 text-2xl"
               >
                 ✕
               </button>
@@ -2503,7 +2503,7 @@ export default function SwimmerDetail() {
                 <button
                   onClick={saveSwimmerEdit}
                   disabled={savingEdit}
-                  className="flex-1 bg-accent-600 disabled:opacity-40 rounded-lg py-2.5 font-semibold text-sm"
+                  className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2.5 font-semibold text-sm"
                 >
                   {savingEdit ? 'Saving...' : 'Save'}
                 </button>
@@ -2526,7 +2526,7 @@ export default function SwimmerDetail() {
           <div className="bg-pool-800 rounded-2xl p-6 max-w-sm space-y-4">
             <h3 className="text-lg font-bold">Remove Swimmer?</h3>
             <p className="text-pool-400 text-sm">
-              Are you sure you want to remove <span className="font-semibold text-white">{swimmer.name}</span>? This cannot be undone.
+              Are you sure you want to remove <span className="font-semibold text-pool-100">{swimmer.name}</span>? This cannot be undone.
             </p>
             {deleteError && (
               <p className="bg-red-950/50 border border-red-800 rounded-lg p-3 text-sm text-red-200">
@@ -2579,7 +2579,7 @@ function ContextCard({ label, value, detail, ok }) {
           {ok ? '✓' : '–'}
         </span>
       </div>
-      <p className={`text-sm font-semibold ${ok ? 'text-white' : 'text-pool-500'}`}>{value}</p>
+      <p className={`text-sm font-semibold ${ok ? 'text-pool-100' : 'text-pool-500'}`}>{value}</p>
       {detail && <p className="text-xs text-pool-500">{detail}</p>}
     </div>
   )

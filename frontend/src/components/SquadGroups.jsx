@@ -21,7 +21,7 @@ function SwimmerRow({ swimmer, selecting, selected, onTap, flagMissingPathway })
         selected ? 'bg-accent-600/20' : 'hover:bg-pool-700/60'}`}>
       {selecting && (
         <span className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center text-[9px] ${
-          selected ? 'border-accent-500 bg-accent-600 text-white' : 'border-pool-600'}`}>
+          selected ? 'border-accent-500 bg-accent-600 text-on-accent' : 'border-pool-600'}`}>
           {selected ? '✓' : ''}
         </span>
       )}
@@ -66,7 +66,7 @@ function GroupForm({ initial, picked = 0, onSave, onCancel, onClose, onUp, onDow
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button onClick={() => onSave({ name, description })} disabled={!name.trim()}
-          className="bg-accent-600 disabled:opacity-40 text-white rounded-lg px-3 py-1.5 text-xs font-semibold">
+          className="bg-accent-600 disabled:opacity-40 text-on-accent rounded-lg px-3 py-1.5 text-xs font-semibold">
           {picked ? `Save and add ${picked}` : 'Save'}
         </button>
         <button onClick={onCancel} className="text-xs text-pool-400 px-2">Cancel</button>
@@ -160,7 +160,7 @@ function MoveSheet({ data, ids, today, onDone, onCancel }) {
         )}
         {error && <p className="text-xs text-red-300">{error}</p>}
         <button onClick={save} disabled={target === undefined || saving || !dateFrom}
-          className="w-full bg-accent-600 disabled:opacity-40 text-white rounded-xl py-2.5 text-sm font-semibold">
+          className="w-full bg-accent-600 disabled:opacity-40 text-on-accent rounded-xl py-2.5 text-sm font-semibold">
           {saving ? 'Saving…' : 'Save the move'}
         </button>
       </div>
@@ -363,7 +363,7 @@ export default function SquadGroups() {
       {selecting && selected.size > 0 && (
         <div className="fixed bottom-20 left-0 right-0 px-4 z-40">
           <button onClick={() => setMoving([...selected])}
-            className="w-full max-w-lg mx-auto block bg-accent-600 rounded-xl py-3 font-semibold text-sm text-white shadow-lg">
+            className="w-full max-w-lg mx-auto block bg-accent-600 rounded-xl py-3 font-semibold text-sm text-on-accent shadow-lg">
             Move {selected.size} swimmer{selected.size === 1 ? '' : 's'}…
           </button>
         </div>

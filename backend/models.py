@@ -1075,6 +1075,7 @@ class SessionPresentationSettings(Base):
     id = Column(Integer, primary_key=True, default=1)
     club_name = Column(String, nullable=True)
     logo_data_url = Column(Text, nullable=True)
+    club_colour = Column(String, nullable=True)    # "#rrggbb": the app, sheets and PDFs take it in place of LaneWatch blue
     effort_scale = Column(String, nullable=True)   # the coach's usual intensity scale (session notation key)
     import_roots = Column(JSON, nullable=True)     # the folders the coach's old session files are in (Maggie's import)
     custom_scales = Column(JSON, nullable=True)    # the club's own intensity scales (session_builder.clean_scale)

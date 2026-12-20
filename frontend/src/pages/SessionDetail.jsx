@@ -32,7 +32,7 @@ function VolumeEditor({ value = {}, onChange, presentation = DEFAULT_PRESENTATIO
         ))}
       </div>
       {total > 0 && (
-        <p className="text-xs text-pool-400 text-right pt-1">Total: <span className="text-white font-semibold">{(total / 1000).toFixed(2)}km</span></p>
+        <p className="text-xs text-pool-400 text-right pt-1">Total: <span className="text-pool-100 font-semibold">{(total / 1000).toFixed(2)}km</span></p>
       )}
     </div>
   )
@@ -210,7 +210,7 @@ export function SessionTools({ session, setSession, onDeleted }) {
                 <p className="text-sm font-medium">{r.name}</p>
                 <p className="text-xs text-pool-400">{r.reason}</p>
               </div>
-              <span className="bg-accent-600 text-white text-xs rounded px-2 py-0.5 ml-2 flex-shrink-0">
+              <span className="bg-accent-600 text-on-accent text-xs rounded px-2 py-0.5 ml-2 flex-shrink-0">
                 G{r.group}
               </span>
             </div>
@@ -334,7 +334,7 @@ export function NewSession() {
             <button
               key={c}
               onClick={() => setForm({ ...form, course: c })}
-              className={`flex-1 py-3 transition-colors ${form.course === c ? 'bg-accent-600 text-white' : 'bg-pool-800 text-pool-400'}`}
+              className={`flex-1 py-3 transition-colors ${form.course === c ? 'bg-accent-600 text-on-accent' : 'bg-pool-800 text-pool-400'}`}
             >
               {c === 'SCM' ? 'SC (25m)' : 'LC (50m)'}
             </button>
@@ -387,7 +387,7 @@ export function NewSession() {
       <button
         onClick={save}
         disabled={saving || !form.date}
-        className="w-full bg-accent-600 disabled:opacity-40 rounded-xl py-3 font-semibold"
+        className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold"
       >
         {saving ? 'Saving...' : 'Create Session'}
       </button>

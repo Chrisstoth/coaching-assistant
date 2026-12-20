@@ -83,7 +83,7 @@ export default function SessionTargets({ sessionId, readOnly = false }) {
           <div className="flex gap-2">
             {available.length > 0 && (
               <button disabled={!pick || busy} onClick={() => save(addSessionTarget(links, Number(pick), note))}
-                className="flex-1 bg-accent-600 text-white rounded-lg py-2 text-sm font-semibold disabled:opacity-40">
+                className="flex-1 bg-accent-600 text-on-accent rounded-lg py-2 text-sm font-semibold disabled:opacity-40">
                 {busy ? 'Saving…' : 'Add to session'}
               </button>
             )}

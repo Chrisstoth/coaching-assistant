@@ -16,6 +16,7 @@ def _default_payload() -> dict:
     return {
         "club_name": "",
         "logo_data_url": None,
+        "club_colour": None,
         "terminology_name": "LaneWatch energy zones",
         "terminology_levels": DEFAULT_LEVELS,
     }
@@ -27,10 +28,23 @@ def _settings_out(row: models.SessionPresentationSettings | None) -> dict:
     return {
         "club_name": row.club_name or "",
         "logo_data_url": row.logo_data_url,
+        "club_colour": row.club_colour,
         "terminology_name": row.terminology_name or "Custom system",
         "terminology_levels": row.terminology_levels or [],
         "updated_at": row.updated_at,
     }
+
+
+def clean_club_colour(value) -> str | None:
+    """The club's one colour as "#rrggbb", or None for LaneWatch blue."""
+    if value in (None, ""):
+        return None
+    raw = str(value).strip().lstrip("#").lower()
+    if re.fullmatch(r"[0-9a-f]{3}", raw):
+        raw = "".join(c * 2 for c in raw)
+    if not re.fullmatch(r"[0-9a-f]{6}", raw):
+        raise HTTPException(status_code=422, detail="Club colour must be a colour like #c8102e")
+    return "#" + raw
 
 
 def _clean_levels(value) -> list[dict]:
@@ -88,6 +102,9 @@ def update_settings(body: dict = Body(...), db: DBSession = Depends(get_db)):
         db.add(row)
     row.club_name = club_name or None
     row.logo_data_url = logo or None
+    # Left alone when not sent, so an older screen saving its own fields keeps it.
+    if "club_colour" in body:
+        row.club_colour = clean_club_colour(body.get("club_colour"))
     row.terminology_name = terminology_name
     row.terminology_levels = levels
     db.commit()

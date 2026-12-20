@@ -96,7 +96,7 @@ function GoalForm({ goal, options, onSave, onCancel, onRemove, busy }) {
           <button onClick={onRemove} disabled={busy} className="text-xs text-red-400 mr-auto">Remove</button>
         )}
         <button onClick={onCancel} className="px-3 py-2 text-sm text-pool-400 ml-auto">Cancel</button>
-        <button onClick={save} disabled={busy} className="px-4 py-2 text-sm font-semibold bg-accent-600 rounded-lg disabled:opacity-40">
+        <button onClick={save} disabled={busy} className="px-4 py-2 text-sm font-semibold bg-accent-600 text-on-accent rounded-lg disabled:opacity-40">
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>

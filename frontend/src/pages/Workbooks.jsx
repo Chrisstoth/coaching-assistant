@@ -243,9 +243,9 @@ function PageView({ role }) {
       <div className="flex gap-2">
         {['read', 'edit'].map(m => (
           <button key={m} onClick={() => { setMode(m); setDraft(page.content) }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mode === m ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>{m === 'read' ? 'Read' : 'Edit'}</button>
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mode === m ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{m === 'read' ? 'Read' : 'Edit'}</button>
         ))}
-        <button onClick={showHistory} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mode === 'history' ? 'bg-accent-600 text-white' : 'bg-pool-700 text-pool-300'}`}>History</button>
+        <button onClick={showHistory} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${mode === 'history' ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>History</button>
       </div>
 
       {isJob && mode !== 'history' && page.fixed && (
@@ -276,7 +276,7 @@ function PageView({ role }) {
           {error && <p className="text-xs text-red-400">{error}</p>}
           <div className="flex gap-2 justify-end">
             <button onClick={() => setMode('read')} className="px-3 py-2 text-sm text-pool-400">Cancel</button>
-            <button onClick={save} disabled={draft === page.content} className="px-4 py-2 rounded-lg bg-accent-600 text-white text-sm font-semibold disabled:opacity-40">Save</button>
+            <button onClick={save} disabled={draft === page.content} className="px-4 py-2 rounded-lg bg-accent-600 text-on-accent text-sm font-semibold disabled:opacity-40">Save</button>
           </div>
         </div>
       )}

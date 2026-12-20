@@ -27,8 +27,8 @@ export default function SessionPrint() {
     ? buildSessionPrintHtml({ session, settings, autoPrint: false })
     : '', [session, settings])
 
-  if (error) return <div className="fixed inset-0 bg-white text-red-700 p-8">Could not load session sheet: {error}</div>
-  if (!session) return <div className="fixed inset-0 bg-white text-gray-500 p-8">Preparing session sheet…</div>
+  if (error) return <div className="lw-paper fixed inset-0 bg-white text-red-700 p-8">Could not load session sheet: {error}</div>
+  if (!session) return <div className="lw-paper fixed inset-0 bg-white text-gray-500 p-8">Preparing session sheet…</div>
 
   return <iframe title="Printable session sheet" srcDoc={html} className="fixed inset-0 w-screen h-screen border-0 bg-white z-50" />
 }

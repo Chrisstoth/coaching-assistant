@@ -49,7 +49,7 @@ export default function StaffPicker({ picked, onChange, onClose }) {
                   <span className="block text-xs text-pool-500">{STAFF_COVERS[role]}</span>
                 </span>
                 <span aria-hidden="true"
-                  className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center text-xs ${on ? 'bg-accent-600 border-accent-500 text-white' : 'border-pool-600'}`}>
+                  className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center text-xs ${on ? 'bg-accent-600 border-accent-500 text-on-accent' : 'border-pool-600'}`}>
                   {on ? '✓' : ''}
                 </span>
               </button>
@@ -61,7 +61,7 @@ export default function StaffPicker({ picked, onChange, onClose }) {
             className="px-4 py-2.5 text-sm text-pool-300 border border-pool-600 rounded-xl">
             {picked.length === STAFF_ORDER.length ? 'Nobody' : 'Everyone'}
           </button>
-          <button type="button" onClick={onClose} className="flex-1 bg-accent-600 hover:bg-accent-500 rounded-xl py-2.5 text-sm font-semibold">
+          <button type="button" onClick={onClose} className="flex-1 bg-accent-600 text-on-accent hover:bg-accent-500 rounded-xl py-2.5 text-sm font-semibold">
             Done
           </button>
         </div>

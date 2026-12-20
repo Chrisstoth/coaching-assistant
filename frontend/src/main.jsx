@@ -52,7 +52,7 @@ function LoginScreen({ onLogin }) {
         <button
           type="submit"
           disabled={loading || !password}
-          className="w-full bg-accent-600 disabled:opacity-50 rounded-xl py-3 text-sm font-semibold"
+          className="w-full bg-accent-600 text-on-accent disabled:opacity-50 rounded-xl py-3 text-sm font-semibold"
         >
           {loading ? 'Signing in…' : 'Sign in'}
         </button>

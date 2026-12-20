@@ -30,7 +30,7 @@ export default function UpdateBanner() {
 
   if (!ready) return null
   return (
-    <div className="fixed top-2 inset-x-2 z-[100] max-w-lg mx-auto flex items-center gap-3 bg-accent-700 text-white rounded-xl px-4 py-2.5 shadow-lg">
+    <div className="fixed top-2 inset-x-2 z-[100] max-w-lg mx-auto flex items-center gap-3 bg-accent-700 text-on-accent rounded-xl px-4 py-2.5 shadow-lg">
       <p className="text-xs flex-1">A new version of LaneWatch is ready.</p>
       <button type="button" onClick={() => window.location.reload()}
         className="text-xs font-semibold bg-white/20 rounded-lg px-3 py-1.5">

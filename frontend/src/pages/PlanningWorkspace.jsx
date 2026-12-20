@@ -205,7 +205,7 @@ function ChatPanel({ macro, macros, onDraft, onPlanChanged, onStaffChanged, queu
         ) : (
           <div key={item.message.id} className={item.message.role === 'user' ? 'flex justify-end' : ''}>
             <div className={`rounded-2xl px-3.5 py-2.5 max-w-[92%] text-sm leading-relaxed whitespace-pre-wrap ${
-              item.message.role === 'user' ? 'bg-accent-700 text-white' : 'bg-pool-800 text-pool-200'
+              item.message.role === 'user' ? 'bg-accent-700 text-on-accent' : 'bg-pool-800 text-pool-200'
             }`}>
               {item.message.message}
             </div>
@@ -259,7 +259,7 @@ function ChatPanel({ macro, macros, onDraft, onPlanChanged, onStaffChanged, queu
           <button
             onClick={() => send()}
             disabled={sending || !input.trim() || !thread}
-            className="bg-accent-600 disabled:opacity-40 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shrink-0"
+            className="bg-accent-600 disabled:opacity-40 rounded-xl px-4 py-2.5 text-sm font-semibold text-on-accent shrink-0"
           >
             Send
           </button>
@@ -317,7 +317,7 @@ function DraftCard({ kind, draft, macros, macroId, onSaved, onDismiss }) {
         <button
           onClick={save}
           disabled={saving || view.items.length === 0}
-          className="flex-1 py-2.5 text-xs font-semibold bg-accent-600 rounded-xl disabled:opacity-40"
+          className="flex-1 py-2.5 text-xs font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40"
         >
           {saving ? 'Saving…' : view.saveLabel}
         </button>

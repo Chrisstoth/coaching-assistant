@@ -1,4 +1,14 @@
-export function LaneWatchMark({ className = '', tone = 'light', label = 'LaneWatch' }) {
+// tone: 'auto' shows the ink mark on paper and the white one in dark mode;
+// 'light' is always white (for blue or dark surfaces), 'ink' always ink.
+export function LaneWatchMark({ className = '', tone = 'auto', label = 'LaneWatch' }) {
+  if (tone === 'auto') {
+    return (
+      <>
+        <img src="/lanewatch-mark-ink.png" alt={label} className={`lanewatch-mark lanewatch-mark--on-paper ${className}`} draggable="false" />
+        <img src="/lanewatch-mark.png" alt={label} className={`lanewatch-mark lanewatch-mark--on-dark ${className}`} draggable="false" />
+      </>
+    )
+  }
   const source = tone === 'ink' ? '/lanewatch-mark-ink.png' : '/lanewatch-mark.png'
 
   return (
@@ -11,12 +21,12 @@ export function LaneWatchMark({ className = '', tone = 'light', label = 'LaneWat
   )
 }
 
-export function LaneWatchWordmark({ className = '', tone = 'light', markClassName = '' }) {
+export function LaneWatchWordmark({ className = '', tone = 'auto', markClassName = '' }) {
   return (
     <span className={`lanewatch-wordmark lanewatch-wordmark--${tone} ${className}`}>
       <LaneWatchMark
         className={markClassName}
-        tone={tone === 'ink' ? 'ink' : 'light'}
+        tone={tone === 'ink' ? 'ink' : tone === 'light' ? 'light' : 'auto'}
         label=""
       />
       <span className="lanewatch-name">LANEWATCH</span>
@@ -42,7 +52,7 @@ export function LaneWatchAIButton({ active = false }) {
   return (
     <span className={`lanewatch-ai-button ${active ? 'is-active' : ''}`} aria-hidden="true">
       <span className="lanewatch-ai-button-glow" />
-      <LaneWatchMark className="lanewatch-ai-button-mark" label="" />
+      <LaneWatchMark className="lanewatch-ai-button-mark" tone="light" label="" />
       <span className="lanewatch-ai-button-badge">AI</span>
     </span>
   )

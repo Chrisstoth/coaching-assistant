@@ -126,7 +126,7 @@ function Pairing({ onSaved }) {
 
       {pairs.length > 0 && (
         <button onClick={save} disabled={saving}
-          className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+          className="w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
           {saving ? 'Saving…' : `Pair ${pairs.length} swimmer${pairs.length === 1 ? '' : 's'}`}
         </button>
       )}
@@ -309,7 +309,7 @@ export default function LaneWatchPanel() {
         {status && !status.connected && (
           <div className="space-y-2">
             <button onClick={connect} disabled={busy}
-              className="w-full py-2.5 text-sm font-semibold bg-accent-600 rounded-xl disabled:opacity-40">
+              className="w-full py-2.5 text-sm font-semibold bg-accent-600 text-on-accent rounded-xl disabled:opacity-40">
               {busy ? 'Opening LaneWatch…' : 'Connect with LaneWatch'}
             </button>
             <p className="text-[11px] text-pool-500">

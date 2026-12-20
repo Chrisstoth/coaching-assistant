@@ -109,7 +109,7 @@ export default function Sessions() {
         <h1 className="text-xl font-bold">Session Log</h1>
         <Link
           to="/sessions/new"
-          className="bg-accent-600 text-white rounded px-4 py-1.5 text-sm font-semibold"
+          className="bg-accent-600 text-on-accent rounded px-4 py-1.5 text-sm font-semibold"
         >
           + New
         </Link>

@@ -84,7 +84,7 @@ export default function CoachingContext() {
               onClick={() => setView(v)}
               className={`text-xs px-3 py-1.5 rounded font-medium capitalize ${
                 view === v || (view === 'history-detail' && v === 'history')
-                  ? 'bg-accent-600 text-white'
+                  ? 'bg-accent-600 text-on-accent'
                   : 'bg-pool-700 text-pool-400'
               }`}
             >
@@ -131,7 +131,7 @@ export default function CoachingContext() {
                     }])
                     setSending(false)
                   }}
-                  className="bg-accent-600 text-white rounded-xl px-5 py-2.5 text-sm font-semibold mx-auto block"
+                  className="bg-accent-600 text-on-accent rounded-xl px-5 py-2.5 text-sm font-semibold mx-auto block"
                 >
                   {current ? 'Start update' : 'Start building'}
                 </button>
@@ -142,7 +142,7 @@ export default function CoachingContext() {
               <div key={i} className={`flex ${m.role === 'coach' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${
                   m.role === 'coach'
-                    ? 'bg-accent-700 text-white rounded-br-sm'
+                    ? 'bg-accent-700 text-on-accent rounded-br-sm'
                     : 'bg-pool-800 text-pool-200 rounded-bl-sm'
                 }`}>
                   <p className="whitespace-pre-wrap leading-relaxed">{m.message}</p>
@@ -224,7 +224,7 @@ export default function CoachingContext() {
               <button
                 onClick={send}
                 disabled={sending || !input.trim()}
-                className="bg-accent-600 disabled:opacity-40 rounded-xl px-4 text-sm font-semibold self-end py-2.5"
+                className="bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl px-4 text-sm font-semibold self-end py-2.5"
               >
                 Send
               </button>
@@ -241,7 +241,7 @@ export default function CoachingContext() {
               <p className="text-pool-400 text-sm">No coaching context yet.</p>
               <button
                 onClick={() => setView('chat')}
-                className="mt-4 bg-accent-600 rounded-xl px-5 py-2.5 text-sm font-semibold"
+                className="mt-4 bg-accent-600 text-on-accent rounded-xl px-5 py-2.5 text-sm font-semibold"
               >
                 Build context
               </button>
