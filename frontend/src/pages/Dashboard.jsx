@@ -1296,6 +1296,36 @@ function CoachingWatchpoints({ notes, onDismiss }) {
   )
 }
 
+// Home has two views: the sessions to run and debrief, and everything else.
+// The last one chosen comes back next time.
+const HOME_VIEW_KEY = 'lw:home-view'
+function readHomeView() {
+  try { return localStorage.getItem(HOME_VIEW_KEY) === 'other' ? 'other' : 'sessions' } catch { return 'sessions' }
+}
+function saveHomeView(view) {
+  try { localStorage.setItem(HOME_VIEW_KEY, view) } catch { /* private mode: just this visit */ }
+}
+
+function HomeViewSwitch({ view, onChange, debriefs }) {
+  const tab = (key, label, badge) => (
+    <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => onChange(key)}
+      className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition-colors ${
+        view === key ? 'bg-accent-600 text-on-accent' : 'text-pool-400 hover:text-pool-200'}`}>
+      {label}
+      {badge > 0 && (
+        <span className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] leading-[18px] ${
+          view === key ? 'bg-on-accent/25 text-on-accent' : 'bg-accent-600 text-on-accent'}`}>{badge}</span>
+      )}
+    </button>
+  )
+  return (
+    <div role="tablist" aria-label="Home view" className="flex gap-1 p-1 rounded-xl bg-pool-800 border border-pool-700">
+      {tab('sessions', 'Sessions & debriefs', debriefs)}
+      {tab('other', 'Everything else', 0)}
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const navigate = useNavigate()
   const [calendar, setCalendar] = useState([])
@@ -1322,7 +1352,9 @@ export default function Dashboard() {
   const [unwell, setUnwell] = useState([])
   const [calendarError, setCalendarError] = useState('')
   const [reload, setReload] = useState(0)
+  const [view, setView] = useState(readHomeView)
   const firstLoad = useRef(true)
+  const chooseView = next => { setView(next); saveHomeView(next) }
 
   // The desk shows this week (plus the start of next week near the weekend),
   // so ask for each week by name: a cached reply from a previous week can then
@@ -1545,126 +1577,135 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <SetupChecklist />
+      <HomeViewSwitch view={view} onChange={chooseView} debriefs={awaitingDebrief.length} />
 
-      {/* This week of the plan, then who can't train fully, then the galas */}
-      {plannerSquads.length > 0 && <PlanWeekCard squads={plannerSquads} />}
-      {!loading && <UnwellCard items={unwell} />}
-      {!loading && <GalasCard data={galas} unwell={unwell} />}
+      {view === 'sessions' ? (
+        <>
+          {!loading && (
+            <SessionDesk
+              sessions={sessionQueue}
+              onOpen={openSession}
+              onRegister={openRegister}
+              onDismiss={dismissSession}
+              onCancel={setCancelTarget}
+              busyKey={busySessionKey}
+              busyLabel={sessionWaking ? 'Waking server…' : 'Opening…'}
+              error={calendarError}
+              onRetry={() => setReload(value => value + 1)}
+            />
+          )}
 
-      {!loading && (
-        <SessionDesk
-          sessions={sessionQueue}
-          onOpen={openSession}
-          onRegister={openRegister}
-          onDismiss={dismissSession}
-          onCancel={setCancelTarget}
-          busyKey={busySessionKey}
-          busyLabel={sessionWaking ? 'Waking server…' : 'Opening…'}
-          error={calendarError}
-          onRetry={() => setReload(value => value + 1)}
-        />
-      )}
+          {!loading && (
+            <SessionDebriefPrompts
+              items={awaitingDebrief}
+              onSkip={skipDebrief}
+              busyKey={busyDebriefSessionId}
+            />
+          )}
+          <Link to="/sessions" className="desk-btn block text-center">All sessions</Link>
+        </>
+      ) : (
+        <>
+          <SetupChecklist />
 
-      {!loading && (
-        <SessionDebriefPrompts
-          items={awaitingDebrief}
-          onSkip={skipDebrief}
-          busyKey={busyDebriefSessionId}
-        />
-      )}
+          {/* This week of the plan, then who can't train fully, then the galas */}
+          {plannerSquads.length > 0 && <PlanWeekCard squads={plannerSquads} />}
+          {!loading && <UnwellCard items={unwell} />}
+          {!loading && <GalasCard data={galas} unwell={unwell} />}
 
-      {!loading && (
-        <MeetResultsPrompts
-          items={meetCountdowns.awaiting_results || []}
-          onDismiss={dismissResultsPrompt}
-          busyKey={busyResultsMeetId}
-        />
-      )}
+          {!loading && (
+            <MeetResultsPrompts
+              items={meetCountdowns.awaiting_results || []}
+              onDismiss={dismissResultsPrompt}
+              busyKey={busyResultsMeetId}
+            />
+          )}
 
-      {!loading && (
-        <CoachCheckInPrompts
-          items={dueCheckIns}
-          onStart={openCoachCheckIn}
-          onSkip={skipCoachCheckIn}
-          busyKey={busyCheckInKey}
-        />
-      )}
+          {!loading && (
+            <CoachCheckInPrompts
+              items={dueCheckIns}
+              onStart={openCoachCheckIn}
+              onSkip={skipCoachCheckIn}
+              busyKey={busyCheckInKey}
+            />
+          )}
 
-      <StaffAsksCard />
-      <ThisWeekCard />
+          <StaffAsksCard />
+          <ThisWeekCard />
 
-      {!loading && !activeSeason && plannerSquads.length === 0 && <SeasonStartCard onStarted={handleSeasonStarted} />}
-      {!loading && activeSeason && <CurrentSeasonCard season={activeSeason} pulse={pulse} notice={seasonNotice} />}
+          {!loading && !activeSeason && plannerSquads.length === 0 && <SeasonStartCard onStarted={handleSeasonStarted} />}
+          {!loading && activeSeason && <CurrentSeasonCard season={activeSeason} pulse={pulse} notice={seasonNotice} />}
 
-      {!loading && <AvailabilityCard report={availability} />}
+          {!loading && <AvailabilityCard report={availability} />}
 
-      <AssistantInboxPreview inbox={assistantInbox} />
+          <AssistantInboxPreview inbox={assistantInbox} />
 
-      <CoachingWatchpoints notes={coachingNotes} onDismiss={dismissNote} />
+          <CoachingWatchpoints notes={coachingNotes} onDismiss={dismissNote} />
 
-      {/* Attention flags from pulse — imminent targets or very low attendance */}
-      {flaggedSwimmers.length > 0 && (
-        <div data-tone="amber" className="desk-card px-4 py-3 space-y-1.5">
-          <p className="text-xs font-semibold text-amber-300 uppercase tracking-wider">Needs your eye</p>
-          {flaggedSwimmers.map(sw => (
-            <Link key={sw.id} to={`/swimmers/${sw.id}`} className="flex items-center justify-between group">
-              <span className="text-sm text-pool-200 group-hover:text-accent-400 transition-colors">{sw.name}</span>
-              <span className="text-xs text-pool-400">
-                {sw.approaching_target?.weeks_out <= 2
-                  ? `Target in ${sw.approaching_target.days_out}d`
-                  : `${sw.sessions_attended}/${sw.sessions_expected} sessions`}
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
-
-      {/* Squad Pulse */}
-      {!loading && pulse.length > 0 && <SquadPulse pulse={pulse} />}
-
-      {/* Squad flags (injury/sabbatical) */}
-      {(() => {
-        const issues = pulse.filter ? [] : [] // handled via swimmers endpoint if needed
-        return null
-      })()}
-
-      {/* Coaching Profile card */}
-      {(() => {
-        const daysOld = coachingProfile?.created_at
-          ? Math.floor((new Date() - new Date(coachingProfile.created_at)) / (1000 * 60 * 60 * 24))
-          : null
-        const stale = daysOld !== null && daysOld > 28
-        return (
-          <Link to="/context" data-tone={stale ? 'amber' : coachingProfile?.active ? undefined : 'dashed'} className="desk-card block px-4 py-3.5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-pool-200">Coaching Profile</p>
-                <p className="text-xs text-pool-500 mt-0.5">
-                  {!coachingProfile?.active
-                    ? 'Not set up yet — tap to build'
-                    : stale
-                    ? `Last updated ${daysOld}d ago — worth refreshing`
-                    : `${coachingProfile.title} · ${daysOld}d ago`}
-                </p>
-              </div>
-              <span className={`text-lg ${stale ? 'text-amber-400' : 'text-pool-500'}`}>
-                {!coachingProfile?.active ? '+' : stale ? '↻' : '›'}
-              </span>
+          {/* Attention flags from pulse — imminent targets or very low attendance */}
+          {flaggedSwimmers.length > 0 && (
+            <div data-tone="amber" className="desk-card px-4 py-3 space-y-1.5">
+              <p className="text-xs font-semibold text-amber-300 uppercase tracking-wider">Needs your eye</p>
+              {flaggedSwimmers.map(sw => (
+                <Link key={sw.id} to={`/swimmers/${sw.id}`} className="flex items-center justify-between group">
+                  <span className="text-sm text-pool-200 group-hover:text-accent-400 transition-colors">{sw.name}</span>
+                  <span className="text-xs text-pool-400">
+                    {sw.approaching_target?.weeks_out <= 2
+                      ? `Target in ${sw.approaching_target.days_out}d`
+                      : `${sw.sessions_attended}/${sw.sessions_expected} sessions`}
+                  </span>
+                </Link>
+              ))}
             </div>
-          </Link>
-        )
-      })()}
+          )}
 
-      {/* Utility links */}
-      <div className="grid grid-cols-2 gap-2 pb-2">
-        <Link to="/import" className="desk-btn">
-          Import
-        </Link>
-        <Link to="/schedule" className="desk-btn">
-          Schedule
-        </Link>
-      </div>
+          {/* Squad Pulse */}
+          {!loading && pulse.length > 0 && <SquadPulse pulse={pulse} />}
+
+          {/* Squad flags (injury/sabbatical) */}
+          {(() => {
+            const issues = pulse.filter ? [] : [] // handled via swimmers endpoint if needed
+            return null
+          })()}
+
+          {/* Coaching Profile card */}
+          {(() => {
+            const daysOld = coachingProfile?.created_at
+              ? Math.floor((new Date() - new Date(coachingProfile.created_at)) / (1000 * 60 * 60 * 24))
+              : null
+            const stale = daysOld !== null && daysOld > 28
+            return (
+              <Link to="/context" data-tone={stale ? 'amber' : coachingProfile?.active ? undefined : 'dashed'} className="desk-card block px-4 py-3.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-pool-200">Coaching Profile</p>
+                    <p className="text-xs text-pool-500 mt-0.5">
+                      {!coachingProfile?.active
+                        ? 'Not set up yet — tap to build'
+                        : stale
+                        ? `Last updated ${daysOld}d ago — worth refreshing`
+                        : `${coachingProfile.title} · ${daysOld}d ago`}
+                    </p>
+                  </div>
+                  <span className={`text-lg ${stale ? 'text-amber-400' : 'text-pool-500'}`}>
+                    {!coachingProfile?.active ? '+' : stale ? '↻' : '›'}
+                  </span>
+                </div>
+              </Link>
+            )
+          })()}
+
+          {/* Utility links */}
+          <div className="grid grid-cols-2 gap-2 pb-2">
+            <Link to="/import" className="desk-btn">
+              Import
+            </Link>
+            <Link to="/schedule" className="desk-btn">
+              Schedule
+            </Link>
+          </div>
+        </>
+      )}
 
       <SessionCancellationDialog
         session={cancelTarget}

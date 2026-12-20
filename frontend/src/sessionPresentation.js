@@ -1,5 +1,6 @@
 import { setRows, rowsTotalMetres } from './sessionSets.js'
 import { paperColours } from './clubTheme.js'
+import { zoneOfValue } from './notation/zones.js'
 
 export const CANONICAL_ZONES = [
   'recovery', 'aerobic', 'threshold', 'vo2', 'race_pace',
@@ -18,7 +19,7 @@ export const DEFAULT_PRESENTATION = {
   club_name: '',
   logo_data_url: null,
   club_colour: null,   // one colour; clubTheme.js works out every shade from it
-  terminology_name: 'LaneWatch energy zones',
+  terminology_name: 'LaneWatch energy zones',   // LANEWATCH_ZONE_NAMES
   terminology_levels: [
     { id: 'recovery', label: 'Recovery', description: 'Easy restorative swimming with low physiological cost.', colour: '#16a34a', canonical_zone: 'recovery' },
     { id: 'aerobic', label: 'Aerobic', description: 'Sustainable aerobic work with repeatable technique.', colour: '#2563eb', canonical_zone: 'aerobic' },
@@ -28,6 +29,60 @@ export const DEFAULT_PRESENTATION = {
     { id: 'lact_tol', label: 'Lactate tolerance', description: 'Very hard repeated work targeting glycolytic tolerance.', colour: '#db2777', canonical_zone: 'lact_tol' },
     { id: 'sprint', label: 'Sprint', description: 'Maximal short-duration speed and power work.', colour: '#ea580c', canonical_zone: 'sprint' },
   ],
+}
+
+export const LANEWATCH_ZONE_NAMES = 'LaneWatch energy zones'
+
+const ZONE_COLOUR = Object.fromEntries(DEFAULT_PRESENTATION.terminology_levels.map(l => [l.canonical_zone, l.colour]))
+// A near-white zone (White in a colour scale) would vanish on paper.
+const tooPale = hex => {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '')
+  return !!m && [m[1], m[2], m[3]].every(x => parseInt(x, 16) > 225)
+}
+
+/**
+ * The zone names an intensity scale brings with it: one level per zone, its
+ * tracking equivalent read from where the zone sits on the Effort /20 line.
+ * A scale with no named zones (Effort /20) brings LaneWatch's own names.
+ */
+export function levelsFromScale(scale) {
+  if (!scale || !Array.isArray(scale.zones) || !scale.zones.length) {
+    return DEFAULT_PRESENTATION.terminology_levels.map(level => ({ ...level }))
+  }
+  const ids = new Set()
+  return scale.zones.filter(z => z && String(z.label || '').trim()).map((z, index) => {
+    const label = String(z.label).trim()
+    const canonical = zoneOfValue(Number(z.c))
+    let id = label.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || `level-${index + 1}`
+    if (ids.has(id)) id = `${id}-${index + 1}`
+    ids.add(id)
+    const colour = /^#[0-9a-f]{6}$/i.test(z.color || '') && !tooPale(z.color) ? z.color.toLowerCase() : (tooPale(z.color) ? '#9ca3af' : ZONE_COLOUR[canonical] || '#2563eb')
+    return {
+      id,
+      label,
+      description: String(z.note || '').trim() || CANONICAL_LABELS[canonical] || '',
+      colour,
+      canonical_zone: canonical,
+    }
+  })
+}
+
+/**
+ * The systems the coach can take zone names from: LaneWatch's own, then every
+ * intensity scale they can use that has named zones (the Session Builder's
+ * /session-builder/settings reply: `standard` and `custom`).
+ */
+export function zoneNameChoices(builderSettings) {
+  const out = [{ key: 'lanewatch', name: LANEWATCH_ZONE_NAMES, levels: levelsFromScale(null) }]
+  const scales = [
+    ...((builderSettings?.standard || []).filter(s => !s.hidden)),
+    ...(builderSettings?.custom || []),
+  ]
+  for (const scale of scales) {
+    if (!Array.isArray(scale.zones) || !scale.zones.length || out.some(o => o.key === scale.key)) continue
+    out.push({ key: scale.key, name: scale.name, levels: levelsFromScale(scale) })
+  }
+  return out
 }
 
 const GROUP_COLOURS = ['#2563eb', '#d97706', '#16a34a', '#7c3aed', '#db2777', '#0891b2']

@@ -46,10 +46,12 @@ PAGES = [
     ("settings", "/settings", "Settings",
      "The usual intensity scale, Session Builder options, automatic reflection prompts, LaneWatch, and AI cost "
      "(this month so far, per day, cost by operation)."),
-    ("intensity_scales", "/settings/intensity-scales", "Intensity scales",
-     "The coach's intensity scales; changing one changes only how sessions are shown, never the sessions."),
-    ("session_print", "/settings/session-presentation", "Club look & terminology",
-     "The club's name, logo and colour, used across the app and on every printout; and the words sessions use."),
+    ("intensity_scales", "/settings/intensity-scales", "Your intensity system",
+     "The coach's own (not the club's): the scale they plan in, their own scales, and the zone names reports, "
+     "printouts and the staff use. Changing them changes only how sessions are shown, never the sessions; "
+     "one session can use another scale from the Session Builder's session details."),
+    ("session_print", "/settings/session-presentation", "Club look",
+     "The club's name, logo and colour, used across the app and on every printout."),
     ("ai_usage", "/ai-operations", "AI Operations", "The AI jobs that have run and their cost."),
     ("help", "/help", "How the app works", "The staff, what each does, and how their work joins up."),
 ]

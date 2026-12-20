@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import HelpLink from '../components/HelpLink'
+import ZoneNames from '../components/ZoneNames'
 
 // The coach's intensity scales. Every intensity is stored on one common line
 // (Effort /20), so adding, changing or switching a scale never changes a
@@ -243,22 +244,35 @@ export default function IntensityScales() {
       <header className="pt-2 space-y-1">
         <Link to="/settings" className="text-xs text-accent-400">‹ Settings</Link>
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold tracking-tight">Intensity scales</h1>
+          <h1 className="text-xl font-bold tracking-tight">Your intensity system</h1>
           <HelpLink topic="scales" />
         </div>
         <p className="text-pool-400 text-sm leading-relaxed">
-          Every intensity is stored on one common line (Effort /20). Adding, changing or switching a scale never changes a session; only how it is shown and typed.
+          Yours as the coach, not the club's. Every intensity is stored on one common line (Effort /20), so switching or changing a scale never changes a session; only how it is shown and typed.
         </p>
       </header>
       {error && <p className="text-xs text-red-300">{error}</p>}
 
       <section className="space-y-2">
-        <label className="block text-xs font-semibold uppercase tracking-wider text-pool-500 pl-1" htmlFor="usual">Your usual scale</label>
+        <label className="block text-xs font-semibold uppercase tracking-wider text-pool-500 pl-1" htmlFor="usual">The scale you use</label>
         <select id="usual" value={data.effort_scale} onChange={e => setUsual(e.target.value)}
           className="w-full bg-pool-700 border border-pool-600 rounded-lg px-3 py-2 text-sm text-pool-100">
           {data.scales.map(s => <option key={s.key} value={s.key}>{s.name}</option>)}
         </select>
-        <p className="text-[11px] text-pool-500 pl-1">New sessions start in this one. A single session can still use another.</p>
+        <p className="text-[11px] text-pool-500 pl-1">
+          New sessions start in this one. To plan one session in another, change it in the Session Builder's session details
+          (“Intensity scale for this session”).
+        </p>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-pool-500 pl-1">Zone names</h2>
+        <p className="text-[11px] text-pool-500 pl-1 leading-relaxed">
+          What reports, printouts, the register and the staff call each kind of work. Take them from one of your scales, or write your own.
+        </p>
+        <div className="bg-pool-800 border border-pool-700 rounded-xl p-4">
+          <ZoneNames builder={data} />
+        </div>
       </section>
 
       <section className="space-y-2">

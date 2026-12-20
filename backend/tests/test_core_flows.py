@@ -136,6 +136,19 @@ class CoreFlowTests(unittest.TestCase):
         cleared = self.client.put("/session-presentation", headers=self.headers, json={**base, "club_colour": ""})
         self.assertIsNone(cleared.json()["club_colour"])
 
+        # The club page and the coach's intensity page each save only their own fields.
+        club_only = self.client.put("/session-presentation", headers=self.headers,
+                                    json={"club_name": "Renamed Club", "logo_data_url": None, "club_colour": "#123456"})
+        self.assertEqual(club_only.status_code, 200, club_only.text)
+        self.assertEqual(club_only.json()["terminology_levels"][0]["label"], "Red", "The club page kept the coach's zone names.")
+        names_only = self.client.put("/session-presentation", headers=self.headers, json={
+            "terminology_name": "Maglischo energy systems",
+            "terminology_levels": [{"id": "en2", "label": "EN2", "colour": "#d97706", "canonical_zone": "threshold"}]})
+        self.assertEqual(names_only.status_code, 200, names_only.text)
+        self.assertEqual(names_only.json()["club_name"], "Renamed Club", "The zone names kept the club's name.")
+        self.assertEqual(names_only.json()["club_colour"], "#123456")
+        self.assertEqual(names_only.json()["terminology_name"], "Maglischo energy systems")
+
         with SessionLocal() as db:
             db.query(models.SessionPresentationSettings).delete()
             db.commit()

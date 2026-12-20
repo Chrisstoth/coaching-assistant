@@ -86,27 +86,36 @@ def get_settings(db: DBSession = Depends(get_db)):
 
 @router.put("")
 def update_settings(body: dict = Body(...), db: DBSession = Depends(get_db)):
+    """Save what was sent and leave the rest alone.
+
+    The club page sends the club's name, logo and colour; the coach's intensity
+    page sends the zone names. Neither may wipe the other's fields."""
     club_name = str(body.get("club_name") or "").strip()[:100]
     terminology_name = str(body.get("terminology_name") or "Custom system").strip()[:100]
-    levels = _clean_levels(body.get("terminology_levels") or [])
+    levels = _clean_levels(body.get("terminology_levels") or []) if "terminology_levels" in body else None
     logo = body.get("logo_data_url")
     if logo:
         if not isinstance(logo, str) or not re.match(r"^data:image/(png|jpeg|webp);base64,", logo, re.I):
             raise HTTPException(status_code=422, detail="Logo must be a PNG, JPEG or WebP image")
         if len(logo) > 1_500_000:
             raise HTTPException(status_code=413, detail="Logo is too large; use an image under 1 MB")
+    colour = clean_club_colour(body.get("club_colour")) if "club_colour" in body else None
 
     row = db.query(models.SessionPresentationSettings).first()
     if not row:
-        row = models.SessionPresentationSettings(id=1)
+        row = models.SessionPresentationSettings(id=1, terminology_name="LaneWatch energy zones",
+                                                 terminology_levels=DEFAULT_LEVELS)
         db.add(row)
-    row.club_name = club_name or None
-    row.logo_data_url = logo or None
-    # Left alone when not sent, so an older screen saving its own fields keeps it.
+    if "club_name" in body:
+        row.club_name = club_name or None
+    if "logo_data_url" in body:
+        row.logo_data_url = logo or None
     if "club_colour" in body:
-        row.club_colour = clean_club_colour(body.get("club_colour"))
-    row.terminology_name = terminology_name
-    row.terminology_levels = levels
+        row.club_colour = colour
+    if "terminology_name" in body:
+        row.terminology_name = terminology_name
+    if levels is not None:
+        row.terminology_levels = levels
     db.commit()
     db.refresh(row)
     return _settings_out(row)

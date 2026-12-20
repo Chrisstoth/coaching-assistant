@@ -483,3 +483,6 @@ a.desk-card:active { transform: translateY(1px); }
 /* Quiet "not now" style links under a card's main action. */
 .desk-quiet { font-size: 11px; color: rgb(var(--pool-500)); min-height: 32px; }
 .desk-quiet:hover { color: rgb(var(--pool-300)); }
+
+/* Folded lists (e.g. the LaneWatch swimmers): our own chevron, no browser marker. */
+.lw-swimmers > summary::-webkit-details-marker { display: none; }

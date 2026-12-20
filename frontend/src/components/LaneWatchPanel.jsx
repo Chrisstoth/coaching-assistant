@@ -60,8 +60,26 @@ function Pairing({ onSaved }) {
     }
   }
 
+  // Folded away by default: a whole squad is a long list. The summary says
+  // what's inside, and anything waiting to be ticked or chosen opens it.
+  const waiting = data.suggestions.length + data.unmatched.length
+  const summary = [
+    `${data.links.length} paired`,
+    data.suggestions.length ? `${data.suggestions.length} suggested` : '',
+    data.unmatched.length ? `${data.unmatched.length} not paired` : '',
+  ].filter(Boolean).join(' · ')
+
   return (
-    <div className="space-y-3">
+    <details className="lw-swimmers group rounded-lg border border-pool-700">
+      <summary className="flex items-center gap-2 px-3 py-2.5 cursor-pointer list-none select-none">
+        <span className="text-sm font-semibold text-pool-100">Swimmers</span>
+        <span className="text-xs text-pool-500 flex-1 min-w-0 truncate">{summary}</span>
+        {waiting > 0 && <span className="text-[10px] font-semibold text-amber-300">to check</span>}
+        <svg className="w-4 h-4 text-pool-400 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+        </svg>
+      </summary>
+    <div className="space-y-3 px-3 pb-3">
       {data.links.length > 0 && (
         <div className="space-y-1">
           <p className="text-[11px] uppercase tracking-wide text-pool-500">Paired</p>
@@ -131,6 +149,7 @@ function Pairing({ onSaved }) {
         </button>
       )}
     </div>
+    </details>
   )
 }
 

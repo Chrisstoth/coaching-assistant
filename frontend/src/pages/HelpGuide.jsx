@@ -175,10 +175,11 @@ export default function HelpGuide() {
         <Link to="/swimmers?view=targets" className="text-xs text-accent-400">Open target sets ›</Link>
       </Section>
 
-      <Section id="scales" title="Intensity scales">
+      <Section id="scales" title="Your intensity system">
         <p>Every intensity is stored on one common line (Effort /20). Your scale (colours, Sweetenham bands, RPE and so on) only changes how it's shown and typed, so you can switch scale or change one without changing any session.</p>
-        <p>Pick your usual scale, make your own, or copy a standard one and change your copy. A single session can use a different scale.</p>
-        <Link to="/settings/intensity-scales" className="text-xs text-accent-400">Manage intensity scales ›</Link>
+        <p>It's yours as the coach, not the club's. Pick the scale you use, make your own, or copy a standard one and change your copy. To plan one session in a different scale, change it in that session's details in the Session Builder.</p>
+        <p>Your <b>zone names</b> are what reports, printouts, the register and the staff call each kind of work. Take them from one of your scales (Maglischo's EN1, EN2… for example) or write your own.</p>
+        <Link to="/settings/intensity-scales" className="text-xs text-accent-400">Your intensity system ›</Link>
       </Section>
 
       <Section id="maggie" title="Your old sessions (Maggie)">
