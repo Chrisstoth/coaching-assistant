@@ -12,6 +12,7 @@ from backend.database import get_db
 from backend import models
 from backend.services import groups as group_svc
 from backend.services import claude_service
+from backend.services import swimmer_load
 from backend.services.relays import swimmer_relays
 from backend.services import interview_staff
 from backend.services.importer import match_or_create_swimmer
@@ -1128,6 +1129,14 @@ class LoadEventCreate(BaseModel):
     severity: int = 2          # 1=mild 2=moderate 3=significant
     description: Optional[str] = None
     resolved: bool = True
+
+
+@router.get("/{swimmer_id}/load")
+def get_swimmer_load(swimmer_id: int, weeks: int = 8, db: DBSession = Depends(get_db)):
+    """Metres, metres an hour and kind of work, week by week, from the register."""
+    if not db.get(models.Swimmer, swimmer_id):
+        raise HTTPException(status_code=404, detail="Swimmer not found")
+    return swimmer_load.weekly_load(db, swimmer_id, weeks)
 
 
 @router.get("/{swimmer_id}/load-events")

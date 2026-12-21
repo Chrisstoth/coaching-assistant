@@ -792,6 +792,8 @@ export const api = {
   updateCurrentNote: (id, data) => request('PATCH', `/current-notes/${id}`, data),
   clearCurrentNote: (id, why) => request('POST', `/current-notes/${id}/clear`, { why: why || null }),
   reopenCurrentNote: (id) => request('POST', `/current-notes/${id}/reopen`),
+  getDebriefHistory: (days = 7) => request('GET', `/dashboard/debrief-history?days=${days}`),
+  getSwimmerLoad: (id, weeks = 8) => request('GET', `/swimmers/${id}/load?weeks=${weeks}`),
   getSessionsAwaitingDebrief: () => request('GET', '/dashboard/sessions-awaiting-debrief'),
   skipSessionDebrief: (sessionId) => request('POST', `/dashboard/sessions-awaiting-debrief/${sessionId}/skip`),
   retryAIOperation: (id) => request('POST', `/ai-operations/${id}/retry`),

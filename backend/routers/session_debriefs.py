@@ -83,6 +83,11 @@ def start_debrief(body: DebriefStart, db: DBSession = Depends(get_db)):
         if not session:
             raise HTTPException(404, "Session not found")
 
+    # Coming back to one that was skipped: it is no longer skipped.
+    if session and session.debrief_skipped_at:
+        session.debrief_skipped_at = None
+        db.commit()
+
     # An unfinished debrief for the same session is resumed rather than duplicated.
     if session:
         existing = db.query(models.SessionDebrief).filter(

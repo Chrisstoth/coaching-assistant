@@ -265,6 +265,15 @@ TOOLS = [
         },
     },
     {
+        "name": "get_swimmer_distance",
+        "description": "How far one swimmer has actually swum: per week and per session, total metres, "
+                       "metres an hour, and aerobic, threshold, VO2, anaerobic and kick metres. "
+                       "Use it for any question about a swimmer's distance, volume or load.",
+        "input_schema": {"type": "object", "properties": {
+            "swimmer_id": {"type": "integer"}, "name": {"type": "string"},
+            "weeks": {"type": "integer", "description": "How many weeks back, default 4"}}},
+    },
+    {
         "name": "find_sessions",
         "description": (
             "Search every session by what it is, the same filters the Sessions page has. Combine any of: "
@@ -531,6 +540,26 @@ def _get_sessions(tool_input: dict, db: DBSession) -> dict:
     }
 
 
+def _get_swimmer_distance(tool_input: dict, db: DBSession) -> dict:
+    from backend.services.swimmer_load import weekly_load
+
+    swimmer = db.get(models.Swimmer, int(tool_input["swimmer_id"])) if tool_input.get("swimmer_id") else None
+    if not swimmer:
+        found = match_swimmers(tool_input.get("name") or "", db)
+        if len(found) != 1:
+            return {"error": "Say which swimmer.", "matches": [{"swimmer_id": s.id, "name": s.name} for s in found]}
+        swimmer = found[0]
+    weeks = weekly_load(db, swimmer.id, tool_input.get("weeks") or 4)["weeks"]
+    # every session for the two latest weeks; totals alone for the older ones
+    for i, week in enumerate(weeks):
+        sessions = week.pop("session_list")
+        if i < 2:
+            week["session_list"] = sessions
+    return {"swimmer": swimmer.name, "swimmer_id": swimmer.id, "weeks_newest_first": weeks,
+            "note": "Metres. Worked out from the register and the written sessions; "
+                    "a session without a written plan has no metres."}
+
+
 def _find_sessions(tool_input: dict, db: DBSession) -> dict:
     from backend.services import session_finder
 
@@ -638,6 +667,7 @@ _HANDLERS = {
     "get_right_now": _get_right_now,
     "get_sessions": _get_sessions,
     "find_sessions": _find_sessions,
+    "get_swimmer_distance": _get_swimmer_distance,
     "get_attendance": _get_attendance,
     "get_staff_notes": _get_staff_notes,
     "calculate": _calculate,

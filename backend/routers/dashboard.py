@@ -321,6 +321,60 @@ def sessions_awaiting_debrief(db: DBSession = Depends(get_db)):
     return {"items": items}
 
 
+@router.get("/debrief-history")
+def debrief_history(days: int = 7, db: DBSession = Depends(get_db)):
+    """
+    Past debriefs to look at again, and the sessions that were skipped or never
+    done, so the coach can still come back to them.
+    """
+    today = date.today()
+    since = today - timedelta(days=max(1, min(days, 120)))
+    sessions = db.query(models.Session).filter(
+        models.Session.date >= since,
+        models.Session.date <= today,
+        models.Session.status != "cancelled",
+        models.Session.taken_by_other.isnot(True),
+    ).all()
+    debriefs = db.query(models.SessionDebrief).filter(
+        models.SessionDebrief.date >= since,
+    ).order_by(models.SessionDebrief.created_at).all()
+    by_session = {d.session_id: d for d in debriefs if d.session_id}
+    attended = {
+        row[0] for row in db.query(models.SessionEntry.session_id).filter(
+            models.SessionEntry.session_id.in_([s.id for s in sessions]),
+            models.SessionEntry.attended == True,
+        )
+    }
+    state_of = lambda debrief: "saved" if debrief.status == "committed" else debrief.status
+
+    items = []
+    for session in sessions:
+        debrief = by_session.get(session.id)
+        if debrief:
+            state = state_of(debrief)
+        elif session.debrief_skipped_at:
+            state = "skipped"
+        # the last three days are still on the waiting card
+        elif session.id in attended and session.status == "completed" and session.date < today - timedelta(days=3):
+            state = "not_done"
+        else:
+            continue
+        items.append({
+            "session_id": session.id,
+            "debrief_id": debrief.id if debrief else None,
+            "title": session.title or (session.pool_slot.label if session.pool_slot else None) or "Session",
+            "date": str(session.date),
+            "start_time": session.start_time,
+            "state": state,
+        })
+    items += [{
+        "session_id": None, "debrief_id": d.id, "title": d.title or "Session debrief",
+        "date": str(d.date), "start_time": None, "state": state_of(d),
+    } for d in debriefs if not d.session_id]
+    items.sort(key=lambda i: (i["date"], i["start_time"] or ""), reverse=True)
+    return {"items": items}
+
+
 @router.post("/sessions-awaiting-debrief/{session_id}/skip")
 def skip_session_debrief(session_id: int, db: DBSession = Depends(get_db)):
     """Take this session off Home's debrief card without debriefing it."""

@@ -1,0 +1,239 @@
+# Swimmer view
+
+Status: design agreed 2026-12-21, not built yet.
+
+A swimmer (and, for younger swimmers, a parent) logs in and sees their own
+training: sessions coming up, attendance, load, results, meets, the season plan,
+and goals. They also keep their own goals and private debriefs. The coach side
+and the swimmer side are kept apart. The swimmer side has its own staff, so
+nothing private can leak into the coach's chat by accident.
+
+## Decisions
+
+- **Logins.** The coach taps *Invite* on a swimmer's page and gets a personal
+  link to send. The swimmer opens it once and sets a PIN. The coach can turn
+  access off at any time. No emails or passwords to manage.
+- **Parents.** An under-18 can't finish setting up until a parent ticks consent
+  (name and date are stored). Under-13s also get a parent login that sees the
+  same view.
+- **Two separate sides.** A swimmer token is a different kind of token from the
+  coach's. Every existing coach page refuses it. The swimmer side has its own
+  `/me` pages, and these only return that one swimmer's data.
+- **Separate staff.** The swimmer side has its own worker(s). The coach's
+  workers (staff room, front desk, Jess, Maggie and the rest) never see the
+  swimmer side's private tables, and the swimmer worker never sees the coach's
+  notes. A test checks this, so a future change can't quietly connect them.
+- **Private debriefs.** Seen only by the swimmer and their parent. They are not
+  shared with the coach, and no share button exists. (See the safeguarding
+  question below.)
+- **Two goal lists.**
+  - Coach goals: the existing `swimmer_targets` list. The swimmer sees it but
+    can't change it.
+  - Swimmer goals: a new, separate list. The swimmer sets the goals and rates
+    themselves against them. The coach can see them and the ratings but can't
+    change them. They never go into the Season Planner's copy or the athlete
+    plan.
+- **What the swimmer sees.** Facts and plans: their sessions (marked Ready),
+  attendance, load, times and PBs, meet entries and schedules, their group's
+  season plan, and coach goals (read-only). They do **not** see coach
+  observations, register response taps, the AI profile, AI reads of sessions,
+  staff notes or right now notes.
+- **Profile interview.** The swimmer can answer the same foundation-profile
+  interview. Their answers go to the coach as an offer. The coach chooses what,
+  if anything, to fold into the coach's own profile. Nothing changes until the
+  coach does that.
+
+## No messaging, either way (agreed 2026-12-21)
+
+The app is **not** a channel between coaches and swimmers. It has no messaging,
+and nothing else can be used as messaging. This follows Swim England Wavepower:
+no private one-to-one digital contact between an adult and a young person.
+Conversations happen face to face, at sessions.
+
+Rules the code must keep to:
+- **Coach to swimmer: training content only.** Swimmers see set text, times,
+  dates, goal labels and target times, and meet entries. Swimmers never see
+  coach-written free text that isn't training content: coach notes, intent,
+  observations, register taps, individual mods for other swimmers, goal
+  descriptions, staff notes, right now notes, debrief text.
+- **Swimmer to coach: structured or one-off only.** That covers swimmer goals
+  (label, event, time), ratings (numbers) and profile-interview answers. Nothing
+  can be replied to: no threads, no comments on comments, no notifications that
+  carry text.
+- **Screened at the border.** Any free text crossing either way gets a cheap
+  check first: a session line for one swimmer, a goal label, a profile answer.
+  Text that reads like a message (contact details, "call me", meeting
+  arrangements, personal remarks) is held back with a plain explanation, and
+  the held item is logged.
+- **Nothing hidden.** For under-18s, the parent sees everything the swimmer sees
+  and everything they send. The one exception is sessions (see below). The welfare officer can open a log of what crossed.
+  Edits keep their history.
+- **Workers don't carry messages.** If a swimmer asks the swimmer worker to
+  "tell my coach…", the worker says to talk to the coach at the next session
+  and offers to help them work out what to say (that stays private). Coach-side
+  workers refuse "tell [swimmer]…" in the same way.
+- **The app pushes face to face.** The swimmer home has a standing "Talk to your
+  coach at a session" card. The debrief and goals screens nudge the same way
+  (for example, "Worth raising with your coach at Thursday's session?") with the
+  next session's date.
+
+## Who sees sessions, and when (agreed 2026-12-21)
+
+- A session is between the coach and the swimmers.
+- **Swimmers** see a session ahead of time, once it's marked Ready.
+- **Parents** see a session only after it has finished, meaning after its end
+  time (or the end of the day if it has no end time).
+- **Openness inside the squad:** a swimmer sees every group's session on that
+  day, not just their own. Nothing is written for one swimmer in secret.
+- A one-swimmer session (away / special) shows in the day's list like the
+  others. Its text must never give a health reason; the border check holds it
+  back if it does.
+
+## Safeguarding in private debriefs (proposed 2026-12-21)
+
+This follows what AI platforms do now, plus the UK youth-service rule of
+"confidential unless we're worried about your safety" (Childline and Kooth
+work this way):
+
+1. **Said up front,** on the rules page and on the debrief screen: "Your
+   debriefs are private, unless something you write makes us worried about your
+   safety."
+2. **Checked on every save.** A small safety check runs on each private debrief,
+   even with AI turned off. The club pays for it, not the swimmer, and it costs
+   pennies a month.
+3. **Help shown straight away** when the check flags something: Childline 0800
+   1111, Samaritans 116 123, text SHOUT to 85258, and 999 if they're in danger
+   now.
+4. **A person decides, not the app.** The **welfare officer** (with a deputy as
+   backup) gets an alert with the swimmer's name, the date, the kind of concern
+   and *only the flagged passage*. They never see the rest of the debrief or
+   any earlier ones. They then follow the club's Wavepower procedure.
+5. **Parents aren't told automatically.** OpenAI alerts parents, but here the
+   concern may be about home, so the welfare officer decides who is told.
+6. **The coach is never alerted by the app,** and coach-side workers never see
+   these alerts. The concern may be about the coach. Anything the coach needs to
+   know comes from the welfare officer, in person.
+7. **The swimmer is told** that the passage went to the welfare officer. No
+   hidden reporting.
+
+**Club sign-off gate.** The swimmer side is off for the whole club until the
+welfare officer approves it in their own login. Only they can switch it on, and
+switching it off logs every swimmer and parent out straight away. Coaches can't
+switch it on. Before approving, the club should also complete a short data
+protection impact assessment, because the app holds children's data, some of
+it about health, and the ICO's Children's Code applies.
+
+This needs a third login: **welfare officer.** It sees only the safety alerts
+and the border log. It sees no training data and no coach pages.
+
+## Rules page (first use, always one tap away)
+
+Shown at first use to the swimmer and, for under-18s, the parent. Both accept
+it, and a new version needs accepting again.
+
+- **What the app is for:** your own training, your goals, getting ready for
+  meets.
+- **What we encourage:** talking to your coach face to face at sessions, honest
+  self-ratings, asking for help early.
+- **What to avoid:** sharing your link or PIN, using the app to try to contact
+  anyone, posting screenshots of training data, treating the AI as a doctor or
+  physio.
+- **Who sees what:** your debriefs (only you and your parent), your goals and
+  ratings (your coach can see them but can't change them), your coach's goals
+  for you (you can see them but can't change them).
+- **The AI:** it's a computer, not a person. What it costs, and that you can
+  turn it off.
+- **Worried about something:** the welfare officer's name and contact (set in
+  Settings), Childline 0800 1111.
+
+The coach side has a matching short card: no contact through the app, and
+what swimmers can and can't see.
+
+## AI is optional and paid for by the swimmer (agreed 2026-12-21)
+
+- **AI off by default.** Everything that isn't AI works free: data views, goals,
+  typed self-ratings, typed debriefs. For under-18s, a parent turns AI on.
+- **Credit.** AI use (the swimmer worker, voice through Whisper, debrief help)
+  runs against a credit balance in pounds. When the balance reaches zero, AI
+  stops; nothing goes into debt. The swimmer and parent see the balance, what
+  each use cost and a daily cap.
+- **Metering.** `ai_usage_logs` already logs every call's cost. Add
+  `swimmer_access_id` to it, deduct each call from `swimmer_credit`, and check
+  the balance and cap *before* each call.
+- **Paying is in the app.** Stripe Checkout, from the parent login only (or an
+  adult swimmer's own). It buys prepaid credit, with a minimum top-up so card
+  fees don't eat it. There's no auto-renew. Price = API cost plus a margin that
+  covers Stripe's fee. Unused credit is refunded when a swimmer leaves.
+- **The coach's own API use is kept apart.** The swimmer side gets its own
+  Anthropic workspace key and its own OpenAI project key, each with a hard
+  monthly spend limit set at the provider. A bug can't touch the coach's
+  allowance, and the app also enforces a club-wide monthly ceiling.
+- **Models.** Cheap by default: Haiku 5.5 for the worker, Whisper only when the
+  mic is used.
+
+## How it's built
+
+**Tokens.** Coach tokens get a `role: coach` claim. A token with no role is
+treated as a coach token, so the coach's current 60-day logins keep working.
+`verify_token` refuses any other role. Swimmer and parent tokens carry `role`,
+`swimmer_id` and `access_id`, and every request checks `access_id` against the
+database so that revoking access works straight away.
+
+**New tables**
+- `swimmer_access`: swimmer_id, kind (swimmer / parent), invite token hash, PIN
+  hash, parent consent name and time, status, revoked_at, last_seen.
+- `swimmer_own_goals` and `swimmer_goal_ratings`: the swimmer's goals and dated
+  self-ratings.
+- `swimmer_debriefs`: private. Read only by `/me` routes and the swimmer
+  worker.
+- `swimmer_profile_answers`: interview answers, with a status for the coach
+  (new / used / set aside).
+- `swimmer_credit_ledger`: top-ups by the coach, AI spend, and the running
+  balance; plus `ai_enabled` and a daily cap on `swimmer_access`.
+- `rules_acceptances`: who accepted which version of the rules page, and when.
+- `border_log`: every piece of free text that crossed between the sides,
+  whether it was held back, and why. The welfare officer can read it.
+
+**Routes**
+- `/me/*`: the swimmer side, scoped to the token's swimmer.
+- `/swimmer-access/*`: coach side. Invite, revoke, list, plus read-only views of
+  swimmer goals and profile answers.
+
+**Sessions for one swimmer.** A session already records who it was for (squad,
+group, camp, one swimmer). A one-swimmer session, such as one for when they're
+away, shows in that swimmer's view once it's marked Ready.
+
+## Build order
+
+1. **Logins and rules.** Split coach and swimmer tokens, add invite link and
+   PIN, parent consent, revoke, and a parent login for under-13s. Add the rules
+   page and its acceptance, and welfare officer details in Settings. Add a
+   Swimmer access card on the swimmer page.
+2. **Read-only swimmer home** (phone first): next sessions, attendance, load by
+   week, times and PBs, meets (entries and schedule), coach goals, season plan
+   outline. Add the "Talk to your coach at a session" card. Each `/me`
+   response is built from an allow-list of fields, so a new coach field stays
+   hidden from swimmers unless it's added to the list on purpose.
+3. **Swimmer goals and self-ratings**, shown read-only on the coach's swimmer
+   page.
+4. **One-swimmer sessions** (away / special) in their view.
+5. **Profile interview from the swimmer side**, sent to the coach as an offer.
+6. **AI switch, Stripe top-ups, credit ledger, metering, and separate provider
+   keys** (no AI features before this).
+7. **Welfare officer login, the safety check, border screening, then private
+   debriefs with the swimmer worker.** Only once the welfare officer has agreed
+   the safeguarding route.
+
+## Open questions
+
+- **Safeguarding route.** The proposal above needs the club welfare officer (and
+  a deputy) to agree to it.
+- **Stripe account holder.** Who is the merchant: the club or the coach? Terms,
+  refunds and VAT follow from that.
+- **AI with children.** Before step 6 is switched on, check Anthropic's rules
+  for products that minors use. Keep the swimmer worker narrow: no medical,
+  diet or weight advice; for injuries, point to their parent, coach or physio.
+- **Season plan detail.** Should swimmers see the full planner weeks for their
+  group or just an outline (blocks, meets, focus)? The outline is assumed for
+  now.
+- **Worker name** for the swimmer side.

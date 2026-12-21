@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import DebriefHistory from '../components/DebriefHistory'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { deskWeekStarts, earlierSessions, isSessionNear, localDateKey, sessionEnded, weekStartKey, weeklySessionQueue } from '../sessionProximity'
@@ -1842,7 +1843,7 @@ export default function Dashboard() {
             <div className="desk-card p-4">
               <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">Debriefs</p>
               <p className="text-sm text-pool-300 mt-2">Nothing waiting for a debrief.</p>
-              <p className="text-xs text-pool-500 mt-1">Sessions you have run show here until you debrief them.</p>
+              <p className="text-xs text-pool-500 mt-1">Sessions you have run show here for three days. Skipped and older ones are below.</p>
             </div>
           )}
           {!loading && (
@@ -1852,6 +1853,7 @@ export default function Dashboard() {
               busyKey={busyDebriefSessionId}
             />
           )}
+          {!loading && <DebriefHistory refreshKey={awaitingDebrief.length} />}
         </>
       ) : (
         <>

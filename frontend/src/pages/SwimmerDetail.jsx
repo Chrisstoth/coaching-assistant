@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import SwimmerLoad from '../components/SwimmerLoad'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { SWIM_EVENTS } from '../swimEvents'
@@ -17,7 +18,7 @@ import { useSessionPresentation } from '../components/SessionPresentationProvide
 // Five tabs, each made of the page's sections (shown in page order).
 const TABS = [
   { name: 'Overview', parts: ['Overview', 'Readiness'] },
-  { name: 'Training', parts: ['Plan', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'Attendance'] },
+  { name: 'Training', parts: ['Load', 'Plan', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'Attendance'] },
   { name: 'Racing', parts: ['Racing', 'Events', 'Performance', 'Taper', 'Analysis'] },
   { name: 'Times', parts: ['Times'] },
   { name: 'Profile', parts: ['ProfileCore', 'Profiles', 'Context'] },
@@ -663,6 +664,8 @@ export default function SwimmerDetail() {
 
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto p-4">
+        {show('Load') && <div className="mb-4"><SwimmerLoad swimmerId={Number(id)} /></div>}
+
         {show('Overview') && (
           <div className="space-y-4">
 

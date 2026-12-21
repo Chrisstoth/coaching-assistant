@@ -335,6 +335,13 @@ export default function SessionDebrief() {
               </p>
             )}
 
+            {debrief.status === 'committed' && (debrief.proposals || []).filter(p => p.status === 'accepted').map(p => (
+              <div key={p.id} className="rounded-xl border border-pool-700 bg-pool-800 p-3">
+                <p className="text-[10px] font-medium text-pool-400 uppercase tracking-wide">{KIND_LABELS[p.kind] || p.kind}</p>
+                <p className="text-sm text-pool-200 mt-1">{p.content}</p>
+              </div>
+            ))}
+
             {debrief.status === 'committed' && (
               <div className="rounded-xl border border-green-700/50 bg-green-950/30 px-4 py-3">
                 <p className="text-sm text-green-200">
