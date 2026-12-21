@@ -36,4 +36,6 @@ const clamped = clampWindow({ from: win.from - 1e12, to: win.to - 1e12 + 1 }, sw
 assert.ok(clamped.to > clamped.from)
 const range = timeRange(swims, { from: 0, to: Infinity })
 assert.ok(range.lo < 60.5 && range.hi > 62.1)
+const points = timeRange([{ at: 1, wa_points: 400 }, { at: 2, wa_points: 500 }], { from: 0, to: 3 }, r => r.wa_points)
+assert.ok(points.lo < 400 && points.hi > 500)
 console.log('Swimmer times checks passed')

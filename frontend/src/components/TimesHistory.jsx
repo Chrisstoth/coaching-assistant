@@ -30,6 +30,7 @@ function niceTicks(lo, hi, count = 4) {
 function Chart({ rows }) {
   const [win, setWin] = useState(() => openingWindow(rows))
   const [pick, setPick] = useState(null)
+  const [metric, setMetric] = useState('time')
   const svg = useRef(null)
   const pointers = useRef(new Map())
   const drag = useRef(null)
@@ -37,10 +38,15 @@ function Chart({ rows }) {
   useEffect(() => { setWin(openingWindow(rows)); setPick(null) }, [rows])
 
   const span = win.to - win.from
-  const { lo, hi } = useMemo(() => timeRange(rows, win), [rows, win])
+  // Some swims carry no points, so the points view plots only those that do.
+  const points = metric === 'points'
+  const plotted = points ? rows.filter(r => r.wa_points > 0) : rows
+  const value = r => (points ? r.wa_points : r.time_seconds)
+  const label = v => (points ? String(Math.round(v)) : formatSeconds(v))
+  const { lo, hi } = timeRange(plotted, win, value)
   const x = at => PAD.l + ((at - win.from) / span) * (W - PAD.l - PAD.r)
-  // A plain axis: the lowest time at the bottom, the highest at the top.
-  const y = s => PAD.t + ((hi - s) / (hi - lo)) * (H - PAD.t - PAD.b)
+  // A plain axis, zero downwards: PBs take a time line down and a points line up.
+  const y = v => PAD.t + ((hi - v) / (hi - lo)) * (H - PAD.t - PAD.b)
 
   const apply = next => setWin(clampWindow(next, rows))
   const zoom = (factor, centre = (win.from + win.to) / 2) => {
@@ -109,13 +115,14 @@ function Chart({ rows }) {
     apply(days ? { from: to - days * DAY, to } : { from: first - 14 * DAY, to: to + 14 * DAY })
   }
 
-  const visible = rows.filter(r => r.at >= win.from - span * 0.02 && r.at <= win.to + span * 0.02)
-  const path = rows.map((r, i) => `${i ? 'L' : 'M'}${x(r.at).toFixed(1)} ${y(r.time_seconds).toFixed(1)}`).join(' ')
-  const best = rows.reduce((b, r) => (!b || r.time_seconds < b.time_seconds ? r : b), null)
+  const visible = plotted.filter(r => r.at >= win.from - span * 0.02 && r.at <= win.to + span * 0.02)
+  const path = plotted.map((r, i) => `${i ? 'L' : 'M'}${x(r.at).toFixed(1)} ${y(value(r)).toFixed(1)}`).join(' ')
+  const best = plotted.reduce((b, r) => (!b || (points ? value(r) > value(b) : value(r) < value(b)) ? r : b), null)
   const months = []
   const cursor = new Date(win.from)
   cursor.setDate(1)
-  const step = span > 500 * DAY ? 6 : span > 200 * DAY ? 3 : 1
+  // About six labels at most, however far back the chart goes.
+  const step = span > 3000 * DAY ? 24 : span > 1100 * DAY ? 12 : span > 500 * DAY ? 6 : span > 200 * DAY ? 3 : 1
   cursor.setMonth(Math.ceil(cursor.getMonth() / step) * step)
   for (let i = 0; i < 40 && cursor.getTime() < win.to; i++) {
     if (cursor.getTime() >= win.from) months.push(cursor.getTime())
@@ -124,6 +131,14 @@ function Chart({ rows }) {
 
   return (
     <div className="space-y-2">
+      <div className="flex gap-1.5" role="group" aria-label="Chart shows">
+        {[['time', 'Time'], ['points', 'WA points']].map(([name, text]) => (
+          <button key={name} type="button" aria-pressed={metric === name} onClick={() => setMetric(name)}
+            className={`text-[11px] px-2.5 py-1 rounded-md border ${metric === name ? 'border-accent-500 text-pool-100' : 'border-pool-700 text-pool-400'}`}>
+            {text}
+          </button>
+        ))}
+      </div>
       <div className="flex items-center gap-1.5 flex-wrap">
         {RANGES.map(([label, days]) => (
           <button key={label} type="button" onClick={() => setRange(days)}
@@ -147,7 +162,7 @@ function Chart({ rows }) {
         {niceTicks(lo, hi).map(v => (
           <g key={v}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="rgb(var(--pool-700))" strokeWidth="0.6" />
-            <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize="8.5" fill="rgb(var(--pool-400))">{formatSeconds(v)}</text>
+            <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize="8.5" fill="rgb(var(--pool-400))">{label(v)}</text>
           </g>
         ))}
         {months.map(ms => (
@@ -157,17 +172,17 @@ function Chart({ rows }) {
           </g>
         ))}
         <g clipPath="url(#times-plot)">
-          {best && <line x1={PAD.l} x2={W - PAD.r} y1={y(best.time_seconds)} y2={y(best.time_seconds)}
+          {best && <line x1={PAD.l} x2={W - PAD.r} y1={y(value(best))} y2={y(value(best))}
             stroke="rgb(var(--accent-500))" strokeWidth="0.8" strokeDasharray="3 3" opacity="0.7" />}
           <path d={path} fill="none" stroke="rgb(var(--pool-400))" strokeWidth="1.2" strokeLinejoin="round" />
           {visible.map(r => (
-            <circle key={r.id} cx={x(r.at)} cy={y(r.time_seconds)} r={r.pb ? 4 : 2.8}
+            <circle key={r.id} cx={x(r.at)} cy={y(value(r))} r={r.pb ? 4 : 2.8}
               fill={r.pb ? 'rgb(var(--accent-500))' : 'rgb(var(--pool-300))'}
               stroke={pick === r.id ? 'rgb(var(--pool-100))' : 'rgb(var(--pool-900))'} strokeWidth="1.2"
               onClick={() => !drag.current?.moved && setPick(pick === r.id ? null : r.id)} style={{ cursor: 'pointer' }} />
           ))}
         </g>
-        <text x={PAD.l} y={8} fontSize="7.5" fill="rgb(var(--pool-500))">slower ↑</text>
+        <text x={PAD.l} y={8} fontSize="7.5" fill="rgb(var(--pool-500))">{points ? 'more points ↑' : 'faster ↓'}</text>
       </svg>
 
       <div className="min-h-[2.25rem] text-xs text-pool-300">
@@ -176,11 +191,12 @@ function Chart({ rows }) {
           return r ? (
             <p><b className="font-mono text-pool-100">{r.time_display || formatSeconds(r.time_seconds)}</b>
               {' · '}{new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+              {r.wa_points > 0 ? ` · ${Math.round(r.wa_points)} WA points` : ''}
               {r.meet ? ` · ${r.meet}` : ''}{r.pb ? ' · a PB at the time' : ''}</p>
           ) : null
         })() : (
           <p className="text-pool-500">
-            Drag to move along, pinch or scroll to zoom, tap a dot for the swim. Orange dots were a PB when swum.
+            Drag to move along, pinch or scroll to zoom, tap a dot for the swim. The larger coloured dots were a PB when swum.
           </p>
         )}
       </div>

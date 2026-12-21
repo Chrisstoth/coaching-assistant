@@ -836,26 +836,22 @@ export default function SwimmerDetail() {
                 {/* Weekly bar chart */}
                 {attendanceStats.weekly?.length > 0 && (
                   <div>
-                    <p className="text-xs text-pool-500 mb-1.5">Weekly attendance</p>
-                    <div className="flex items-end gap-1 h-10">
-                      {attendanceStats.weekly.slice(-8).map((w) => {
+                    <p className="text-xs text-pool-500 mb-1.5">Weekly attendance, last 8 weeks</p>
+                    <div className="flex gap-1">
+                      {attendanceStats.weekly.map((w) => {
                         const pct = w.total > 0 ? w.attended / w.total : 0
+                        const starts = new Date(`${w.starts}T12:00:00`)
                         return (
-                          <div key={w.week} className="flex-1 flex flex-col items-center gap-0.5" title={`${w.week}: ${w.attended}/${w.total}`}>
-                            <div
-                              className={`w-full rounded-sm ${pct >= 0.8 ? 'bg-green-500' : pct >= 0.5 ? 'bg-yellow-500' : pct > 0 ? 'bg-red-500' : 'bg-pool-700'}`}
-                              style={{ height: `${Math.max(pct * 100, w.total > 0 ? 8 : 4)}%` }}
-                            />
+                          <div key={w.week} className="flex-1 min-w-0 text-center">
+                            <p className="text-[10px] text-pool-400">{w.total > 0 ? `${w.attended}/${w.total}` : '–'}</p>
+                            <div className="h-12 flex items-end bg-pool-700/40">
+                              <div className={`w-full ${pct >= 0.8 ? 'bg-green-500' : pct >= 0.5 ? 'bg-yellow-500' : 'bg-red-500'}`}
+                                style={{ height: w.total > 0 ? `${Math.max(pct * 100, 6)}%` : 0 }} />
+                            </div>
+                            <p className="text-[9px] text-pool-500">{starts.getDate()}/{starts.getMonth() + 1}</p>
                           </div>
                         )
                       })}
-                    </div>
-                    <div className="flex gap-1 mt-0.5">
-                      {attendanceStats.weekly.slice(-8).map((w) => (
-                        <p key={w.week} className="flex-1 text-center text-pool-600" style={{fontSize:'9px'}}>
-                          {w.week.split('-W')[1]}
-                        </p>
-                      ))}
                     </div>
                   </div>
                 )}

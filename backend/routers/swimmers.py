@@ -273,6 +273,12 @@ def list_swimmers(
     ]
 
 
+@router.get("/load-overview")
+def get_squad_load(weeks: int = 8, db: DBSession = Depends(get_db)):
+    """Every active swimmer's weekly metres and kind of work, side by side."""
+    return swimmer_load.squad_load(db, weeks)
+
+
 @router.post("", status_code=201)
 def create_swimmer(body: SwimmerCreate, db: DBSession = Depends(get_db)):
     swimmer = models.Swimmer(

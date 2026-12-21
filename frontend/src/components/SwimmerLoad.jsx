@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 
-const ZONES = [
+export const ZONES = [
   ['aerobic', 'Aerobic', 'bg-blue-500'],
   ['threshold', 'Threshold', 'bg-yellow-500'],
   ['vo2', 'VO2', 'bg-orange-500'],

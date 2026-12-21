@@ -3433,8 +3433,8 @@ def build_attendance_stats(swimmer_id: int, db: DBSession) -> dict:
       - overall_pct: % of all registered sessions attended (all time)
       - four_week_pct: % attended in last 4 weeks
       - four_week_attended / four_week_total: raw counts
-      - per_slot: {slot_label: {"attended": N, "total": N, "pct": N}} — per scheduled slot
-      - weekly: [{week: "YYYY-WNN", attended: N, available: N}] last 8 weeks
+      - per_slot: {"Mon 06:00": {"attended": N, "total": N, "pct": N}} — by day and start time
+      - weekly: [{week: "YYYY-WNN", attended: N, total: N}] the last 8 weeks, empty ones included
     """
     from datetime import date as date_type, timedelta
 
@@ -3495,92 +3495,47 @@ def build_attendance_stats(swimmer_id: int, db: DBSession) -> dict:
     four_week_excused = len(recent_entries) - four_week_total
     four_week_pct = round(four_week_attended / four_week_total * 100) if four_week_total else None
 
-    # Per slot — join session to slot via time+squad matching
-    # Use pool slot assignments for this swimmer
-    swimmer_slots = (
-        db.query(models.SwimmerSlot)
-        .filter(models.SwimmerSlot.swimmer_id == swimmer_id)
-        .all()
-    )
+    # By slot: read off the register itself (day and start time), so it shows for
+    # anyone who has been registered, whether or not they have timetable slots set.
     days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    per_slot = {}
-    for ss in swimmer_slots:
-        slot = db.query(models.PoolSlot).filter(models.PoolSlot.id == ss.pool_slot_id).first()
-        if not slot:
+    slots: dict = {}
+    for entry, session in all_rows:
+        if session.extra_session:
             continue
-        label = f"{days[slot.day_of_week]} {slot.time}"
-        if slot.label:
-            label += f" ({slot.label})"
-        # Match sessions by day of week + approximate time
-        slot_sessions = (
-            db.query(models.Session)
-            .filter(
-                models.Session.status != 'cancelled',
-                models.Session.extra_session.isnot(True),
-                models.Session.squad == slot.squad if slot.squad else True,
-            )
-            .all()
-        )
-        # Filter by day of week match
-        matching = [s for s in slot_sessions if s.date.weekday() == slot.day_of_week]
-        if not matching:
-            continue
-        session_ids = [s.id for s in matching]
-        slot_entries = (
-            db.query(models.SessionEntry, models.Session)
-            .join(models.Session, models.SessionEntry.session_id == models.Session.id)
-            .filter(
-                models.SessionEntry.swimmer_id == swimmer_id,
-                models.SessionEntry.session_id.in_(session_ids),
-                models.SessionEntry.attended.is_not(None),
-                counts_on_register(),
-            )
-            .all()
-        )
-        if not slot_entries:
-            continue
-        countable_slot = [row for row in slot_entries if counts_as_opportunity(*row)]
-        if not countable_slot:
-            continue
-        slot_attended = sum(1 for e, _ in countable_slot if e.attended)
-        per_slot[label] = {
-            "attended": slot_attended,
-            "total": len(countable_slot),
-            "excused": len(slot_entries) - len(countable_slot),
-            "pct": round(slot_attended / len(countable_slot) * 100),
-        }
-
-    # Weekly breakdown — last 8 weeks
-    eight_weeks_ago = today - timedelta(weeks=8)
-    weekly_start = max(eight_weeks_ago, current_season.date_from) if current_season else eight_weeks_ago
-    weekly_rows = []
-    if current_season and current_season.date_from <= today <= current_season.date_to:
-        weekly_rows = (
-            db.query(models.SessionEntry, models.Session)
-            .join(models.Session, models.SessionEntry.session_id == models.Session.id)
-            .filter(
-                models.SessionEntry.swimmer_id == swimmer_id,
-                models.SessionEntry.attended.is_not(None),
-                counts_on_register(),
-                models.Session.date >= weekly_start,
-                models.Session.date <= today,
-                models.Session.status != 'cancelled',
-            )
-            .all()
-        )
-    week_map: dict = {}
-    for entry, session in weekly_rows:
-        iso = session.date.isocalendar()
-        key = f"{iso[0]}-W{iso[1]:02d}"
-        if key not in week_map:
-            week_map[key] = {"week": key, "attended": 0, "total": 0, "excused": 0}
+        slot = session.pool_slot
+        key = (session.date.weekday(), session.start_time or (slot.time if slot else "") or "")
+        found = slots.setdefault(key, {"attended": 0, "total": 0, "excused": 0})
         if not counts_as_opportunity(entry, session):
-            week_map[key]["excused"] += 1
+            found["excused"] += 1
             continue
-        week_map[key]["total"] += 1
+        found["total"] += 1
+        found["attended"] += 1 if entry.attended else 0
+    per_slot = {
+        f"{days[day]} {time}".strip(): {**v, "pct": round(v["attended"] / v["total"] * 100)}
+        for (day, time), v in sorted(slots.items()) if v["total"]
+    }
+
+    # Weekly breakdown: the last 8 weeks, whether or not a season is set up. Weeks
+    # with nothing on the register stay in, so the chart always has the same shape.
+    monday = today - timedelta(days=today.weekday())
+    week_map: dict = {}
+    for back in range(7, -1, -1):
+        iso = (monday - timedelta(weeks=back)).isocalendar()
+        key = f"{iso[0]}-W{iso[1]:02d}"
+        week_map[key] = {"week": key, "starts": (monday - timedelta(weeks=back)).isoformat(),
+                         "attended": 0, "total": 0, "excused": 0}
+    for entry, session in all_rows:
+        iso = session.date.isocalendar()
+        week = week_map.get(f"{iso[0]}-W{iso[1]:02d}")
+        if not week or session.date > today:
+            continue
+        if not counts_as_opportunity(entry, session):
+            week["excused"] += 1
+            continue
+        week["total"] += 1
         if entry.attended:
-            week_map[key]["attended"] += 1
-    weekly = sorted(week_map.values(), key=lambda x: x["week"])
+            week["attended"] += 1
+    weekly = list(week_map.values())
 
     return {
         "overall_pct": overall_pct,
@@ -4118,7 +4073,7 @@ def build_swimmer_context(swimmer: models.Swimmer, db: DBSession) -> str:
             for slot_label, v in att["per_slot"].items():
                 att_lines.append(f"    {slot_label}: {v['pct']}% ({v['attended']}/{v['total']})")
         if att["weekly"]:
-            week_strs = [f"{w['week']}: {w['attended']}/{w['total']}" for w in att["weekly"][-8:]]
+            week_strs = [f"{w['week']}: {w['attended']}/{w['total']}" for w in att["weekly"] if w["total"]]
             att_lines.append(f"  Weekly (last 8wk): {', '.join(week_strs)}")
         parts.append("\n".join(att_lines))
 

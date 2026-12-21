@@ -109,12 +109,12 @@ export function clampWindow(win, rows, minSpan = 30 * 86400000) {
 }
 
 // Y range for the swims in view, with a little room either side.
-export function timeRange(rows, win) {
+export function timeRange(rows, win, value = r => r.time_seconds) {
   const inView = rows.filter(r => r.at >= win.from && r.at <= win.to)
   const use = inView.length ? inView : rows
   if (!use.length) return { lo: 0, hi: 1 }
-  let lo = Math.min(...use.map(r => r.time_seconds))
-  let hi = Math.max(...use.map(r => r.time_seconds))
+  let lo = Math.min(...use.map(value))
+  let hi = Math.max(...use.map(value))
   const pad = Math.max((hi - lo) * 0.12, hi * 0.004)
   lo -= pad
   hi += pad

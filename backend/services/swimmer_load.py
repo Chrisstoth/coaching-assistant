@@ -60,6 +60,9 @@ def _totals(rows: list) -> dict:
         "metres": sum(r["metres"] or 0 for r in rows),
         "minutes": sum(r["minutes"] or 0 for r in rows),
         "metres_per_hour": _per_hour(sum(r["metres"] for r in timed), sum(r["minutes"] for r in timed)),
+        # Carried so several weeks can be added up and still give a true rate.
+        "timed_metres": sum(r["metres"] for r in timed),
+        "timed_minutes": sum(r["minutes"] for r in timed),
         "zones": {name: sum(r["zones"][name] for r in rows) for name in BUCKETS},
         "without_distance": sum(1 for r in rows if not r["metres"]),
     }
@@ -122,3 +125,83 @@ def weekly_load(db: DBSession, swimmer_id: int, weeks: int = 8, today: Optional[
         sessions = by_week.get(start, [])
         out.append({"week": str(start), **_totals(sessions), "session_list": sessions})
     return {"swimmer_id": swimmer_id, "weeks": out}
+
+
+def _takes_in(session: models.Session, group_id: Optional[int], members: set, slots: set) -> bool:
+    """Whether this session was one of the group's. No group means the squad as a whole."""
+    audience = session.audience or {}
+    if (audience.get("kind") or "squad") != "squad":
+        named = set(audience.get("training_group_ids") or [])
+        if group_id not in named and not members & set(audience.get("swimmer_ids") or []):
+            return False
+    # A timetable slot none of the group swims is somebody else's session.
+    return not (session.pool_slot_id and slots and session.pool_slot_id not in slots)
+
+
+def _group_metres(session: models.Session, members: set, entries: dict) -> int:
+    """The session as the group swam it: the set most of them did."""
+    rows = [e for e in entries.get(session.id, []) if e.swimmer_id in members]
+    sets = Counter(e.group_done or e.group_planned for e in rows if e.group_done or e.group_planned)
+    number = sets.most_common(1)[0][0] if sets else None
+    return sum(_buckets(_group_volume(session, 0, number) or {}).values())
+
+
+def squad_load(db: DBSession, weeks: int = 8, today: Optional[date] = None) -> dict:
+    """Weekly totals for every active swimmer, each against what their group's sessions came to.
+
+    A group's distance for a week is every session it had, so a swimmer at all of
+    them in the group's usual set comes to 100%. Sessions for picked swimmers, and
+    ones with no register marks, are not part of it.
+    """
+    today = today or date.today()
+    weeks = max(1, min(int(weeks), 52))
+    swimmers = db.query(models.Swimmer).filter(models.Swimmer.active.is_(True)).order_by(models.Swimmer.name).all()
+    groups = db.query(models.TrainingGroup).order_by(models.TrainingGroup.sort_order, models.TrainingGroup.id).all()
+    memberships = db.query(models.GroupMembership).all()
+    slots = {}
+    for link in db.query(models.SwimmerSlot):
+        slots.setdefault(link.swimmer_id, set()).add(link.pool_slot_id)
+
+    first = _monday(today) - timedelta(weeks=weeks - 1)
+    sessions = db.query(models.Session).filter(
+        models.Session.date >= first, models.Session.date <= today,
+        models.Session.status != "cancelled", models.Session.extra_session.isnot(True),
+    ).all()
+    entries = {}
+    for entry in db.query(models.SessionEntry).filter(
+            models.SessionEntry.session_id.in_([s.id for s in sessions])):
+        entries.setdefault(entry.session_id, []).append(entry)
+    held = [s for s in sessions if any(e.attended for e in entries.get(s.id, []))]
+
+    def group_on(swimmer_id: int, day: date) -> Optional[int]:
+        current = [m for m in memberships
+                   if m.swimmer_id == swimmer_id and m.date_from <= day and (not m.date_to or m.date_to >= day)]
+        return max(current, key=lambda m: m.date_from).group_id if current else None
+
+    cache = {}
+
+    def goal(squad: Optional[str], group_id: Optional[int], start: date) -> dict:
+        key = (squad, group_id, start)
+        if key not in cache:
+            day = min(start + timedelta(days=6), today)
+            members = {w.id for w in swimmers if w.squad == squad
+                       and (group_id is None or group_on(w.id, day) == group_id)}
+            theirs = set().union(*[slots.get(i, set()) for i in members]) if members else set()
+            own = [s for s in held if start <= s.date <= start + timedelta(days=6)
+                   and s.squad in (None, squad) and _takes_in(s, group_id, members, theirs)]
+            sizes = [_group_metres(s, members, entries) for s in own]
+            cache[key] = {"metres": sum(sizes), "sessions": sum(1 for m in sizes if m)}
+        return cache[key]
+
+    out = []
+    for swimmer in swimmers:
+        rows = weekly_load(db, swimmer.id, weeks, today)["weeks"]
+        for row in rows:
+            row.pop("session_list")
+            start = date.fromisoformat(row["week"])
+            group_id = group_on(swimmer.id, min(start + timedelta(days=6), today))
+            whole = goal(swimmer.squad, group_id, start)
+            row.update(group_id=group_id, target=whole["metres"], target_sessions=whole["sessions"])
+        out.append({"id": swimmer.id, "name": swimmer.name, "squad": swimmer.squad,
+                    "status": swimmer.status, "weeks": rows})
+    return {"swimmers": out, "groups": [{"id": g.id, "name": g.name} for g in groups]}
