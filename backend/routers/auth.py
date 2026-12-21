@@ -21,7 +21,7 @@ def login(req: LoginRequest):
     if req.password != APP_PASSWORD:
         raise HTTPException(401, "Incorrect password")
     token = jwt.encode(
-        {"iat": int(time.time()), "exp": int(time.time()) + TOKEN_TTL},
+        {"role": "coach", "iat": int(time.time()), "exp": int(time.time()) + TOKEN_TTL},
         SECRET,
         algorithm="HS256",
     )

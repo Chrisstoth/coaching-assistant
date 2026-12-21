@@ -1,0 +1,223 @@
+// The swimmer side (docs/design/swimmer-view.md): the pilot for over-18s, no AI,
+// nothing to pay. Mounted on its own from main.jsx for any /me address, so it never
+// touches the coach's sign-in or the coach's data.
+import { useEffect, useState } from 'react'
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { LaneWatchWordmark } from '../../components/LaneWatchBrand'
+import { getInvite, getSwimmerToken, me, setInvite, signIn, signOut } from '../../swimmerApi'
+import { Card, useMine } from './ui'
+import SwimmerHome from './SwimmerHome'
+import SwimmerSessions from './SwimmerSessions'
+import SwimmerLoadPage from './SwimmerLoadPage'
+import SwimmerTimes from './SwimmerTimes'
+import SwimmerPlan from './SwimmerPlan'
+import { GoalDetail, GoalsGuide, SwimmerGoals } from './SwimmerGoals'
+
+export default function SwimmerApp() {
+  return (
+    <div className="min-h-screen max-w-lg mx-auto flex flex-col">
+      <Routes>
+        <Route path="/me/join" element={<Join />} />
+        <Route path="/me/sign-in" element={<SignIn />} />
+        <Route path="/me/rules" element={<Signed><Rules /></Signed>} />
+        <Route path="/me/*" element={<Signed><Shell /></Signed>} />
+      </Routes>
+    </div>
+  )
+}
+
+function Signed({ children }) {
+  return getSwimmerToken() ? children : <Navigate to="/me/sign-in" replace />
+}
+
+/** The coach's link ends #<invite>: kept on this phone, then the PIN is set. */
+function Join() {
+  const invite = window.location.hash.slice(1)
+  if (invite) {
+    setInvite(invite)
+    signOut()
+    window.history.replaceState(null, '', '/me/join')
+  }
+  return <Navigate to="/me/sign-in" replace />
+}
+
+function SignIn() {
+  const navigate = useNavigate()
+  const [pin, setPin] = useState('')
+  const [again, setAgain] = useState('')
+  const [firstTime, setFirstTime] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const invite = getInvite()
+
+  if (!invite) {
+    return (
+      <Centre>
+        <Card title="Swimmer sign-in">
+          <p className="text-sm text-pool-200">Open the link your coach gave you on this phone first. Ask for one at a session.</p>
+        </Card>
+      </Centre>
+    )
+  }
+
+  const submit = async e => {
+    e.preventDefault()
+    if (firstTime && pin !== again) { setError("Those two PINs don't match."); return }
+    setBusy(true)
+    setError('')
+    try {
+      await signIn(pin, firstTime ? again : null)
+      navigate('/me', { replace: true })
+    } catch (err) {
+      // A link with no PIN yet asks for the new one twice.
+      if (err.status === 409 && err.message === 'new-pin') setFirstTime(true)
+      else setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Centre>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-center text-sm text-pool-300">
+          {firstTime ? 'Choose a PIN of 4 to 6 numbers. Keep it to yourself.' : 'Enter your PIN. First time here? Choose one now.'}
+        </p>
+        <input inputMode="numeric" autoComplete={firstTime ? 'new-password' : 'current-password'} type="password"
+          maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} aria-label="PIN" autoFocus
+          className="w-full bg-pool-800 border border-pool-600 rounded-md px-4 py-3 text-center text-xl tracking-[0.5em] text-pool-100 focus:border-accent-500 focus:outline-none" />
+        {firstTime && (
+          <input inputMode="numeric" type="password" maxLength={6} value={again} aria-label="PIN again"
+            onChange={e => setAgain(e.target.value.replace(/\D/g, ''))} placeholder="Same PIN again"
+            className="w-full bg-pool-800 border border-pool-600 rounded-md px-4 py-3 text-center text-xl tracking-[0.5em] text-pool-100 placeholder:text-sm placeholder:tracking-normal focus:border-accent-500 focus:outline-none" />
+        )}
+        {error && <p className="text-sm text-red-400 text-center">{error}</p>}
+        <button type="submit" disabled={busy || pin.length < 4} className="desk-btn desk-btn--primary w-full">
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+    </Centre>
+  )
+}
+
+function Centre({ children }) {
+  return (
+    <div className="flex-1 flex flex-col justify-center gap-8 px-6 py-10">
+      <div className="flex flex-col items-center gap-2">
+        <LaneWatchWordmark />
+        <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">Swimmer</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+export function Rules() {
+  const navigate = useNavigate()
+  const { data } = useMine(() => me.status())
+  const [ticked, setTicked] = useState(false)
+  const [error, setError] = useState('')
+  const accepted = data?.rules_accepted
+  const accept = () => me.acceptRules().then(() => navigate('/me', { replace: true })).catch(err => setError(err.message))
+
+  return (
+    <main className="px-4 py-6 space-y-4">
+      <header className="px-1">
+        <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">Before you start</p>
+        <h1 className="text-2xl font-extrabold text-pool-100">How this works</h1>
+      </header>
+      <Card title="What it's for">
+        <p className="text-sm text-pool-200 leading-relaxed">Your own training: your sessions, your load, your times, your season plan and your goals. Read-only, apart from goals you set yourself.</p>
+      </Card>
+      <Card title="Talk face to face">
+        <p className="text-sm text-pool-200 leading-relaxed">There are no messages here, either way. Your coach can&apos;t contact you through the app and you can&apos;t contact them. Anything you want to talk about, bring to a session.</p>
+      </Card>
+      <Card title="Who sees what">
+        <ul className="text-sm text-pool-200 leading-relaxed list-disc pl-5 space-y-1">
+          <li>Your coach&apos;s goals for you: you can see them, not change them.</li>
+          <li>Your own goals, ratings and updates: your coach can read them but can&apos;t change them or reply.</li>
+          <li>Anything that reads like a message (contact details, links, &quot;message me&quot;) is held back and never reaches your coach.</li>
+        </ul>
+      </Card>
+      <Card title="Please don't">
+        <ul className="text-sm text-pool-200 leading-relaxed list-disc pl-5 space-y-1">
+          <li>Share your link or your PIN.</li>
+          <li>Use the app to try to contact anyone.</li>
+          <li>Post screenshots of training data.</li>
+        </ul>
+      </Card>
+      <Card title="Worried about something?">
+        <p className="text-sm text-pool-200 leading-relaxed">Talk to the club&apos;s welfare officer (their details are on the club noticeboard and website). If you need someone now, Samaritans are free on 116 123, any time.</p>
+      </Card>
+      {!accepted && (
+        <div className="space-y-3 px-1">
+          <label className="flex items-start gap-3 text-sm text-pool-200">
+            <input type="checkbox" checked={ticked} onChange={e => setTicked(e.target.checked)} className="mt-1 w-5 h-5" />
+            I&apos;ve read this and I&apos;ll stick to it.
+          </label>
+          {error && <p className="text-sm text-red-400">{error}</p>}
+          <button type="button" disabled={!ticked} onClick={accept} className="desk-btn desk-btn--primary w-full">Continue</button>
+        </div>
+      )}
+      {accepted && <button type="button" onClick={() => navigate(-1)} className="desk-btn w-full">Back</button>}
+    </main>
+  )
+}
+
+const TABS = [
+  ['/me', 'Home', true],
+  ['/me/sessions', 'Sessions'],
+  ['/me/load', 'Load'],
+  ['/me/times', 'Times'],
+  ['/me/plan', 'Plan'],
+  ['/me/goals', 'Goals'],
+]
+
+function Shell() {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { data: status } = useMine(() => me.status())
+
+  useEffect(() => {
+    if (status && !status.rules_accepted) navigate('/me/rules', { replace: true })
+  }, [status, navigate])
+
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+
+  const leave = () => { signOut(); navigate('/me/sign-in', { replace: true }) }
+
+  return (
+    <>
+      <header className="flex items-center justify-between px-4 pt-4 pb-2">
+        <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">LaneWatch · Swimmer</span>
+        <span className="flex shrink-0 items-center gap-3 text-xs whitespace-nowrap">
+          <NavLink to="/me/rules" className="inline-flex items-center justify-center text-pool-400 underline">Rules</NavLink>
+          <button type="button" onClick={leave} className="inline-flex items-center justify-center text-pool-400 underline">Sign out</button>
+        </span>
+      </header>
+      <main className="flex-1 px-4 pt-2 pb-28 space-y-4">
+        <Routes>
+          <Route index element={<SwimmerHome />} />
+          <Route path="sessions" element={<SwimmerSessions />} />
+          <Route path="load" element={<SwimmerLoadPage />} />
+          <Route path="times" element={<SwimmerTimes />} />
+          <Route path="plan" element={<SwimmerPlan />} />
+          <Route path="goals" element={<SwimmerGoals />} />
+          <Route path="goals/guide" element={<GoalsGuide />} />
+          <Route path="goals/:id" element={<GoalDetail />} />
+          <Route path="*" element={<Navigate to="/me" replace />} />
+        </Routes>
+      </main>
+      <nav aria-label="Swimmer sections" className="fixed bottom-0 inset-x-0 z-20 bg-pool-900 border-t border-pool-700">
+        <div className="max-w-lg mx-auto grid grid-cols-6 pb-[env(safe-area-inset-bottom)]">
+          {TABS.map(([to, label, end]) => (
+            <NavLink key={to} to={to} end={end}
+              className={({ isActive }) => `py-3.5 text-center text-[11px] font-semibold border-t-[3px] ${isActive ? 'text-pool-100 border-accent-500' : 'text-pool-400 border-transparent'}`}>
+              {label}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+    </>
+  )
+}

@@ -33,6 +33,19 @@ nothing private can leak into the coach's chat by accident.
     themselves against them. The coach can see them and the ratings but can't
     change them. They never go into the Season Planner's copy or the athlete
     plan.
+  - Goal updates (agreed 2026-12-21): on each of their own goals the swimmer
+    can add short dated updates (up to 280 characters, with a 1–5 rating)
+    and see their progress as a weekly chart. The coach can read the updates
+    but can't reply to them or change them. Updates are free text, so they
+    are screened like any other text crossing to the coach side.
+  - Goals guide: a SMART page (Specific, Measurable, Achievable, Relevant,
+    Time-bound) with a swimming example, vague against SMART, and the three
+    kinds of goal: process, performance and outcome. It opens next to "Add
+    a goal". It's static text, so it costs nothing.
+- **Home and plan screens.** Home shows the results of the latest meet they
+  swam (time, place, PB mark for each swim) instead of a single PB, plus the
+  next meet. The season plan lists every meet with its dates and week;
+  tapping a meet jumps to that week.
 - **What the swimmer sees.** Facts and plans: their sessions (marked Ready),
   attendance, load, times and PBs, meet entries and schedules, their group's
   season plan, and coach goals (read-only). They do **not** see coach
@@ -42,6 +55,48 @@ nothing private can leak into the coach's chat by accident.
   interview. Their answers go to the coach as an offer. The coach chooses what,
   if anything, to fold into the coach's own profile. Nothing changes until the
   coach does that.
+
+## Reuse what the app already has (agreed 2026-12-21)
+
+The swimmer side uses the coach side's own pieces, in read-only form, behind
+the `/me` routes. No second set of code to keep up to date.
+
+- **Session sheet.** Same `buildSessionPrintHtml` sheet and PDF as the coach's
+  (frontend/src/sessionPresentation.js), with "My group" or "All of today's
+  groups". The server builds the swimmer's copy without `coach_intent` and
+  without `individual_mods`: the sheet prints every swimmer's notes by name, so
+  those must never be sent to a swimmer. Remove them on the server, not just
+  hide them on the page. Shown once the session is marked Ready.
+- **Load.** Same numbers as `SwimmerLoad` (`swimmer_session_loads`), plus a
+  day chart with AM and PM side by side (AM = a session starting before 12:00)
+  and ranges of week, 4 weeks and season. Needs a `by=day` option on the load
+  endpoint.
+- **Times.** `TimesHistory` as it is: their own swims only, with event picker,
+  ranges, drag and zoom, the swim table, the PB and the goal line. Add
+  short course / long course and "PBs only" filters.
+- **Season plan.** The planner (`mountPlanner`) in its locked mode, opened on
+  their own line. The server sends a cut-down plan and roster: their group's
+  branch, their own weeks and their own goals, and nobody else's. The planner
+  normally loads the whole squad, so this cut-down must happen on the server.
+  With one line instead of the whole squad there's room for planned against
+  done per week, blocks, meets, and a week card.
+
+## Adults-only pilot, no cost (agreed 2026-12-21)
+
+Before anything else, a pilot with the over-18s only:
+- **Invites only for swimmers who are 18 or over,** checked against date of
+  birth on the server. No parent consent or parent login is needed.
+- **No AI at all,** so it costs nothing: no swimmer worker, no voice, no
+  Stripe, no credit.
+- **In:** logins (invite link and PIN), the rules page, home, session sheet and
+  PDF, load, times, season plan, coach goals (read-only), and their own goals
+  and ratings.
+- **Out until later:** private debriefs (they need the safety check), AI,
+  payments, parents, and the welfare officer login.
+- **Still applies:** no-messaging rules, the allow-list of fields, and the
+  rules page with the welfare officer's details and Samaritans (116 123).
+- The welfare officer should still be told about the pilot. Lighter than the
+  full sign-off, because everyone in it is an adult.
 
 ## No messaging, either way (agreed 2026-12-21)
 
@@ -184,6 +239,7 @@ database so that revoking access works straight away.
   hash, parent consent name and time, status, revoked_at, last_seen.
 - `swimmer_own_goals` and `swimmer_goal_ratings`: the swimmer's goals and dated
   self-ratings.
+- `swimmer_goal_updates`: goal id, date, rating, text (≤280), screening result.
 - `swimmer_debriefs`: private. Read only by `/me` routes and the swimmer
   worker.
 - `swimmer_profile_answers`: interview answers, with a status for the coach
@@ -203,7 +259,45 @@ database so that revoking access works straight away.
 group, camp, one swimmer). A one-swimmer session, such as one for when they're
 away, shows in that swimmer's view once it's marked Ready.
 
+## Pilot as built (2026-12-21)
+
+- **Switch:** the swimmer side is off unless the server has `SWIMMER_VIEW_PILOT=on`.
+  With it off, no invites, no sign-ins, and every `/me` route answers 503.
+- **Sign-in:** the coach makes a link on the swimmer's page (Swimmer access card,
+  18+ by date of birth only). The link is `/me/join#<invite>`; only its hash is
+  stored. Whoever opens it first chooses a PIN (typed twice). Five wrong PINs
+  lock it; a new link replaces the old one; "Stop access" signs them out on
+  their next request. Swimmer tokens carry `role: swimmer` and are refused on
+  every coach route; coach tokens are refused on `/me`.
+- **Rules page:** must be accepted (version `pilot-1`) before any data is served.
+- **Screens:** Home (next session, this week, last meet, meets coming up with
+  their entries and warm-up), Sessions (the coach's sheet and PDF, my group or
+  all groups; Ready or past only), Load (per day, AM/PM), Times (TimesHistory,
+  own swims), Plan (own line, blocks, planned vs swum, meets), Goals (coach's
+  read-only, own goals, goal updates with a weekly chart, SMART guide).
+- **Season plan load (coach's correction, 2026-12-21):** load is a perceived value,
+  how hard the week should feel, not a distance. The swimmer sees the planner's
+  own figure ("40% load", 100% = a full, normal week) and its aerobic, anaerobic
+  endurance and speed parts. What they swam is a separate line in the week card,
+  never drawn against the load.
+- **Meets on the plan:** every meet in the season, not just theirs, in three
+  groups: Coming up (next three months), Future (three months away or more) and
+  Been and gone. A past meet they didn't swim is faded; entered ones are marked.
+- **Built differently from the table list above:** ratings live on
+  `swimmer_goal_updates` (a rating with no words is an update), so there is no
+  separate `swimmer_goal_ratings`. Held text goes in `border_log`.
+- **Message check (no AI):** phone numbers, emails, links, social handles,
+  messaging apps and phrases like "message me" or "between us". Held text is
+  kept for the swimmer, marked, and never shown to the coach.
+- **Code:** backend/routers/me.py, backend/routers/swimmer_access.py,
+  backend/services/swimmer_side.py; frontend/src/pages/swimmer/, swimmerApi.js,
+  swimmerView.js, components/SwimmerAccessCard.jsx. A test fails if anything
+  else in the backend reads the swimmer-side tables.
+
 ## Build order
+
+**Pilot (over-18s, no AI): steps 1–3 below, adults only, with the parent and
+welfare parts left out. Everything from step 4 on comes after the pilot.**
 
 1. **Logins and rules.** Split coach and swimmer tokens, add invite link and
    PIN, parent consent, revoke, and a parent login for under-13s. Add the rules
@@ -214,8 +308,11 @@ away, shows in that swimmer's view once it's marked Ready.
    outline. Add the "Talk to your coach at a session" card. Each `/me`
    response is built from an allow-list of fields, so a new coach field stays
    hidden from swimmers unless it's added to the list on purpose.
-3. **Swimmer goals and self-ratings**, shown read-only on the coach's swimmer
-   page.
+3. **Swimmer goals, self-ratings, goal updates and the goals guide**, shown
+   read-only on the coach's swimmer page. The pilot has no AI, so free text
+   (goal labels and updates) goes through a plain rule check instead: phone
+   numbers, emails, links, social handles and phrases like "message me" are
+   held back and logged. The AI check takes over in step 7.
 4. **One-swimmer sessions** (away / special) in their view.
 5. **Profile interview from the swimmer side**, sent to the coach as an offer.
 6. **AI switch, Stripe top-ups, credit ledger, metering, and separate provider

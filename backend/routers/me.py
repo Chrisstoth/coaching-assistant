@@ -1,0 +1,485 @@
+"""The swimmer side: a swimmer's own training, read-only, and goals of their own.
+
+Signed in with an invite link and a PIN (POST /me/sign-in). Every other route
+needs a swimmer token whose access row is still active, and the rules page
+accepted. Nothing here lets a coach and a swimmer message each other: the only
+free text is the swimmer's own goals and goal updates, and text that reads like a
+message is held back (services/swimmer_side.message_check).
+"""
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session as DBSession, selectinload
+
+from backend import models
+from backend.auth_dep import swimmer_claims, swimmer_token
+from backend.database import get_db
+from backend.services import season_planner
+from backend.services import swimmer_side as side
+from backend.services.swimmer_load import _clock, weekly_load
+
+router = APIRouter()
+
+
+# ---------------------------------------------------------------- signing in
+
+class SignIn(BaseModel):
+    invite: str
+    pin: str
+    confirm: Optional[str] = None     # the new PIN typed again, the first time
+
+
+def _minutes_now() -> int:
+    """Minutes past midnight now, at the pool."""
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("Europe/London"))
+    except Exception:  # noqa: BLE001 - no time zone data: the server's clock will do
+        now = datetime.now()
+    return now.hour * 60 + now.minute
+
+
+def _still_to_come(s: models.Session, today: date, now: int) -> bool:
+    """Later than today, or today and not finished yet ("7:30" and "07:30" both read)."""
+    if s.date > today:
+        return True
+    end = _clock(s.end_time) if s.end_time else _clock(s.start_time)
+    return end is None or end > now
+
+
+@router.post("/sign-in")
+def sign_in(body: SignIn, db: DBSession = Depends(get_db)):
+    if not side.pilot_enabled():
+        raise HTTPException(503, "The swimmer side isn't switched on yet.")
+    access = db.query(models.SwimmerAccess).filter(
+        models.SwimmerAccess.invite_hash == side.invite_hash(body.invite)).first()
+    if not access or access.status == "revoked":
+        raise HTTPException(401, "This link no longer works. Ask your coach for a new one at a session.")
+    if access.status == "locked":
+        raise HTTPException(423, "Too many wrong PINs. Ask your coach for a new link at a session.")
+    swimmer = db.get(models.Swimmer, access.swimmer_id)
+    ok, reason = side.eligibility(swimmer) if swimmer else (False, "No swimmer")
+    if not ok:
+        raise HTTPException(403, reason)
+
+    first_time = not access.pin_hash
+    if first_time:
+        problem = side.pin_problem(body.pin)
+        if problem:
+            raise HTTPException(422, problem)
+        if body.confirm is None:
+            raise HTTPException(409, "new-pin")       # the screen asks for it again
+        if body.confirm != body.pin:
+            raise HTTPException(422, "Those two PINs don't match.")
+        access.pin_hash = side.hash_pin(body.pin)
+    elif not side.check_pin(body.pin, access.pin_hash):
+        access.failed_pins = (access.failed_pins or 0) + 1
+        left = side.MAX_FAILED_PINS - access.failed_pins
+        if left <= 0:
+            access.status = "locked"
+        db.commit()
+        raise HTTPException(401, "Wrong PIN." + (f" {left} more tries." if left > 0 else " This link is now locked."))
+    access.failed_pins = 0
+    access.last_seen = datetime.now(timezone.utc)
+    db.commit()
+    return {"token": swimmer_token(swimmer.id, access.id), "first_time": first_time}
+
+
+class Me:
+    def __init__(self, access: models.SwimmerAccess, swimmer: models.Swimmer):
+        self.access = access
+        self.swimmer = swimmer
+
+
+def current(claims: dict = Depends(swimmer_claims), db: DBSession = Depends(get_db)) -> Me:
+    """The signed-in swimmer, checked against the database on every request so a
+    revoked link stops working straight away."""
+    if not side.pilot_enabled():
+        raise HTTPException(503, "The swimmer side is switched off.")
+    access = db.get(models.SwimmerAccess, int(claims["access_id"]))
+    if not access or access.status != "active" or access.swimmer_id != int(claims["swimmer_id"]):
+        raise HTTPException(401, "This sign-in no longer works.")
+    swimmer = db.get(models.Swimmer, access.swimmer_id)
+    ok, _ = side.eligibility(swimmer) if swimmer else (False, None)
+    if not ok:
+        raise HTTPException(401, "This sign-in no longer works.")
+    now = datetime.now(timezone.utc)
+    seen = access.last_seen
+    if seen is not None and seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    if not seen or now - seen > timedelta(minutes=5):
+        access.last_seen = now
+        db.commit()
+    return Me(access, swimmer)
+
+
+def _rules_accepted(db: DBSession, access_id: int) -> bool:
+    return db.query(models.SwimmerRulesAcceptance).filter_by(
+        access_id=access_id, version=side.RULES_VERSION).first() is not None
+
+
+def ready(me: Me = Depends(current), db: DBSession = Depends(get_db)) -> Me:
+    if not _rules_accepted(db, me.access.id):
+        raise HTTPException(403, "rules")
+    return me
+
+
+@router.get("/status")
+def status(me: Me = Depends(current), db: DBSession = Depends(get_db)):
+    return {
+        "first_name": (me.swimmer.name or "").split(" ")[0],
+        "squad": me.swimmer.squad,
+        "rules_version": side.RULES_VERSION,
+        "rules_accepted": _rules_accepted(db, me.access.id),
+    }
+
+
+class Accept(BaseModel):
+    version: str
+
+
+@router.post("/rules/accept")
+def accept_rules(body: Accept, me: Me = Depends(current), db: DBSession = Depends(get_db)):
+    if body.version != side.RULES_VERSION:
+        raise HTTPException(409, "The rules have changed: read them again.")
+    if not _rules_accepted(db, me.access.id):
+        db.add(models.SwimmerRulesAcceptance(access_id=me.access.id, version=body.version))
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/sign-out")
+def sign_out(me: Me = Depends(current)):
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- sessions
+
+def _sessions_between(db: DBSession, me: Me, first: date, last: date) -> list:
+    today = date.today()
+    rows = (
+        db.query(models.Session)
+        .options(selectinload(models.Session.groups).selectinload(models.SessionGroup.sub_groups))
+        .filter(models.Session.date >= first, models.Session.date <= last)
+        .order_by(models.Session.date, models.Session.start_time)
+        .all()
+    )
+    return [s for s in rows if side.session_visible(s, me.swimmer, today)]
+
+
+def _entries(db: DBSession, swimmer_id: int, session_ids: list) -> dict:
+    if not session_ids:
+        return {}
+    return {e.session_id: e for e in db.query(models.SessionEntry).filter(
+        models.SessionEntry.swimmer_id == swimmer_id, models.SessionEntry.session_id.in_(session_ids))}
+
+
+def _sheet_for(me: Me, s: models.Session, entry) -> dict:
+    groups = list(s.groups or [])
+    return {
+        **side.session_sheet(s, groups),
+        "my_group": side.my_group(s, groups, entry, me.swimmer.id),
+        "attended": entry.attended if entry else None,
+    }
+
+
+@router.get("/sessions")
+def sessions(day: Optional[date] = None, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """A day's sessions for the swimmer's squad, every group (openness), plus the
+    nearby days that have any, to step through."""
+    day = day or date.today()
+    nearby = _sessions_between(db, me, day - timedelta(days=21), day + timedelta(days=21))
+    todays = [s for s in nearby if s.date == day]
+    entries = _entries(db, me.swimmer.id, [s.id for s in todays])
+    return {
+        "day": str(day),
+        "sessions": [_sheet_for(me, s, entries.get(s.id)) for s in todays],
+        "days": sorted({str(s.date) for s in nearby}),
+    }
+
+
+@router.get("/sheet-style")
+def sheet_style(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """The club's branding and intensity names, so the sheet looks as the coach's does."""
+    from backend.routers.session_presentation import _settings_out
+    out = _settings_out(db.query(models.SessionPresentationSettings).first())
+    return {k: out.get(k) for k in ("club_name", "logo_data_url", "club_colour", "terminology_name", "terminology_levels")}
+
+
+# ---------------------------------------------------------------- load
+
+def _load_session(row: dict) -> dict:
+    return {k: row.get(k) for k in ("date", "start_time", "title", "metres", "minutes", "zones", "estimated")}
+
+
+@router.get("/load")
+def load(weeks: int = 4, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    data = weekly_load(db, me.swimmer.id, max(1, min(weeks, 26)))
+    return {"weeks": [
+        {"week": w["week"], "sessions": w["sessions"], "metres": w["metres"], "zones": w["zones"],
+         "session_list": [_load_session(r) for r in w["session_list"]]}
+        for w in data["weeks"]
+    ]}
+
+
+# ---------------------------------------------------------------- times and meets
+
+TIME_FIELDS = ("id", "event", "stroke", "course", "distance", "time_seconds", "date", "meet", "venue", "level", "round")
+
+
+def _time_row(t: models.SwimTime) -> dict:
+    row = {k: getattr(t, k) for k in TIME_FIELDS}
+    row["date"] = str(t.date) if t.date else None
+    return row
+
+
+@router.get("/times")
+def times(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    rows = db.query(models.SwimTime).filter(models.SwimTime.swimmer_id == me.swimmer.id).order_by(
+        models.SwimTime.date.desc()).all()
+    return {"times": [_time_row(t) for t in rows], "target_events": me.swimmer.target_events or []}
+
+
+def _last_meet(db: DBSession, swimmer_id: int) -> Optional[dict]:
+    swims = db.query(models.SwimTime).filter(
+        models.SwimTime.swimmer_id == swimmer_id, models.SwimTime.date.isnot(None)).order_by(models.SwimTime.date).all()
+    if not swims:
+        return None
+    latest = swims[-1]
+    same = [t for t in swims if (t.meet_id and t.meet_id == latest.meet_id)
+            or (not latest.meet_id and t.meet == latest.meet and abs((t.date - latest.date).days) <= 4)]
+    out = []
+    for t in sorted(same, key=lambda t: (t.date, t.id)):
+        before = [x.time_seconds for x in swims if x.event == t.event and x.date < t.date]
+        best = min(before) if before else None
+        out.append({**_time_row(t), "pb": best is None or t.time_seconds < best,
+                    "vs_best": round(t.time_seconds - best, 2) if best is not None else None})
+    first = min(t.date for t in same)
+    return {"name": latest.meet or "Meet", "date": str(first), "date_to": str(latest.date), "swims": out}
+
+
+def _meet_entries(db: DBSession, swimmer_id: int, first: date, last: Optional[date] = None) -> list:
+    q = (db.query(models.MeetEntry, models.Meet)
+         .join(models.Meet, models.MeetEntry.meet_id == models.Meet.id)
+         .filter(models.MeetEntry.swimmer_id == swimmer_id, models.Meet.date >= first))
+    if last:
+        q = q.filter(models.Meet.date <= last)
+    meets = {}
+    for entry, meet in q.order_by(models.Meet.date).all():
+        m = meets.setdefault(meet.id, {"id": meet.id, "name": meet.name, "date": str(meet.date),
+                                       "date_to": str(meet.date_to) if meet.date_to else None,
+                                       "location": meet.location, "course": meet.course, "entries": []})
+        ev = entry.meet_event
+        ms = ev.meet_session if ev else None
+        m["entries"].append({
+            "event": entry.event_name, "entry_time": entry.entry_time,
+            "event_number": ev.event_number if ev else None,
+            "session": ms.name if ms else None, "session_date": str(ms.date) if ms and ms.date else None,
+            "warm_up": ms.warm_up_time if ms else None, "start": ms.start_time if ms else None,
+        })
+    return list(meets.values())
+
+
+@router.get("/home")
+def home(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    today = date.today()
+    sw = me.swimmer
+    now = _minutes_now()
+    ahead = [s for s in _sessions_between(db, me, today, today + timedelta(days=14))
+             if s.status != "cancelled" and _still_to_come(s, today, now)]
+    nxt = ahead[0] if ahead else None
+    entry = _entries(db, sw.id, [nxt.id]).get(nxt.id) if nxt else None
+
+    week = weekly_load(db, sw.id, 1)["weeks"][0]
+    start = date.fromisoformat(week["week"])
+    marked = db.query(models.SessionEntry, models.Session).join(
+        models.Session, models.SessionEntry.session_id == models.Session.id).filter(
+        models.SessionEntry.swimmer_id == sw.id, models.SessionEntry.attended.isnot(None),
+        models.Session.date >= today - timedelta(days=27), models.Session.date <= today,
+        models.Session.status != "cancelled", models.Session.extra_session.is_(False)).all()
+    upcoming = _meet_entries(db, sw.id, today)
+    return {
+        "first_name": (sw.name or "").split(" ")[0],
+        "squad": sw.squad,
+        "next_session": {
+            "id": nxt.id, "date": str(nxt.date), "start_time": nxt.start_time, "end_time": nxt.end_time,
+            "title": nxt.title, "ready": bool(nxt.plan_ready_at),
+            "my_group": side.my_group(nxt, list(nxt.groups or []), entry, sw.id),
+        } if nxt else None,
+        "this_week": {"week": week["week"], "sessions": week["sessions"], "metres": week["metres"], "zones": week["zones"]},
+        "attendance": {
+            "this_week": {"in": sum(1 for e, s in marked if e.attended and s.date >= start),
+                          "of": sum(1 for e, s in marked if s.date >= start)},
+            "four_weeks": {"in": sum(1 for e, _ in marked if e.attended), "of": len(marked)},
+        },
+        "last_meet": _last_meet(db, sw.id),
+        "next_meet": upcoming[0] if upcoming else None,
+        "meets_ahead": upcoming[:4],
+    }
+
+
+# ---------------------------------------------------------------- season plan
+
+@router.get("/plan")
+def plan(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """The season plan with only the swimmer's own line: each week's block, focus and
+    planned load, what they swam, and their meets."""
+    sw = me.swimmer
+    p = season_planner.load(db, sw.squad or "") if sw.squad else None
+    pid = None
+    if p:
+        pid = next((sid for sid, aid in season_planner.app_ids(db, p).items() if aid == sw.id), None)
+    if not p or not pid:
+        return {"available": False}
+    line = p.timeline(f"sw:{pid}")
+    today = date.today()
+    season_start = date.fromisoformat(line[0]["week_start"])
+    weeks_so_far = max(1, min(52, (min(today, date.fromisoformat(line[-1]["week_end"])) - season_start).days // 7 + 2))
+    swum = defaultdict(lambda: {"metres": 0, "sessions": 0})
+    for w in weekly_load(db, sw.id, weeks_so_far, today=min(today, date.fromisoformat(line[-1]["week_end"])))["weeks"]:
+        for r in w["session_list"]:
+            swum[r["date"]]["metres"] += r["metres"] or 0
+            swum[r["date"]]["sessions"] += 1
+    weeks = []
+    for w in line:
+        a, b = w["week_start"], w["week_end"]
+        days = [d for d in swum if a <= d <= b]
+        weeks.append({
+            "i": w["i"], "week_start": a, "week_end": b, "block": w["phase"], "focus": w["objective"],
+            # The planner's load: how hard the week should feel (1.0 = a full week), not a distance.
+            "code": w["code"], "load": w["load"], "parts": w["comps"],
+            "swum_metres": sum(swum[d]["metres"] for d in days) if a <= str(today) else None,
+            "swum_sessions": sum(swum[d]["sessions"] for d in days) if a <= str(today) else None,
+            "away": bool(w["away"]), "camp": bool(w["camp"]),
+        })
+    meets = _season_meets(db, sw.id, season_start, max(date.fromisoformat(line[-1]["week_end"]), today + timedelta(days=365)), today)
+    return {"available": True, "squad": sw.squad, "weeks": weeks, "meets": meets,
+            "this_week": next((w["i"] for w in line if w["week_start"] <= str(today) <= w["week_end"]), None)}
+
+
+FUTURE_AFTER_DAYS = 91     # "Future" means three months away or more
+
+
+def _season_meets(db: DBSession, swimmer_id: int, first: date, last: date, today: date) -> list:
+    """Every meet in the season, not just theirs: whether they're entered, whether
+    they swam it, and whether it's been, coming up, or further off."""
+    entered = {m["id"]: m["entries"] for m in _meet_entries(db, swimmer_id, first, last)}
+    swam = {mid for (mid,) in db.query(models.SwimTime.meet_id).filter(
+        models.SwimTime.swimmer_id == swimmer_id, models.SwimTime.meet_id.isnot(None)).distinct()}
+    out = []
+    for m in db.query(models.Meet).filter(models.Meet.date >= first, models.Meet.date <= last).order_by(models.Meet.date):
+        end = m.date_to or m.date
+        when = "past" if end < today else "future" if (m.date - today).days >= FUTURE_AFTER_DAYS else "soon"
+        out.append({"id": m.id, "name": m.name, "date": str(m.date), "date_to": str(m.date_to) if m.date_to else None,
+                    "location": m.location, "course": m.course, "when": when,
+                    "entered": m.id in entered, "swam": m.id in swam, "entries": entered.get(m.id, [])})
+    return out
+
+
+# ---------------------------------------------------------------- goals
+
+def _coach_goal(t: models.SwimmerTarget) -> dict:
+    return {"id": t.id, "label": t.label, "event": t.event, "course": t.course,
+            "target_time_seconds": t.target_time_seconds, "deadline": str(t.deadline) if t.deadline else None,
+            "meet": t.meet.name if t.meet else None, "achieved": bool(t.achieved)}
+
+
+def own_goal_out(g: models.SwimmerOwnGoal, updates: list, include_held: bool) -> dict:
+    return {
+        "id": g.id, "label": g.label, "detail": g.detail, "by_when": g.by_when, "status": g.status,
+        "held": g.held, "created_at": g.created_at.isoformat() if g.created_at else None,
+        "updates": [
+            {"id": u.id, "rating": u.rating, "text": u.text, "held": u.held,
+             "created_at": u.created_at.isoformat() if u.created_at else None}
+            for u in sorted(updates, key=lambda u: (u.created_at or datetime.min.replace(tzinfo=timezone.utc), u.id), reverse=True)
+            if include_held or not u.held
+        ],
+    }
+
+
+def own_goals(db: DBSession, swimmer_id: int, include_held: bool) -> list:
+    goals = db.query(models.SwimmerOwnGoal).filter(models.SwimmerOwnGoal.swimmer_id == swimmer_id).order_by(
+        models.SwimmerOwnGoal.id).all()
+    if not include_held:
+        goals = [g for g in goals if not g.held]
+    ups = defaultdict(list)
+    if goals:
+        for u in db.query(models.SwimmerGoalUpdate).filter(
+                models.SwimmerGoalUpdate.goal_id.in_([g.id for g in goals])):
+            ups[u.goal_id].append(u)
+    return [own_goal_out(g, ups[g.id], include_held) for g in goals]
+
+
+@router.get("/goals")
+def goals(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    coach = db.query(models.SwimmerTarget).filter(models.SwimmerTarget.swimmer_id == me.swimmer.id).order_by(
+        models.SwimmerTarget.achieved, models.SwimmerTarget.deadline, models.SwimmerTarget.id).all()
+    return {"coach_goals": [_coach_goal(t) for t in coach], "own_goals": own_goals(db, me.swimmer.id, True)}
+
+
+class NewGoal(BaseModel):
+    label: str
+    detail: Optional[str] = None
+    by_when: Optional[str] = None
+
+
+def _clean(text: Optional[str], limit: int) -> Optional[str]:
+    text = " ".join(str(text or "").split())
+    if len(text) > limit:
+        raise HTTPException(422, f"Keep it to {limit} characters.")
+    return text or None
+
+
+@router.post("/goals")
+def add_goal(body: NewGoal, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    label = _clean(body.label, side.LABEL_LIMIT)
+    if not label:
+        raise HTTPException(422, "Write the goal first.")
+    detail, by_when = _clean(body.detail, side.TEXT_LIMIT), _clean(body.by_when, 40)
+    reasons = side.hold_if_needed(db, " · ".join(x for x in (label, detail, by_when) if x), "goal", me.swimmer.id, me.access.id)
+    g = models.SwimmerOwnGoal(swimmer_id=me.swimmer.id, label=label, detail=detail, by_when=by_when, held=bool(reasons))
+    db.add(g)
+    db.commit()
+    return {"goal": own_goal_out(g, [], True), "held_because": reasons}
+
+
+class GoalChange(BaseModel):
+    status: str
+
+
+@router.patch("/goals/{goal_id}")
+def change_goal(goal_id: int, body: GoalChange, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    g = db.get(models.SwimmerOwnGoal, goal_id)
+    if not g or g.swimmer_id != me.swimmer.id:
+        raise HTTPException(404, "Goal not found")
+    if body.status not in {"active", "achieved", "dropped"}:
+        raise HTTPException(422, "Unknown status")
+    g.status = body.status
+    g.closed_at = None if body.status == "active" else datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True}
+
+
+class NewUpdate(BaseModel):
+    rating: int
+    text: Optional[str] = None
+
+
+@router.post("/goals/{goal_id}/updates")
+def add_update(goal_id: int, body: NewUpdate, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    g = db.get(models.SwimmerOwnGoal, goal_id)
+    if not g or g.swimmer_id != me.swimmer.id:
+        raise HTTPException(404, "Goal not found")
+    if body.rating not in range(1, 6):
+        raise HTTPException(422, "Rate it 1 to 5.")
+    text = _clean(body.text, side.TEXT_LIMIT)
+    reasons = side.hold_if_needed(db, text, "goal_update", me.swimmer.id, me.access.id) if text else []
+    u = models.SwimmerGoalUpdate(goal_id=g.id, rating=body.rating, text=text, held=bool(reasons))
+    db.add(u)
+    db.commit()
+    return {"update": {"id": u.id, "rating": u.rating, "text": u.text, "held": u.held,
+                       "created_at": u.created_at.isoformat() if u.created_at else None},
+            "held_because": reasons}

@@ -1847,3 +1847,82 @@ class JessDraft(Base):
     learned_at = Column(DateTime(timezone=True), nullable=True)
     outcome = Column(String, nullable=True)
     lesson = Column(Text, nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# The swimmer side (docs/design/swimmer-view.md). Swimmers sign in with an
+# invite link and a PIN and see their own training, read-only, plus goals of
+# their own. Nothing here is read by the coach's staff (the AI workers): only
+# backend/routers/me.py, backend/routers/swimmer_access.py and
+# backend/services/swimmer_side.py touch these tables, and a test holds that.
+# ---------------------------------------------------------------------------
+
+class SwimmerAccess(Base):
+    """One sign-in for one swimmer: the invite link (kept only as a hash), their PIN
+    (hashed) and whether it still works. Revoking it stops their next request."""
+    __tablename__ = "swimmer_access"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False, default="swimmer")      # swimmer (parent comes after the pilot)
+    invite_hash = Column(String, nullable=False, unique=True, index=True)
+    pin_hash = Column(String, nullable=True)                      # set by the swimmer on first use
+    failed_pins = Column(Integer, nullable=False, default=0)
+    status = Column(String, nullable=False, default="active")     # active / locked / revoked
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    last_seen = Column(DateTime(timezone=True), nullable=True)
+
+
+class SwimmerRulesAcceptance(Base):
+    """Who accepted which version of the rules page, and when."""
+    __tablename__ = "swimmer_rules_acceptances"
+
+    id = Column(Integer, primary_key=True, index=True)
+    access_id = Column(Integer, ForeignKey("swimmer_access.id", ondelete="CASCADE"), nullable=False, index=True)
+    version = Column(String, nullable=False)
+    accepted_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerOwnGoal(Base):
+    """A goal the swimmer set for themselves. Separate from swimmer_targets (the
+    coach's goals): the coach can read these but never change them, and they never
+    go into the Season Planner or the athlete plan."""
+    __tablename__ = "swimmer_own_goals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    label = Column(String, nullable=False)
+    detail = Column(Text, nullable=True)
+    by_when = Column(String, nullable=True)                       # "Winter Open", "March", a date in words
+    status = Column(String, nullable=False, default="active")     # active / achieved / dropped
+    held = Column(Boolean, nullable=False, default=False)         # failed the message check: the coach doesn't see it
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SwimmerGoalUpdate(Base):
+    """A dated note on progress towards one of the swimmer's own goals, with a 1-5
+    rating. A rating with no words is fine."""
+    __tablename__ = "swimmer_goal_updates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    goal_id = Column(Integer, ForeignKey("swimmer_own_goals.id", ondelete="CASCADE"), nullable=False, index=True)
+    rating = Column(Integer, nullable=False)
+    text = Column(Text, nullable=True)
+    held = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class BorderLog(Base):
+    """Free text from the swimmer side that was held back because it read like a
+    message (contact details, links, "message me"). Kept for the welfare officer."""
+    __tablename__ = "border_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, nullable=True, index=True)
+    access_id = Column(Integer, nullable=True)
+    where = Column(String, nullable=False)                        # goal / goal_update
+    text = Column(Text, nullable=False)
+    reasons = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

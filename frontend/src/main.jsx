@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { Suspense, lazy, useState, useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
@@ -91,8 +91,24 @@ function Root() {
   )
 }
 
+// The swimmer side (any /me address) is its own app: it never shows the coach's
+// sign-in or loads the coach's screens, and keeps its own token.
+const SwimmerApp = lazy(() => import('./pages/swimmer/SwimmerApp'))
+const swimmerSide = /^\/me(\/|$)/.test(window.location.pathname)
+
+function SwimmerRoot() {
+  return (
+    <BrowserRouter>
+      <UpdateBanner />
+      <Suspense fallback={<div className="fixed inset-0 brand-canvas flex items-center justify-center"><LaneWatchLockup /></div>}>
+        <SwimmerApp />
+      </Suspense>
+    </BrowserRouter>
+  )
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Root />
+    {swimmerSide ? <SwimmerRoot /> : <Root />}
   </React.StrictMode>
 )

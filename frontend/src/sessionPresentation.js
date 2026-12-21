@@ -309,7 +309,8 @@ function volumeHtml(group, settings) {
 
 function groupHtml(group, index, total, settings) {
   const colour = groupColour(group.group_number || index + 1)
-  const wholeSquad = total === 1
+  // A group picked out of several (the swimmer side's "my group") keeps its number.
+  const wholeSquad = total === 1 && !group.keep_number
   const title = wholeSquad ? 'Whole squad' : `Group ${escapeHtml(group.group_number || index + 1)}`
   const table = setTableHtml(group.sets, settings)
   const subGroups = Array.isArray(group.sub_groups) ? group.sub_groups : []

@@ -11,7 +11,7 @@ from backend.routers import swimmers, sessions, times, meets, ai, periodization,
 from backend.services.meet_links import link_swims_to_meets_on_startup
 from backend.services.relays import move_relays_out_on_startup
 from backend.services.event_normalizer import recanonicalise_events_on_startup
-from backend.routers import auth, benchmarks, season, skills, dashboard, cohorts, planning_agent, qualification_standards, session_presentation, coach_checkins, ai_operations, session_debriefs, staff, lanewatch, swimmer_plans, groups, session_workshops, coach_guidance, session_builder, workbooks, history_import, season_planner, setup, target_sets, current_notes, goals, session_moves, jobs
+from backend.routers import auth, benchmarks, season, skills, dashboard, cohorts, planning_agent, qualification_standards, session_presentation, coach_checkins, ai_operations, session_debriefs, staff, lanewatch, swimmer_plans, groups, session_workshops, coach_guidance, session_builder, workbooks, history_import, season_planner, setup, target_sets, current_notes, goals, session_moves, jobs, me, swimmer_access
 from backend.services.ai_operations import recover_interrupted_operations, run_operation_worker
 from backend.auth_dep import verify_token
 
@@ -345,6 +345,9 @@ app.include_router(current_notes.router, prefix="/current-notes", tags=["Current
 app.include_router(goals.router, prefix="/goals", tags=["Goals"], dependencies=_auth)
 app.include_router(session_moves.router, prefix="/session-moves", tags=["Session moves"], dependencies=_auth)
 app.include_router(jobs.router, prefix="/jobs", tags=["Jobs"], dependencies=_auth)
+app.include_router(swimmer_access.router, prefix="/swimmer-access", tags=["Swimmer access"], dependencies=_auth)
+# The swimmer side checks its own tokens (backend/routers/me.py); coach tokens don't get in.
+app.include_router(me.router, prefix="/me", tags=["Swimmer side"])
 
 
 @app.get("/health")

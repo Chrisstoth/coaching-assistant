@@ -8,6 +8,7 @@ import ObservationsTab from '../components/ObservationsTab'
 import AskTheStaff from '../components/AskTheStaff'
 import SwimmerPlanPanel from '../components/SwimmerPlanPanel'
 import GoalsCard from '../components/GoalsCard'
+import SwimmerAccessCard from '../components/SwimmerAccessCard'
 import HelpLink from '../components/HelpLink'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
 import TargetTable from '../components/TargetTable'
@@ -675,6 +676,8 @@ export default function SwimmerDetail() {
             }} />
 
             <GoalsCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
+
+            <SwimmerAccessCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
 
             <ProfileProgressCard
               status={swimmer.profile_status}

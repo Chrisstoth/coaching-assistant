@@ -795,6 +795,10 @@ export const api = {
   getDebriefHistory: (days = 7) => request('GET', `/dashboard/debrief-history?days=${days}`),
   getSquadLoad: (weeks = 8) => request('GET', `/swimmers/load-overview?weeks=${weeks}`),
   getSwimmerLoad: (id, weeks = 8) => request('GET', `/swimmers/${id}/load?weeks=${weeks}`),
+  // The swimmer side pilot: their sign-in, and the goals they set themselves (read-only)
+  getSwimmerAccess: (id) => request('GET', `/swimmer-access/${id}`),
+  inviteSwimmer: (id) => request('POST', `/swimmer-access/${id}/invite`),
+  revokeSwimmerAccess: (id) => request('POST', `/swimmer-access/${id}/revoke`),
   getSessionsAwaitingDebrief: () => request('GET', '/dashboard/sessions-awaiting-debrief'),
   skipSessionDebrief: (sessionId) => request('POST', `/dashboard/sessions-awaiting-debrief/${sessionId}/skip`),
   retryAIOperation: (id) => request('POST', `/ai-operations/${id}/retry`),

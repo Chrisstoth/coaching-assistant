@@ -1,0 +1,73 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+export function Card({ title, aside, tone, children, className = '' }) {
+  return (
+    <section className={`desk-card p-4 pb-5 space-y-2 ${className}`} data-tone={tone}>
+      {(title || aside) && (
+        <div className="flex items-baseline justify-between gap-3">
+          {title && <p className="text-[11px] font-bold uppercase tracking-wider text-pool-400">{title}</p>}
+          {aside && <span className="text-xs text-pool-400">{aside}</span>}
+        </div>
+      )}
+      {children}
+    </section>
+  )
+}
+
+export function PageHead({ kicker, title, children }) {
+  return (
+    <header className="px-1 space-y-0.5">
+      {kicker && <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">{kicker}</p>}
+      <h1 className="text-2xl font-extrabold text-pool-100">{title}</h1>
+      {children && <p className="text-sm text-pool-400">{children}</p>}
+    </header>
+  )
+}
+
+/** Raise it at a session: this app carries no messages either way. */
+export function TalkToYourCoach({ children }) {
+  return (
+    <Card title="Talk to your coach" tone="now">
+      <p className="font-bold text-pool-100">{children || 'Something on your mind? Raise it at your next session.'}</p>
+      <p className="text-sm text-pool-300 leading-relaxed">
+        This app doesn&apos;t carry messages. Your coach can&apos;t message you here and you can&apos;t message them.
+        Talk face to face, poolside.
+      </p>
+    </Card>
+  )
+}
+
+/** Loads a screen's data; sends the swimmer to sign in or to the rules when the server says so. */
+export function useMine(load, deps = []) {
+  const navigate = useNavigate()
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const run = useCallback(() => {
+    setError('')
+    return load().then(setData).catch(err => {
+      if (err.status === 401) navigate('/me/sign-in', { replace: true })
+      else if (err.status === 403 && err.message === 'rules') navigate('/me/rules', { replace: true })
+      else setError(err.message)
+    })
+  }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { run() }, [run])
+  return { data, error, reload: run, setData }
+}
+
+export function Loading({ error, children = 'Loading…' }) {
+  return <p className={`px-1 text-sm ${error ? 'text-red-400' : 'text-pool-400'}`}>{error || children}</p>
+}
+
+export function Chips({ options, value, onChange, label }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map(([key, text]) => (
+        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key}
+          className={`desk-btn desk-btn--sm px-3 ${value === key ? 'desk-btn--primary' : ''}`}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}

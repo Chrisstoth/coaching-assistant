@@ -1,0 +1,52 @@
+// The swimmer side's own connection to the server (docs/design/swimmer-view.md).
+// It keeps its own token, apart from the coach's, so the two never mix on one phone.
+const BASE = '/api'
+const TOKEN_KEY = 'lanewatch_swimmer_token'
+const INVITE_KEY = 'lanewatch_swimmer_invite'
+
+export const RULES_VERSION = 'pilot-1'
+
+export const getSwimmerToken = () => localStorage.getItem(TOKEN_KEY)
+export const getInvite = () => localStorage.getItem(INVITE_KEY)
+export const setInvite = invite => localStorage.setItem(INVITE_KEY, invite)
+
+export function signOut({ forget = false } = {}) {
+  localStorage.removeItem(TOKEN_KEY)
+  if (forget) localStorage.removeItem(INVITE_KEY)
+}
+
+async function request(method, path, body) {
+  const headers = { 'Content-Type': 'application/json' }
+  const token = getSwimmerToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(`${BASE}/me${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(typeof data.detail === 'string' ? data.detail : `Something went wrong (${res.status})`)
+    error.status = res.status
+    if (res.status === 401 && path !== '/sign-in') signOut()
+    throw error
+  }
+  return data
+}
+
+export async function signIn(pin, confirm = null) {
+  const data = await request('POST', '/sign-in', { invite: getInvite(), pin, confirm })
+  localStorage.setItem(TOKEN_KEY, data.token)
+  return data
+}
+
+export const me = {
+  status: () => request('GET', '/status'),
+  acceptRules: () => request('POST', '/rules/accept', { version: RULES_VERSION }),
+  home: () => request('GET', '/home'),
+  sessions: day => request('GET', `/sessions${day ? `?day=${day}` : ''}`),
+  sheetStyle: () => request('GET', '/sheet-style'),
+  load: weeks => request('GET', `/load?weeks=${weeks}`),
+  times: () => request('GET', '/times'),
+  plan: () => request('GET', '/plan'),
+  goals: () => request('GET', '/goals'),
+  addGoal: goal => request('POST', '/goals', goal),
+  setGoalStatus: (id, status) => request('PATCH', `/goals/${id}`, { status }),
+  addUpdate: (id, update) => request('POST', `/goals/${id}/updates`, update),
+}
