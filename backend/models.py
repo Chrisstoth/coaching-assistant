@@ -253,6 +253,9 @@ class Session(Base):
 
     course = Column(String(3), nullable=True)               # SCM / LCM
 
+    # Tags the coach put on it ("race pace", "technique"); what it works on and who it is for are added on the fly.
+    tags = Column(JSON, nullable=True)
+
     # Calendar lifecycle
     status = Column(String, default='completed')           # active / cancelled / completed
     pool_slot_id = Column(Integer, ForeignKey("pool_slots.id"), nullable=True)

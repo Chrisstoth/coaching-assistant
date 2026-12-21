@@ -124,6 +124,7 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(null) // null | synced | queued
   const [expandedId, setExpandedId] = useState(null)
+  const [watchFor, setWatchFor] = useState(null)   // the swimmer whose watch points are showing
   const [groupCount, setGroupCount] = useState(null)
   const [editingGroupCount, setEditingGroupCount] = useState(false)
   const [groupCountPending, setGroupCountPending] = useState(false)
@@ -629,6 +630,34 @@ export default function Register() {
 
       <SessionWatchpoints notes={sessionNotes} />
 
+      {watchFor != null && (() => {
+        const entry = entries.find(e => e.swimmer_id === watchFor)
+        const notes = sessionNotes.filter(n => (n.swimmer_ids || []).includes(watchFor))
+        const pred = entry?.ai_expected_response
+        return (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-3" onClick={() => setWatchFor(null)}>
+            <div role="dialog" aria-label="Watch points" onClick={e => e.stopPropagation()}
+              className="w-full max-w-md max-h-[80vh] overflow-y-auto bg-pool-800 border border-pool-600 rounded-xl p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-wider font-semibold text-amber-300">Watch points</p>
+                  <p className="text-base font-semibold text-pool-100">{entry?.swimmer_name}</p>
+                </div>
+                <button type="button" onClick={() => setWatchFor(null)} className="text-sm text-pool-300 px-2 py-1" aria-label="Close">✕</button>
+              </div>
+              {notes.map(note => (
+                <div key={note.id} className="border-t border-pool-700 pt-2.5">
+                  <p className="text-xs font-semibold text-amber-200">{note.title}</p>
+                  <p className="text-sm text-pool-200 whitespace-pre-line leading-relaxed mt-1">{note.body}</p>
+                </div>
+              ))}
+              {pred?.watch_question && <PredictionCard prediction={pred} />}
+              {notes.length === 0 && !pred?.watch_question && <p className="text-sm text-pool-400">No detail was saved for this watch point.</p>}
+            </div>
+          </div>
+        )
+      })()}
+
       {talking && (
         <RegisterTalk
           text={talkText}
@@ -689,7 +718,10 @@ export default function Register() {
                     </span>
                   )}
                   {watchedSwimmerIds.has(entry.swimmer_id) && (
-                    <span className="text-[10px] text-amber-200 bg-amber-900/30 rounded px-1.5 py-0.5 shrink-0">Watch</span>
+                    <span role="button" tabIndex={0} aria-label={`Watch points for ${entry.swimmer_name}`}
+                      onClick={e => { e.stopPropagation(); setWatchFor(entry.swimmer_id) }}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setWatchFor(entry.swimmer_id) } }}
+                      className="text-[10px] text-amber-200 bg-amber-900/30 border border-amber-700/40 rounded px-1.5 py-0.5 shrink-0 cursor-pointer">Watch</span>
                   )}
                 </div>
                 <p className="text-[11px] text-pool-500 truncate mt-0.5">

@@ -354,6 +354,13 @@ export const api = {
     return request('GET', `/sessions${qs ? '?' + qs : ''}`)
   },
   getSession: (id) => request('GET', `/sessions/${id}`),
+  // Sessions filtered by what they are: written, a regular day and time, group, swimmer, tags
+  findSessions: (filters = {}) => {
+    const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== '' && v != null)).toString()
+    return request('GET', `/sessions/find${qs ? '?' + qs : ''}`)
+  },
+  getSessionFilterOptions: () => request('GET', '/sessions/find/options'),
+  setSessionTags: (id, tags) => request('PUT', `/sessions/${id}/tags`, { tags }),
 
   // Session Builder (sessions written in the shared notation)
   newBuilderSession: (data) => request('POST', '/session-builder/sessions', data),

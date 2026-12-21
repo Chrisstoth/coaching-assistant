@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { deskWeekStarts, earlierSessions, isSessionNear, localDateKey, sessionEnded, weekStartKey, weeklySessionQueue } from '../sessionProximity'
@@ -62,24 +62,39 @@ function DeskMenu({ name, onCancel, onDismiss }) {
   )
 }
 
-// The up arrow: step back to sessions that have already been and gone.
-function EarlierButton({ reach, onEarlier, onHide }) {
+// The up arrow: a card-wide bar that brings back the session before the first one showing. The small
+// double arrow at its left jumps to the start of last week.
+function EarlierBar({ onStep, onWeek, canStep }) {
+  const chev = d => <path d={d} />
   return (
-    <div className="flex items-center justify-between gap-3 px-0.5">
-      <button type="button" onClick={onEarlier} className="desk-quiet inline-flex items-center gap-1">
-        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 14l6-6 6 6" /></svg>
-        {reach === 0 ? 'Earlier sessions' : 'Another week back'}
+    <div className="relative">
+      <button type="button" onClick={onStep} disabled={!canStep} aria-label="Show the session before"
+        className="desk-btn w-full text-pool-100 disabled:opacity-40" style={{ minHeight: 40 }}>
+        <svg viewBox="0 0 24 24" className="w-7 h-7" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">{chev("M6 15l6-6 6 6")}</svg>
       </button>
-      {reach > 0 && <button type="button" onClick={onHide} className="desk-quiet">Hide earlier</button>}
+      <button type="button" onClick={onWeek} aria-label="Jump to the start of last week" title="Start of last week"
+        className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-pool-400 hover:text-pool-100">
+        <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{chev('M6 12l6-6 6 6')}{chev('M6 19l6-6 6 6')}</svg>
+      </button>
     </div>
   )
 }
 
-function SessionDesk({ sessions, earlier = [], reach = 0, onEarlier, onHideEarlier, onOpen, onRegister, onDismiss, onCancel, busyKey, busyLabel = 'Opening…', error, onRetry }) {
+// The line between what has happened and what is still to come.
+function NowLine({ onHide, showHide }) {
+  return (
+    <div className="flex items-center gap-2" aria-label="Next session">
+      <span className="h-0.5 flex-1 bg-accent-500" />
+      {showHide && <button type="button" onClick={onHide} className="desk-quiet shrink-0" style={{ minHeight: 0 }}>Hide earlier</button>}
+    </div>
+  )
+}
+
+function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, onHideEarlier, onOpen, onRegister, onDismiss, onCancel, busyKey, busyLabel = 'Opening…', error, onRetry }) {
   if (sessions.length === 0 && earlier.length === 0) {
     return (
       <section className="space-y-2.5">
-      <EarlierButton reach={reach} onEarlier={onEarlier} onHide={onHideEarlier} />
+      <EarlierBar onStep={onStep} onWeek={onWeek} canStep={canStep} />
       <div className="desk-card p-4">
         <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">Session desk</p>
         {error ? (
@@ -102,16 +117,19 @@ function SessionDesk({ sessions, earlier = [], reach = 0, onEarlier, onHideEarli
   }
   return (
     <section className="space-y-2.5">
-      <EarlierButton reach={reach} onEarlier={onEarlier} onHide={onHideEarlier} />
+      <EarlierBar onStep={onStep} onWeek={onWeek} canStep={canStep} />
       <div className="flex items-end justify-between px-0.5">
         <div>
           <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">Session desk</p>
           <p className="text-[11px] text-pool-500 mt-0.5">Everything still to handle this week and the next couple of days</p>
         </div>
-        <span className="text-xs text-pool-500">{sessions.length} remaining</span>
       </div>
       <div className="space-y-2.5">
-        {[...earlier, ...sessions].map(session => {
+        {(() => {
+          const all = [...earlier.map(x => ({ x, past: true })), ...sessions.map(x => ({ x, past: false }))]
+          const nextAt = all.findIndex(row => !sessionEnded(row.x))
+          return all.map((row, at) => ({ ...row, line: at === nextAt }))
+        })().map(({ x: session, past, line }) => {
           const sessionDate = new Date(`${session.date}T12:00:00`)
           const day = sessionDate.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
           const current = isSessionNear(session)
@@ -125,7 +143,10 @@ function SessionDesk({ sessions, earlier = [], reach = 0, onEarlier, onHideEarli
           const chaseRegister = finished && !session.registered && !covered
           const busy = busyKey && busyKey.startsWith(`${key}:`)
           return (
-            <article key={key} data-tone={current ? 'now' : chaseRegister ? 'chase' : ready ? 'ready' : undefined} className="desk-card p-4">
+            <Fragment key={key}>
+            {line && <NowLine showHide={earlier.length > 0} onHide={onHideEarlier} />}
+            <div className={past ? 'desk-reveal' : undefined}><div>
+            <article data-tone={current ? 'now' : chaseRegister ? 'chase' : ready ? 'ready' : undefined} className="desk-card p-4">
               <div className="flex items-start justify-between gap-3">
                 <button type="button" onClick={() => onOpen(session)} disabled={busy} className="min-w-0 text-left flex-1">
                   <span className="flex items-baseline justify-between gap-3">
@@ -196,6 +217,8 @@ function SessionDesk({ sessions, earlier = [], reach = 0, onEarlier, onHideEarli
                 )}
               </div>
             </article>
+            </div></div>
+            </Fragment>
           )
         })}
       </div>
@@ -467,6 +490,67 @@ function guideHidden(squad, start) {
   try { return window.localStorage.getItem(guideKey(squad, start)) === '1' } catch { return false }
 }
 
+// One group's week: its load beside the week before and the week after, then each session with its energy zones.
+function GroupWeek({ gr }) {
+  const trend = gr.trend || []
+  const peak = Math.max(1, ...trend.map(t => t.load || 0))
+  const WORD = { '-1': 'Last', '0': 'This', '1': 'Next' }
+  return (
+    <div className="border-t border-pool-700/60 pt-3 space-y-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-sm font-semibold text-pool-100">{gr.name}</p>
+        {gr.code && <span className="text-[11px] font-semibold text-teal-300">{gr.code}</span>}
+      </div>
+
+      {trend.length > 0 && (
+        <div className="flex items-end gap-2" role="img" aria-label={`${gr.name} load: ${trend.map(t => `${WORD[t.rel]} week ${Math.round(t.load * 100)}%`).join(', ')}`}>
+          {trend.map(t => {
+            const now = t.rel === 0
+            return (
+              <div key={t.rel} className="flex-1 min-w-0">
+                <div className="h-14 flex items-end">
+                  <div className={`w-full ${now ? 'bg-teal-500' : 'bg-pool-600'}`}
+                    style={{ height: `${Math.max(4, Math.round(((t.load || 0) / peak) * 100))}%`, clipPath: 'polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%)' }} />
+                </div>
+                <p className={`text-[11px] mt-1 ${now ? 'text-pool-100 font-semibold' : 'text-pool-400'}`}>{Math.round((t.load || 0) * 100)}%</p>
+                <p className="text-[10px] text-pool-500 truncate">{WORD[t.rel]} · {t.code}{t.phase && t.phase !== '—' ? ` ${t.phase}` : ''}</p>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {gr.same_as ? (
+        <p className="text-xs text-pool-400">Same sessions as {gr.same_as}</p>
+      ) : (
+        <div className="desk-divide">
+          {gr.sessions.map(s => (
+            <div key={s.label + s.date} className={`py-1.5 ${s.cancelled ? 'opacity-50' : ''}`} title={s.notes || undefined}>
+              <div className="flex items-baseline gap-2">
+                <span className={`text-xs font-semibold text-pool-100 w-20 shrink-0 ${s.cancelled ? 'line-through' : ''}`}>{s.label || shortDate(s.date)}</span>
+                <div className="flex flex-wrap gap-1 min-w-0">
+                  {(s.zones && s.zones.length ? s.zones : [{ k: 'a', label: s.focus }]).map(z => (
+                    <span key={z.k} className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-pool-700 text-pool-100">{z.label}</span>
+                  ))}
+                  {s.cancelled && <span className="text-[11px] text-pool-400">cancelled</span>}
+                </div>
+              </div>
+              {s.versions.length > 0 && !s.cancelled && (
+                <p className="text-[11px] text-pool-400 mt-0.5 ml-[5.5rem]">
+                  {s.versions.map((v, n) => (
+                    <span key={n}>{n > 0 && '; '}{v.focus} for {v.who}{v.names.length ? ` (${v.names.join(', ')})` : ''}</span>
+                  ))}
+                </p>
+              )}
+              {s.notes && !s.cancelled && <p className="text-[11px] text-pool-500 mt-0.5 ml-[5.5rem]">{s.notes}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* The week (or micro) for the staff: the block, each group's sessions and versions, who isn't with their
    group, and what was cancelled last time. Each person hides it for themselves until the next one starts. */
 function PlanGuide({ squad, g }) {
@@ -499,7 +583,6 @@ function PlanGuide({ squad, g }) {
             {shortDate(g.week_start)} – {shortDate(g.week_end)}{g.micro ? ` · ${g.days} days` : ''}
             {b?.next && b.n === b.of ? ` · then ${b.next}` : ''}
           </p>
-          {b?.objective && <p className="text-xs text-pool-300 mt-1">{b.objective}</p>}
         </div>
         <button type="button" onClick={() => hide(true)} title={`Hide until next ${unit}'s guide`}
           className="shrink-0 text-xs font-semibold text-pool-300 border border-pool-600 rounded px-2.5 py-1" style={{ minHeight: 0 }}>
@@ -507,42 +590,30 @@ function PlanGuide({ squad, g }) {
         </button>
       </div>
 
-      {g.groups.map(gr => (
-        <div key={gr.id} className="space-y-1">
-          <p className="text-sm font-semibold text-pool-100">
-            {gr.name} <span className="text-xs font-normal text-pool-400">· {Math.round((gr.load || 0) * 100)}% load</span>
-          </p>
-          {gr.same_as ? (
-            <p className="text-xs text-pool-400">Same sessions as {gr.same_as}</p>
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-1">
-                {gr.sessions.map(s => (
-                  <span key={s.label + s.date} title={s.notes || undefined}
-                    className={`text-[11px] px-1.5 py-0.5 rounded bg-pool-700 ${s.cancelled ? 'line-through text-pool-500' : 'text-pool-300'}`}>
-                    {s.label} · {s.versions.length ? s.versions.map(v => v.focus).join(' | ') : s.focus}
-                  </span>
-                ))}
-              </div>
-              {gr.sessions.filter(s => s.versions.length && !s.cancelled).map(s => (
-                <p key={'v' + s.label + s.date} className="text-xs text-pool-400">
-                  <span className="text-pool-100 font-semibold">{s.label}:</span>{' '}
-                  {s.versions.map((v, n) => (
-                    <span key={n}>{n > 0 && '; '}{v.focus} for {v.who}{v.names.length ? ` (${v.names.join(', ')})` : ''}</span>
-                  ))}
-                </p>
-              ))}
-            </>
-          )}
-        </div>
-      ))}
+      {b && (
+        <dl className="grid grid-cols-1 gap-1.5 text-xs">
+          <div className="flex gap-2"><dt className="w-14 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-pool-500 pt-0.5">Macro</dt>
+            <dd className="text-pool-300">{b.macro === '–' ? 'Off season' : b.macro === '0' ? 'Pre-season' : `Macro ${b.macro}`} · week {b.macro_n} of {b.macro_of}, ends {shortDate(b.macro_ends)}</dd></div>
+          <div className="flex gap-2"><dt className="w-14 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-pool-500 pt-0.5">Meso</dt>
+            <dd className="text-pool-300"><span className="font-semibold text-pool-100">{b.name}</span>{b.objective ? ` — ${b.objective}` : ''}</dd></div>
+          <div className="flex gap-2"><dt className="w-14 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-pool-500 pt-0.5">Micro</dt>
+            <dd className="text-pool-300">{b.code} · {unit} {b.n} of {b.of}{b.next && b.n === b.of ? ` · then ${b.next}${b.next_objective ? ` (${b.next_objective})` : ''}` : ''}</dd></div>
+        </dl>
+      )}
+
+      {g.groups.map(gr => <GroupWeek key={gr.id} gr={gr} />)}
 
       {nw.length > 0 && (
-        <div className="space-y-0.5">
-          <p className="text-xs font-semibold text-amber-300">Not with their group</p>
-          <p className="text-xs text-pool-300">
-            {nw.map((x, n) => <span key={x.name + n}>{n > 0 && ' · '}<span className="text-pool-100 font-semibold">{x.first}</span> {x.why.join(', ')}</span>)}
-          </p>
+        <div className="border-t border-pool-700/60 pt-3 space-y-1.5">
+          <p className="text-xs font-semibold text-amber-300 uppercase tracking-wider">Not with their group</p>
+          <div className="desk-divide">
+            {nw.map((x, n) => (
+              <div key={x.name + n} className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
+                <span className="font-medium text-pool-100">{x.name}</span>
+                <span className={`text-xs text-right ${x.right_now ? 'text-red-300' : 'text-pool-300'}`}>{x.why.join(', ')}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -682,20 +753,64 @@ function pulseBands(pulse) {
   return bands
 }
 
-function SquadPulse({ pulse }) {
-  const PREVIEW = 6
+const pulseDay = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+// Injured, ill and away swimmers, as the first page of Squad Pulse.
+function OutRow({ item }) {
+  return (
+    <Link to={`/swimmers/${item.id}`} className="flex items-start gap-3 py-2.5 active:opacity-70">
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-pool-100 truncate">
+          {item.name}
+          <span className={`ml-2 text-[10px] font-semibold uppercase tracking-wider ${item.tone}`}>{item.tag}</span>
+        </p>
+        <p className="text-xs text-pool-400 truncate">{item.text}</p>
+      </div>
+      <span className="text-[11px] text-pool-500 shrink-0 mt-0.5">{item.when}</span>
+    </Link>
+  )
+}
+
+function outItems(unwell, away) {
+  const rows = (unwell || []).map(u => ({
+    key: `u${u.swimmer_id}-${u.source}`, id: u.swimmer_id, name: u.name,
+    tag: u.kind === 'illness' ? 'Ill' : 'Injury', tone: u.kind === 'illness' ? 'text-amber-300' : 'text-red-300',
+    text: `${u.title}${u.impact ? ` · ${u.impact}` : ''}`,
+    when: u.until ? `until ${pulseDay(u.until)}` : u.since ? `since ${pulseDay(u.since)}` : '',
+  }))
+  const gone = (away?.items || []).filter(i => !OWN_CARD.has(i.reason)).map((i, n) => ({
+    key: `a${i.swimmer_id}-${i.date_from}-${n}`, id: i.swimmer_id, name: i.swimmer_name,
+    tag: i.is_current ? i.label : `Away in ${i.days_until}d`, tone: i.is_current ? 'text-amber-300' : 'text-pool-400',
+    text: i.detail || i.label,
+    when: i.date_from === i.date_to ? pulseDay(i.date_from) : `${pulseDay(i.date_from)} → ${pulseDay(i.date_to)}`,
+  }))
+  return [...rows, ...gone]
+}
+
+function PulseChevron({ up }) {
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 mx-auto" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+    </svg>
+  )
+}
+
+function SquadPulse({ pulse, unwell, away }) {
   const bands = pulseBands(pulse)
+  const out = outItems(unwell, away)
+  if (out.length) bands.unshift({ key: 'out', label: 'Out', dot: 'bg-red-500', out: true, swimmers: out, none: '' })
   const [index, setIndex] = useState(0)
-  const [expanded, setExpanded] = useState({})
+  const [atEnd, setAtEnd] = useState({})
   const scroller = useRef(null)
   const pages = useRef([])
+  const lists = useRef({})
   const [height, setHeight] = useState(undefined)
 
   // The box is as tall as the page showing, not the tallest page.
   useLayoutEffect(() => {
     const page = pages.current[index]
     if (page) setHeight(page.offsetHeight)
-  }, [index, expanded, pulse])
+  }, [index, pulse, unwell, away, bands.length])
 
   const go = i => {
     const el = scroller.current
@@ -708,6 +823,17 @@ function SquadPulse({ pulse }) {
     const i = Math.round(el.scrollLeft / el.clientWidth)
     if (i !== index) setIndex(i)
   }
+  const onListScroll = (key, e) => {
+    const el = e.currentTarget
+    const end = el.scrollTop + el.clientHeight >= el.scrollHeight - 4
+    setAtEnd(prev => (prev[key] === end ? prev : { ...prev, [key]: end }))
+  }
+  const nudge = key => {
+    const el = lists.current[key]
+    if (!el) return
+    const end = el.scrollTop + el.clientHeight >= el.scrollHeight - 4
+    el.scrollTo({ top: end ? 0 : el.scrollTop + el.clientHeight * 0.8, behavior: 'smooth' })
+  }
 
   return (
     <section>
@@ -716,7 +842,7 @@ function SquadPulse({ pulse }) {
         <Link to="/swimmers" className="text-xs text-pool-500 hover:text-pool-300">Full squad →</Link>
       </div>
 
-      <div className="flex gap-1.5 mb-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }} role="tablist" aria-label="Attendance">
+      <div className="flex gap-1.5 mb-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }} role="tablist" aria-label="Squad pulse">
         {bands.map((band, i) => (
           <button key={band.key} role="tab" aria-selected={i === index} onClick={() => go(i)}
             className={`shrink-0 flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md border transition-colors ${
@@ -732,23 +858,25 @@ function SquadPulse({ pulse }) {
         className="flex items-start overflow-x-auto overflow-y-hidden snap-x snap-mandatory"
         style={{ scrollbarWidth: 'none', height }}>
         {bands.map((band, bandIndex) => {
-          const open = expanded[band.key]
-          const shown = open ? band.swimmers : band.swimmers.slice(0, PREVIEW)
+          const more = band.swimmers.length > 6
           return (
             <div key={band.key} ref={el => { pages.current[bandIndex] = el }} className="w-full shrink-0 snap-center px-0.5">
               {band.note && <p className="text-[10px] text-pool-500 mb-1.5 px-0.5">{band.note}</p>}
               {band.swimmers.length === 0 ? (
                 <div className="desk-card px-4 py-4"><p className="text-xs text-pool-500">{band.none}</p></div>
               ) : (
-                <div className="desk-card desk-divide px-4 py-1">
-                  {shown.map(sw => <SwimmerPulseRow key={sw.id} swimmer={sw} />)}
+                <div className="desk-card">
+                  <div ref={el => { lists.current[band.key] = el }} onScroll={e => onListScroll(band.key, e)}
+                    className="desk-divide px-4 py-1 overflow-y-auto" style={{ maxHeight: '20.5rem', scrollbarWidth: 'none' }}>
+                    {band.swimmers.map(sw => band.out ? <OutRow key={sw.key} item={sw} /> : <SwimmerPulseRow key={sw.id} swimmer={sw} />)}
+                  </div>
+                  {more && (
+                    <button onClick={() => nudge(band.key)} aria-label={atEnd[band.key] ? 'Back to the top' : 'More below'}
+                      className="w-full py-1.5 text-pool-400 hover:text-pool-100 border-t border-pool-700/60 transition-colors">
+                      <PulseChevron up={atEnd[band.key]} />
+                    </button>
+                  )}
                 </div>
-              )}
-              {band.swimmers.length > PREVIEW && (
-                <button onClick={() => setExpanded(e => ({ ...e, [band.key]: !open }))}
-                  className="w-full mt-1.5 text-xs text-pool-500 hover:text-pool-300 py-1.5 transition-colors">
-                  {open ? '↑ Show less' : `↓ Show ${band.swimmers.length - PREVIEW} more`}
-                </button>
               )}
             </div>
           )
@@ -887,45 +1015,6 @@ function CurrentSeasonCard({ season, pulse, notice }) {
 
 // Injuries and galas have their own cards at the top; this is everyone else away.
 const OWN_CARD = new Set(['injury', 'competition'])
-
-function AvailabilityCard({ report }) {
-  const [expanded, setExpanded] = useState(false)
-  const items = (report?.items || []).filter(item => !OWN_CARD.has(item.reason))
-  if (items.length === 0) return null
-  const visible = expanded ? items : items.slice(0, 5)
-  const now = items.filter(item => item.is_current).length
-  return (
-    <section>
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wider">Away</h2>
-        <span className="text-[11px] text-pool-500">
-          {now} away now · {items.length - now} upcoming
-        </span>
-      </div>
-      <div className="desk-card desk-divide">
-        {visible.map((item, index) => (
-          <Link key={`${item.swimmer_id}-${item.date_from}-${item.reason}-${index}`} to={`/swimmers/${item.swimmer_id}`}
-            className="flex items-center justify-between gap-3 px-4 py-3 active:bg-white/5">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-pool-200 truncate">{item.swimmer_name}</p>
-              <p className="text-xs text-pool-500 truncate">
-                {item.detail || item.label} · {item.date_from === item.date_to ? item.date_from : `${item.date_from} → ${item.date_to}`}
-              </p>
-            </div>
-            <span className={`text-[10px] px-2 py-1 rounded shrink-0 ${
-              item.is_current ? 'bg-amber-900/50 text-amber-300' : 'bg-pool-700 text-pool-400'
-            }`}>{item.is_current ? item.label : `in ${item.days_until}d`}</span>
-          </Link>
-        ))}
-      </div>
-      {items.length > 5 && (
-        <button onClick={() => setExpanded(value => !value)} className="w-full text-xs text-pool-500 py-2">
-          {expanded ? 'Show less' : `Show ${items.length - 5} more`}
-        </button>
-      )}
-    </section>
-  )
-}
 
 // How close a gala is: red inside a fortnight, amber inside six weeks.
 function galaUrgency(days) {
@@ -1093,40 +1182,6 @@ function GalasCard({ data, unwell = [] }) {
 }
 
 /* Who's injured or ill right now, at the top so it's seen before planning anything. */
-function UnwellCard({ items }) {
-  if (!items.length) return null
-  const shortDate = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-  return (
-    <section data-tone="red" className="desk-card">
-      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-wider text-red-300">Injured &amp; ill</p>
-        <span className="text-[11px] text-pool-400">{items.length} swimmer{items.length === 1 ? '' : 's'}</span>
-      </div>
-      <div className="desk-divide desk-rule">
-        {items.map(item => (
-          <Link key={`${item.swimmer_id}-${item.source}`} to={`/swimmers/${item.swimmer_id}`}
-            className="flex items-start gap-3 px-4 py-2.5 active:bg-white/5">
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-pool-100 truncate">
-                {item.name}
-                <span className={`ml-2 text-[10px] font-semibold uppercase tracking-wider ${item.kind === 'illness' ? 'text-amber-300' : 'text-red-300'}`}>
-                  {item.kind === 'illness' ? 'Ill' : 'Injury'}
-                </span>
-              </p>
-              <p className="text-xs text-pool-400 truncate">
-                {item.title}{item.impact ? ` · ${item.impact}` : ''}
-              </p>
-            </div>
-            <span className="text-[11px] text-pool-500 shrink-0 mt-0.5">
-              {item.until ? `until ${shortDate(item.until)}` : item.since ? `since ${shortDate(item.since)}` : ''}
-            </span>
-          </Link>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 function AssistantInboxPreview({ inbox }) {
   const items = (inbox?.items || []).filter(item => item.status === 'open').slice(0, 3)
   const openCount = inbox?.counts?.open || 0
@@ -1390,9 +1445,9 @@ function CoachingWatchpoints({ notes, onDismiss }) {
 // left, and the sessions to run and debrief on the right. Swipe between them or
 // tap a tab; the last one chosen comes back next time.
 const HOME_VIEW_KEY = 'lw:home-view'
-const HOME_VIEWS = ['other', 'sessions']   // left to right
+const HOME_VIEWS = ['other', 'sessions', 'debriefs']   // left to right
 function readHomeView() {
-  try { return localStorage.getItem(HOME_VIEW_KEY) === 'sessions' ? 'sessions' : 'other' } catch { return 'other' }
+  try { const v = localStorage.getItem(HOME_VIEW_KEY); return HOME_VIEWS.includes(v) ? v : 'other' } catch { return 'other' }
 }
 function saveHomeView(view) {
   try { localStorage.setItem(HOME_VIEW_KEY, view) } catch { /* private mode: just this visit */ }
@@ -1444,7 +1499,8 @@ function HomeViewSwitch({ view, onChange, debriefs }) {
   return (
     <div role="tablist" aria-label="Home view" className="home-tabs">
       {tab('other', 'Overview', 0)}
-      {tab('sessions', 'Sessions & debriefs', debriefs)}
+      {tab('sessions', 'Sessions', 0)}
+      {tab('debriefs', 'Debriefs', debriefs)}
     </div>
   )
 }
@@ -1475,8 +1531,10 @@ export default function Dashboard() {
   const [unwell, setUnwell] = useState([])
   const [calendarError, setCalendarError] = useState('')
   const [reload, setReload] = useState(0)
-  const [reach, setReach] = useState(0)               // the up arrow: how far back the desk shows
+  const [want, setWant] = useState(0)                // the up arrow: how many past sessions the desk shows
+  const [weeksBack, setWeeksBack] = useState(0)       // how many earlier weeks have been fetched
   const [pastCalendar, setPastCalendar] = useState([])
+  const [jumpSince, setJumpSince] = useState('')
   const [view, setView] = useState(readHomeView)
   const [slide, setSlide] = useState('')
   const firstLoad = useRef(true)
@@ -1496,19 +1554,19 @@ export default function Dashboard() {
   // never be served in its place.
   const deskWeeks = deskWeekStarts().join(',')
 
-  // Stepping back past this week fetches each earlier week by name.
+  // Stepping back fetches each earlier week by name.
   useEffect(() => {
-    if (reach < 2) { setPastCalendar([]); return }
+    if (weeksBack < 1) { setPastCalendar([]); return }
     let live = true
     const monday = new Date(`${weekStartKey()}T12:00:00`)
-    const weeks = Array.from({ length: reach - 1 }, (_, i) => {
+    const weeks = Array.from({ length: weeksBack }, (_, i) => {
       const d = new Date(monday)
       d.setDate(d.getDate() - 7 * (i + 1))
       return localDateKey(d)
     })
     Promise.all(weeks.map(week => api.getCalendar(week))).then(rows => { if (live) setPastCalendar(rows.flat()) }).catch(() => {})
     return () => { live = false }
-  }, [reach, reload])
+  }, [weeksBack, reload])
 
   // A phone left on the home screen keeps this component mounted for days.
   // Re-fetch whenever the coach comes back to it so the week stays current.
@@ -1629,7 +1687,35 @@ export default function Dashboard() {
   const activeSeason = currentSeason && currentSeason.date_to >= todayStr ? currentSeason : null
 
   const sessionQueue = weeklySessionQueue(calendar, today)
-  const earlier = earlierSessions([...pastCalendar, ...calendar], reach, today, sessionQueue)
+  // Every finished session in the weeks fetched so far, oldest first; the desk shows the latest `want` of them.
+  const pastPool = earlierSessions([...pastCalendar, ...calendar], weeksBack + 1, today, sessionQueue)
+  const earlier = pastPool.slice(Math.max(0, pastPool.length - want))
+  const MAX_WEEKS_BACK = 12
+  const stepBack = () => setWant(n => n + 1)
+  const toLastWeek = () => {
+    const d = new Date(`${weekStartKey(today)}T12:00:00`)
+    d.setDate(d.getDate() - 7)
+    const since = localDateKey(d)
+    setWeeksBack(w => Math.max(w, 1))
+    setWant(n => Math.max(n, pastPool.filter(x => x.date >= since).length, 1))
+    setJumpSince(since)
+  }
+  // Asked for more than has been fetched: fetch another week.
+  useEffect(() => {
+    if (loading) return
+    const short = want > pastPool.length || (jumpSince && weeksBack < 1)
+    if (short && weeksBack < MAX_WEEKS_BACK) setWeeksBack(w => w + 1)
+  }, [want, pastPool.length, weeksBack, jumpSince, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Nothing further back to show.
+  useEffect(() => {
+    if (weeksBack >= MAX_WEEKS_BACK && want > pastPool.length) setWant(pastPool.length)
+  }, [weeksBack, want, pastPool.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The jump goes to the start of last week once that week has arrived.
+  useEffect(() => {
+    if (!jumpSince) return
+    const count = pastPool.filter(x => x.date >= jumpSince).length
+    if (count > want) setWant(count)
+  }, [jumpSince, pastPool.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSeasonStarted = async (season, notice = '') => {
     setCurrentSeason(season)
@@ -1733,9 +1819,10 @@ export default function Dashboard() {
             <SessionDesk
               sessions={sessionQueue}
               earlier={earlier}
-              reach={reach}
-              onEarlier={() => setReach(r => r + 1)}
-              onHideEarlier={() => setReach(0)}
+              canStep={want < pastPool.length || weeksBack < MAX_WEEKS_BACK}
+              onStep={stepBack}
+              onWeek={toLastWeek}
+              onHideEarlier={() => { setWant(0); setJumpSince('') }}
               onOpen={openSession}
               onRegister={openRegister}
               onDismiss={dismissSession}
@@ -1747,6 +1834,17 @@ export default function Dashboard() {
             />
           )}
 
+          <Link to="/sessions" className="desk-btn block text-center">All sessions</Link>
+        </>
+      ) : view === 'debriefs' ? (
+        <>
+          {!loading && awaitingDebrief.length === 0 && (
+            <div className="desk-card p-4">
+              <p className="text-xs font-semibold text-accent-300 uppercase tracking-wider">Debriefs</p>
+              <p className="text-sm text-pool-300 mt-2">Nothing waiting for a debrief.</p>
+              <p className="text-xs text-pool-500 mt-1">Sessions you have run show here until you debrief them.</p>
+            </div>
+          )}
           {!loading && (
             <SessionDebriefPrompts
               items={awaitingDebrief}
@@ -1754,15 +1852,16 @@ export default function Dashboard() {
               busyKey={busyDebriefSessionId}
             />
           )}
-          <Link to="/sessions" className="desk-btn block text-center">All sessions</Link>
         </>
       ) : (
         <>
           <SetupChecklist />
 
+          {/* Who is training, and who can't: injured, ill and away are the first page of it */}
+          {!loading && (pulse.length > 0 || unwell.length > 0) && <SquadPulse pulse={pulse} unwell={unwell} away={availability} />}
+
           {/* This week of the plan, then who can't train fully, then the galas */}
           {plannerSquads.length > 0 && <PlanWeekCard squads={plannerSquads} />}
-          {!loading && <UnwellCard items={unwell} />}
           {!loading && <GalasCard data={galas} unwell={unwell} />}
 
           {!loading && (
@@ -1788,8 +1887,6 @@ export default function Dashboard() {
           {!loading && !activeSeason && plannerSquads.length === 0 && <SeasonStartCard onStarted={handleSeasonStarted} />}
           {!loading && activeSeason && <CurrentSeasonCard season={activeSeason} pulse={pulse} notice={seasonNotice} />}
 
-          {!loading && <AvailabilityCard report={availability} />}
-
           <AssistantInboxPreview inbox={assistantInbox} />
 
           <CoachingWatchpoints notes={coachingNotes} onDismiss={dismissNote} />
@@ -1810,9 +1907,6 @@ export default function Dashboard() {
               ))}
             </div>
           )}
-
-          {/* Squad Pulse */}
-          {!loading && pulse.length > 0 && <SquadPulse pulse={pulse} />}
 
           {/* Squad flags (injury/sabbatical) */}
           {(() => {

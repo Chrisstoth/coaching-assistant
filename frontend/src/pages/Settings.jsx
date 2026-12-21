@@ -191,13 +191,12 @@ export default function Settings() {
             Ad-hoc check-ins always remain available from Planning. This setting only controls what LaneWatch puts on Today.
           </p>
 
-          <div className="mt-4 space-y-2">
-            {[
+          {(() => {
+            const options = [
               {
                 value: 'scheduled',
-                label: 'Planning milestones',
+                label: 'Planning milestones (recommended)',
                 description: 'Prompt at season boundaries, mid- and end-meso, post-meet and macro end.',
-                badge: 'Recommended',
               },
               {
                 value: 'monthly_reminder',
@@ -209,29 +208,24 @@ export default function Settings() {
                 label: 'No reminders',
                 description: 'Nothing appears automatically. You can still start an ad-hoc check-in yourself.',
               },
-            ].map(option => (
-              <button
-                type="button"
-                key={option.value}
-                onClick={() => changeCheckInMode(option.value)}
-                disabled={checkInMode == null || savingCheckInMode}
-                className={`w-full text-left rounded-xl border p-3 transition-colors disabled:opacity-60 ${
-                  checkInMode === option.value
-                    ? 'border-teal-600 bg-teal-900/30'
-                    : 'border-pool-700 bg-pool-900/30 hover:border-pool-600'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className={`w-4 h-4 rounded-full border grid place-items-center ${checkInMode === option.value ? 'border-teal-400' : 'border-pool-500'}`}>
-                    {checkInMode === option.value && <span className="w-2 h-2 rounded-full bg-teal-400" />}
-                  </span>
-                  <span className="text-sm font-medium text-pool-100">{option.label}</span>
-                  {option.badge && <span className="text-[9px] uppercase tracking-wide text-teal-300 bg-teal-900/60 rounded px-2 py-0.5">{option.badge}</span>}
-                </div>
-                <p className="text-xs text-pool-500 mt-1 ml-6 leading-relaxed">{option.description}</p>
-              </button>
-            ))}
-          </div>
+            ]
+            const current = options.find(o => o.value === checkInMode)
+            return (
+              <div className="mt-4">
+                <select
+                  aria-label="Automatic reflection prompts"
+                  value={checkInMode || ''}
+                  onChange={e => changeCheckInMode(e.target.value)}
+                  disabled={checkInMode == null || savingCheckInMode}
+                  className="w-full rounded-lg border border-pool-700 bg-pool-900/30 text-pool-100 text-sm px-3 py-2.5 disabled:opacity-60"
+                >
+                  {checkInMode == null && <option value="">Loading…</option>}
+                  {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                {current && <p className="text-xs text-pool-500 mt-2 leading-relaxed">{current.description}</p>}
+              </div>
+            )
+          })()}
           {savingCheckInMode && <p className="text-xs text-pool-500 mt-3">Saving…</p>}
           {checkInError && <p className="text-xs text-red-300 mt-3">Could not update check-ins: {checkInError}</p>}
         </div>

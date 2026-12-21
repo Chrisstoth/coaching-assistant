@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend.database import get_db
 from backend import models
-from backend.services.claude_service import build_swimmer_context
+from backend.services.claude_service import build_swimmer_context, MODEL
 from backend.services.openai_service import physiological_analysis
 
 router = APIRouter()
@@ -16,7 +16,7 @@ class PhysioQuestion(BaseModel):
 
 @router.post("/physiology/{swimmer_id}")
 def ask_physiology(swimmer_id: int, body: PhysioQuestion, db: DBSession = Depends(get_db)):
-    """Ask OpenAI a physiological question about a specific swimmer."""
+    """Ask Claude a physiological question about a specific swimmer."""
     swimmer = db.query(models.Swimmer).filter(models.Swimmer.id == swimmer_id).first()
     if not swimmer:
         raise HTTPException(status_code=404, detail="Swimmer not found")
@@ -28,7 +28,7 @@ def ask_physiology(swimmer_id: int, body: PhysioQuestion, db: DBSession = Depend
         swimmer_id=swimmer_id,
         analysis_type="physiological",
         content=f"Q: {body.question}\n\nA: {answer}",
-        model_used="gpt-4o",
+        model_used=MODEL,
     ))
     db.commit()
 

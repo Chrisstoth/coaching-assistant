@@ -255,7 +255,6 @@
     background: linear-gradient(145deg, rgb(var(--accent-500)) 0%, rgb(var(--accent-700)) 78%);
     color: rgb(var(--on-accent));
     box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900));
-    transform: rotate(-2deg);
     transition: transform 180ms ease, box-shadow 180ms ease;
   }
 
@@ -275,7 +274,6 @@
     background: currentColor;
     -webkit-mask: url('/lanewatch-mark.png') center / contain no-repeat;
     mask: url('/lanewatch-mark.png') center / contain no-repeat;
-    transform: rotate(2deg);
   }
 
   .lanewatch-ai-button-badge {
@@ -293,12 +291,12 @@
     font-weight: 700;
     letter-spacing: 0.06em;
     line-height: 1;
-    transform: skewX(-12.5deg) rotate(2deg);
+    transform: skewX(-12.5deg);
   }
 
   .lanewatch-ai-button.is-active {
     box-shadow: var(--lift-shadow), 0 0 0 5px rgb(var(--pool-900)), 0 0 25px rgb(var(--accent-500) / 0.48);
-    transform: rotate(-2deg) scale(1.06);
+    transform: scale(1.06);
   }
 }
 
@@ -573,3 +571,9 @@ a.desk-card:active { transform: translateY(1px); }
 .home-tabs button:hover { color: rgb(var(--pool-200)); }
 .home-tabs button[aria-selected="true"] { color: rgb(var(--on-accent)); }
 .home-tabs button[aria-selected="true"]::before { background: rgb(var(--accent-600)); }
+
+/* A session brought back by the up arrow: its row opens from nothing, pushing the cards below it down. */
+.desk-reveal { display: grid; grid-template-rows: 1fr; animation: desk-reveal 0.32s ease-out; }
+.desk-reveal > div { overflow: hidden; min-height: 0; }
+@keyframes desk-reveal { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(-12px); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .desk-reveal { animation: none; } }

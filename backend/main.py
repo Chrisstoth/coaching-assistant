@@ -58,6 +58,7 @@ def _migrate_sessions():
         ("microcycle_id", "INTEGER REFERENCES microcycles(id)"),
         ("session_sequence", "INTEGER"),
         ("cycle_code", "VARCHAR"),
+        ("tags", "JSON"),
         ("created_at",        "TIMESTAMP WITH TIME ZONE DEFAULT NOW()"),
     ]
     with engine.connect() as conn:

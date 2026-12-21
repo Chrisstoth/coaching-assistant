@@ -802,8 +802,15 @@ def guide(db: DBSession, squad: str, on: date) -> Optional[dict]:
             s0 -= 1
         while s1 < plan.weeks - 1 and tl[s1 + 1]["p"] == p:
             s1 += 1
+        m0, m1 = i, i
+        while m0 > 0 and tl[m0 - 1]["macro"] == tl[i]["macro"]:
+            m0 -= 1
+        while m1 < plan.weeks - 1 and tl[m1 + 1]["macro"] == tl[i]["macro"]:
+            m1 += 1
         block = {"name": tl[i]["phase"], "code": tl[i]["code"], "objective": tl[i]["objective"], "n": i - s0 + 1, "of": s1 - s0 + 1,
-                 "next": tl[s1 + 1]["phase"] if s1 + 1 < plan.weeks and tl[s1 + 1]["phase"] != tl[i]["phase"] else None}
+                 "next": tl[s1 + 1]["phase"] if s1 + 1 < plan.weeks and tl[s1 + 1]["phase"] != tl[i]["phase"] else None,
+                 "next_objective": tl[s1 + 1]["objective"] if s1 + 1 < plan.weeks and tl[s1 + 1]["phase"] != tl[i]["phase"] else None,
+                 "macro": tl[i]["macro"], "macro_n": i - m0 + 1, "macro_of": m1 - m0 + 1, "macro_ends": plan.wk_end(m1).isoformat()}
 
     groups = []
     for bid, b in plan.branches.items():
@@ -813,7 +820,12 @@ def guide(db: DBSession, squad: str, on: date) -> Optional[dict]:
         src = plan.copy_of(bid, i)
         own = bool(((b.get("sess") or {}).get(str(i))))
         g = {"id": bid, "name": b.get("name"), "color": b.get("color"), "load": w["load"], "code": w["code"],
-             "same_as": plan.branches[src].get("name") if src and not own else None, "sessions": []}
+             "same_as": plan.branches[src].get("name") if src and not own else None, "sessions": [],
+             # last week, this week and next week, for the snapshot chart
+             "trend": [{"rel": k, "start": plan.timeline(bid)[i + k]["week_start"], "load": plan.timeline(bid)[i + k]["load"],
+                        "code": plan.timeline(bid)[i + k]["code"], "phase": plan.timeline(bid)[i + k]["phase"],
+                        "comps": plan.timeline(bid)[i + k]["comps"]}
+                       for k in (-1, 0, 1) if 0 <= i + k < plan.weeks]}
         if not g["same_as"]:
             members = [pid for pid, sw in on_plan.items() if plan.group_at(sw, i) == bid]
             for occ in plan.occurrences(i):
@@ -828,6 +840,7 @@ def guide(db: DBSession, squad: str, on: date) -> Optional[dict]:
                                  "focus": say(v), "notes": v.get("n") or "", "names": on_it[n]} for n, v in enumerate(t["v"])]
                     versions.append({"who": "everyone else", "focus": say(t), "notes": t.get("n") or "", "names": rest})
                 g["sessions"].append({"label": occ["x"].get("label") or "", "date": occ["d"].isoformat(), "focus": say(t),
+                                      "zones": [{"k": k, "label": label(t[k])} for k in ("a", "b", "c") if t.get(k) is not None],
                                       "notes": t.get("n") or "", "versions": versions,
                                       "cancelled": (occ["d"].isoformat(), occ["x"].get("slot")) in att.cancelled})
         groups.append(g)

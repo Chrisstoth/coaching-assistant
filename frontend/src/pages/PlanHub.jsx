@@ -143,7 +143,7 @@ export default function PlanHub() {
         {[
           { to: '/season', icon: <SeasonIcon />, title: 'Season Planner', text: 'Groups, phases, loads and meets' },
           { to: '/builder/new', icon: <WriteIcon />, title: 'Write a session', text: 'With the staff alongside' },
-          { to: '/sessions', icon: <ListIcon />, title: 'Sessions', text: 'Past and planned, registers' },
+          { to: '/sessions', icon: <ListIcon />, title: 'Sessions', text: 'Find any: written, group, tags' },
           { to: '/calendar', icon: <CalendarIcon />, title: 'Calendar', text: 'The weekly timetable' },
         ].map(d => (
           <Link key={d.to} to={d.to} className="bg-pool-800 rounded-2xl p-4 flex flex-col gap-2 active:bg-pool-700 transition-colors">
@@ -155,11 +155,6 @@ export default function PlanHub() {
           </Link>
         ))}
       </div>
-
-      <Link to="/plan/written" className="flex items-center justify-between text-sm text-pool-300 px-1">
-        <span>Written sessions: see them all, or move one to the right session</span>
-        <span className="text-pool-500">›</span>
-      </Link>
 
       <Link to="/coach-checkins" className="flex items-center justify-between text-sm text-pool-300 px-1">
         <span>Coach check-in: talk through a thought or a change</span>

@@ -265,6 +265,31 @@ TOOLS = [
         },
     },
     {
+        "name": "find_sessions",
+        "description": (
+            "Search every session by what it is, the same filters the Sessions page has. Combine any of: "
+            "written (true = a plan exists, false = nothing written yet), ready, registered, weekday "
+            "(0 Monday ... 6 Sunday) and time ('20:30') for a regular slot such as all Monday PM sessions, "
+            "group (a training group's name), swimmer (a name) for sessions meant for or involving them, "
+            "tag (a session tag such as 'Aerobic', 'Camp', 'Technique'), squad, a date range and free text. "
+            "Newest first. Use for 'what Monday PM sessions have I written', 'sessions for the Girls group', "
+            "'everything with a technique tag'."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "written": {"type": "boolean"}, "ready": {"type": "boolean"}, "registered": {"type": "boolean"},
+                "weekday": {"type": "integer"}, "time": {"type": "string", "description": "Start time HH:MM"},
+                "group": {"type": "string", "description": "A training group's name"},
+                "swimmer": {"type": "string", "description": "A swimmer's name as said"}, "swimmer_id": {"type": "integer"},
+                "tag": {"type": "string"}, "squad": {"type": "string"}, "text": {"type": "string"},
+                "date_from": {"type": "string", "description": "YYYY-MM-DD"}, "date_to": {"type": "string", "description": "YYYY-MM-DD"},
+                "limit": {"type": "integer", "description": "Default 25."},
+            },
+            "required": [],
+        },
+    },
+    {
         "name": "get_attendance",
         "description": (
             "The whole squad's attendance from the registers over recent days: sessions in, "
@@ -506,6 +531,42 @@ def _get_sessions(tool_input: dict, db: DBSession) -> dict:
     }
 
 
+def _find_sessions(tool_input: dict, db: DBSession) -> dict:
+    from backend.services import session_finder
+
+    group_id, swimmer_id, notes = None, tool_input.get("swimmer_id"), []
+    if tool_input.get("group"):
+        want = str(tool_input["group"]).strip().lower()
+        groups = db.query(models.TrainingGroup).filter(models.TrainingGroup.active.is_(True)).all()
+        hit = next((g for g in groups if g.name.lower() == want), None) or next((g for g in groups if want in g.name.lower()), None)
+        if hit:
+            group_id = hit.id
+        else:
+            return {"sessions": [], "note": f"No training group called '{tool_input['group']}'.", "groups": [g.name for g in groups]}
+    if tool_input.get("swimmer") and not swimmer_id:
+        found = match_swimmers(str(tool_input["swimmer"]), db)
+        if len(found) == 1:
+            swimmer_id = found[0].id
+        elif found:
+            return {"several_swimmers_match": [{"id": f.id, "name": f.name} for f in found[:5]], "note": "Ask which, or pick the one the conversation means."}
+        else:
+            return {"sessions": [], "note": f"No swimmer called '{tool_input['swimmer']}'."}
+    def flag(key):
+        value = tool_input.get(key)
+        return value if isinstance(value, bool) else None
+    out = session_finder.find(
+        db, text=str(tool_input.get("text") or ""), date_from=_as_date(tool_input.get("date_from")), date_to=_as_date(tool_input.get("date_to")),
+        squad=str(tool_input.get("squad") or ""), written=flag("written"), ready=flag("ready"), registered=flag("registered"),
+        weekday=tool_input.get("weekday") if isinstance(tool_input.get("weekday"), int) else None, time=str(tool_input.get("time") or ""),
+        group_id=group_id, swimmer_id=swimmer_id, tag=str(tool_input.get("tag") or ""),
+        limit=min(int(tool_input.get("limit") or 25), 60))
+    for row in out["sessions"]:
+        row["day"] = _day(date.fromisoformat(row["date"]))
+    if out["total"] > out["shown"]:
+        out["note"] = f"{out['total']} match; the newest {out['shown']} are shown."
+    return out
+
+
 def _get_attendance(tool_input: dict, db: DBSession) -> dict:
     from backend.services.availability import availability_ranges, counts_on_register
 
@@ -576,6 +637,7 @@ _HANDLERS = {
     "get_meet": _get_meet,
     "get_right_now": _get_right_now,
     "get_sessions": _get_sessions,
+    "find_sessions": _find_sessions,
     "get_attendance": _get_attendance,
     "get_staff_notes": _get_staff_notes,
     "calculate": _calculate,

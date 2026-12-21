@@ -172,6 +172,46 @@ def list_sessions(
     ]
 
 
+def _flag(value: Optional[str]) -> Optional[bool]:
+    return None if value in (None, "", "any") else value in ("1", "true", "yes")
+
+
+@router.get("/find")
+def find_sessions(
+    text: str = "", date_from: Optional[date] = None, date_to: Optional[date] = None, squad: str = "",
+    written: Optional[str] = None, ready: Optional[str] = None, registered: Optional[str] = None,
+    weekday: Optional[int] = None, time: str = "", group_id: Optional[int] = None, swimmer_id: Optional[int] = None,
+    tag: str = "", status: str = "", limit: int = 100, db: DBSession = Depends(get_db),
+):
+    """Sessions filtered by what they are (see services/session_finder.py)."""
+    from backend.services import session_finder
+    return session_finder.find(
+        db, text=text, date_from=date_from, date_to=date_to, squad=squad, written=_flag(written), ready=_flag(ready),
+        registered=_flag(registered), weekday=weekday, time=time, group_id=group_id, swimmer_id=swimmer_id,
+        tag=tag, status=status, limit=limit)
+
+
+@router.get("/find/options")
+def find_options(db: DBSession = Depends(get_db)):
+    from backend.services import session_finder
+    return session_finder.facets(db)
+
+
+class TagsBody(BaseModel):
+    tags: list[str]
+
+
+@router.put("/{session_id}/tags")
+def set_tags(session_id: int, body: TagsBody, db: DBSession = Depends(get_db)):
+    from backend.services import session_finder
+    s = db.get(models.Session, session_id)
+    if not s:
+        raise HTTPException(status_code=404, detail="Session not found")
+    s.tags = session_finder.clean_tags(body.tags)
+    db.commit()
+    return {"id": s.id, "own_tags": s.tags, "tags": session_finder.all_tags(s)}
+
+
 def _replace_session_plan(body: SessionCreate, meaningful_groups: dict, db: DBSession) -> dict:
     """Overwrite the plan on an existing session the coach chose to replace."""
     session = db.query(models.Session).filter(

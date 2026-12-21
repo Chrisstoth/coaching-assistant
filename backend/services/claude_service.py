@@ -72,8 +72,9 @@ def ai_operation_scope(operation_id: int):
         _active_ai_operation_id.reset(token)
 
 
-MODEL = os.getenv("ANTHROPIC_PRIMARY_MODEL", "claude-sonnet-5")
-FAST_MODEL = os.getenv("ANTHROPIC_FAST_MODEL", "claude-haiku-4-5-20251001")
+MODEL = os.getenv("ANTHROPIC_PRIMARY_MODEL", "claude-sonnet-5-5")
+FAST_MODEL = os.getenv("ANTHROPIC_FAST_MODEL", "claude-haiku-5-5")
+FAST_EFFORT = os.getenv("ANTHROPIC_FAST_EFFORT", "low")
 PRIMARY_EFFORT = os.getenv("ANTHROPIC_EFFORT", "medium")
 PLANNING_EFFORT = os.getenv("ANTHROPIC_PLANNING_EFFORT", "high")
 TRANSCRIPTION_MODEL = os.getenv("OPENAI_TRANSCRIPTION_MODEL", "gpt-4o-mini-transcribe")
@@ -83,16 +84,27 @@ COACHING_CONTEXT_CHAR_LIMIT = max(
 )
 
 _MODEL_PRICES_PER_MTOK = {
-    # Sonnet 5 launched at an introductory $2/$10 that ran to 31 Aug 2026;
-    # standard rates apply from 1 Sep 2026. Holding the intro price here made
-    # every logged cost read about 18% under what was actually being spent.
-    "claude-sonnet-5": (3.0, 15.0),
+    # (input, output) in dollars per million tokens. Sonnet 5.5 and Haiku 5.5
+    # are the live models; older ids stay so past usage rows still price.
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
     "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.0, 5.0),
     "claude-haiku-4-5-20251001": (1.0, 5.0),
     "gpt-4o-mini-transcribe": (1.25, 5.0),
     "gpt-4o-mini-tts": (0.6, 12.0),
 }
+# Cache reads cost a fraction of the input price; Sonnet 5.5 halved it to 5%.
+_CACHE_READ_FRACTION = {"claude-sonnet-5-5": 0.05}
+
+
+def _default_effort(selected_model, kwargs, effort):
+    """Set the effort level for the models that take one."""
+    if selected_model == MODEL and selected_model.startswith("claude-sonnet-5"):
+        kwargs.setdefault("output_config", {"effort": effort or PRIMARY_EFFORT})
+    elif selected_model == FAST_MODEL and selected_model.startswith("claude-haiku-5"):
+        kwargs.setdefault("output_config", {"effort": FAST_EFFORT})
 
 
 def _usage_value(usage, name: str) -> int:
@@ -107,7 +119,7 @@ def record_ai_usage(provider: str, model: str, operation: str, *, input_tokens=0
     estimated_cost = (
         input_tokens * input_price
         + output_tokens * output_price
-        + cache_read_tokens * input_price * 0.1
+        + cache_read_tokens * input_price * _CACHE_READ_FRACTION.get(model, 0.1)
         + cache_write_tokens * input_price * 1.25
     ) / 1_000_000
     try:
@@ -155,8 +167,7 @@ def create_message(*, model: Optional[str] = None, operation: Optional[str] = No
         except Exception:
             # Operational visibility must never block the AI response itself.
             tracked_operation_id = None
-    if selected_model == MODEL and selected_model.startswith("claude-sonnet-5"):
-        kwargs.setdefault("output_config", {"effort": effort or PRIMARY_EFFORT})
+    _default_effort(selected_model, kwargs, effort)
     try:
         response = _get_raw_client().messages.create(model=selected_model, **kwargs)
     except Exception as exc:
@@ -183,8 +194,7 @@ def stream_message_text(*, model: Optional[str] = None, operation: str,
     Usage is recorded once the reply is complete, as for any other call.
     """
     selected_model = model or MODEL
-    if selected_model == MODEL and selected_model.startswith("claude-sonnet-5"):
-        kwargs.setdefault("output_config", {"effort": effort or PRIMARY_EFFORT})
+    _default_effort(selected_model, kwargs, effort)
     with _get_raw_client().messages.stream(model=selected_model, **kwargs) as stream:
         for text in stream.text_stream:
             yield text
@@ -207,8 +217,7 @@ def stream_message(*, model: Optional[str] = None, operation: str, effort: Optio
     ``on_text`` as it is written. Returns the whole message, tool calls and
     all, so a tool loop carries on as usual."""
     selected_model = model or MODEL
-    if selected_model == MODEL and selected_model.startswith("claude-sonnet-5"):
-        kwargs.setdefault("output_config", {"effort": effort or PRIMARY_EFFORT})
+    _default_effort(selected_model, kwargs, effort)
     with _get_raw_client().messages.stream(model=selected_model, **kwargs) as stream:
         for text in stream.text_stream:
             on_text(text)

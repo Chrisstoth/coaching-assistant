@@ -39,8 +39,8 @@ function Chart({ rows }) {
   const span = win.to - win.from
   const { lo, hi } = useMemo(() => timeRange(rows, win), [rows, win])
   const x = at => PAD.l + ((at - win.from) / span) * (W - PAD.l - PAD.r)
-  // Faster (smaller) is higher, so an improving swimmer climbs.
-  const y = s => PAD.t + ((s - lo) / (hi - lo)) * (H - PAD.t - PAD.b)
+  // A plain axis: the lowest time at the bottom, the highest at the top.
+  const y = s => PAD.t + ((hi - s) / (hi - lo)) * (H - PAD.t - PAD.b)
 
   const apply = next => setWin(clampWindow(next, rows))
   const zoom = (factor, centre = (win.from + win.to) / 2) => {
@@ -167,7 +167,7 @@ function Chart({ rows }) {
               onClick={() => !drag.current?.moved && setPick(pick === r.id ? null : r.id)} style={{ cursor: 'pointer' }} />
           ))}
         </g>
-        <text x={PAD.l} y={8} fontSize="7.5" fill="rgb(var(--pool-500))">faster ↑</text>
+        <text x={PAD.l} y={8} fontSize="7.5" fill="rgb(var(--pool-500))">slower ↑</text>
       </svg>
 
       <div className="min-h-[2.25rem] text-xs text-pool-300">

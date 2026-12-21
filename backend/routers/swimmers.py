@@ -1208,7 +1208,7 @@ def generate_readiness(swimmer_id: int, db: DBSession = Depends(get_db)):
         swimmer_id=swimmer.id,
         analysis_type="readiness",
         content=_json.dumps(assessment),
-        model_used="claude-sonnet-4-6",
+        model_used=claude_service.MODEL,
     ))
     db.commit()
     return assessment
