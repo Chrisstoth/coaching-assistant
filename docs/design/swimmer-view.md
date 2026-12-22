@@ -289,10 +289,62 @@ away, shows in that swimmer's view once it's marked Ready.
 - **Message check (no AI):** phone numbers, emails, links, social handles,
   messaging apps and phrases like "message me" or "between us". Held text is
   kept for the swimmer, marked, and never shown to the coach.
+- **Session Builder sessions:** the sheet is built from the builder's set blocks
+  for each group. The aims (the coach's intent) and notes blocks are left off.
+  Block names come through as headings, so a name like "Pull 400" is never read
+  as a set.
+- **Coach preview:** "See what {name} sees" on the coach's card opens that
+  swimmer's side in a new tab, read-only, for two hours. It works for any
+  swimmer, before the pilot switch is on, and with no rules step. It can't add
+  or change goals, and held text stays hidden. The token is kept for that tab
+  only, so it never replaces a swimmer's sign-in on a shared phone.
 - **Code:** backend/routers/me.py, backend/routers/swimmer_access.py,
   backend/services/swimmer_side.py; frontend/src/pages/swimmer/, swimmerApi.js,
   swimmerView.js, components/SwimmerAccessCard.jsx. A test fails if anything
   else in the backend reads the swimmer-side tables.
+
+## Notes on the sheet and trackers (agreed 2026-12-22)
+
+- **Notes on a line or block.** A swimmer taps a line or a block of their sheet
+  and adds a note. With no sharing agreement, notes are the swimmer's alone.
+  Shared notes show read-only on the coach's swimmer page, after the message
+  check, like goal updates. The coach can't reply.
+- **Trackers are the swimmer's own.** Each swimmer tracks whatever they want.
+  They make a tracker with a name and a kind: a time, a number, a 1–10 scale,
+  yes/no, or words. Times held, effort (1–10) and strokes per length come ready
+  to use. A note on a line can log a value for any tracker, and each tracker
+  has its own chart. Notes on the same set in other weeks (matched by reps,
+  distance, send-off and zone) show side by side.
+- **AI comes later, and it's the swimmer's own.** The pilot has no AI, so it
+  tracks the numbers the swimmer logs. From step 6, the swimmer's own worker
+  (opt-in, paid from their credit) reads their notes, suggests trackers ("you've
+  mentioned your shoulder four times") and fills values in from their words.
+  The coach's agents never read swimmer notes, shared or not.
+
+## Sharing agreements (agreed 2026-12-22)
+
+One general rule for anything a swimmer might share with their coach: notes,
+trackers, goal updates and, later, debriefs. Each has its own on/off, and every
+agreement records who agreed and when, so the welfare officer can see exactly
+what was agreed for any swimmer.
+
+- **18 and over:** the swimmer turns sharing on in their settings, and the
+  coach accepts it.
+- **13–17:** the swimmer opts in, a parent consents and the coach accepts. All
+  three are needed: a parent can't send a teenager's private notes to the coach.
+- **Under 13:** parent login only, so the parent opts in and the coach accepts.
+- **The coach accepting is deliberate.** It means the coach takes on reading
+  what's shared (a sore shoulder, a worry), so it's never switched on for them.
+- **Parents see what's shared.** For under-18s, the parent can read everything
+  shared with the coach. There is no private channel between a coach and a
+  child.
+- **Anyone can stop it, straight away:** the swimmer, the parent or the coach.
+  Anything already shared stays with the coach, since they may have acted on
+  it. Nothing new is shared.
+- **A single note can stay private.** With sharing on, notes go to the coach by
+  default. The swimmer can mark any one "just for me".
+- **Pilot:** 18+ only, so the swimmer and the coach agree. The parent part comes
+  with parent logins.
 
 ## Build order
 

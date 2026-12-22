@@ -3,14 +3,22 @@
 const BASE = '/api'
 const TOKEN_KEY = 'lanewatch_swimmer_token'
 const INVITE_KEY = 'lanewatch_swimmer_invite'
+// The coach's read-only preview of one swimmer: this tab only, never kept on the phone.
+const PREVIEW_KEY = 'lanewatch_swimmer_preview'
 
 export const RULES_VERSION = 'pilot-1'
 
-export const getSwimmerToken = () => localStorage.getItem(TOKEN_KEY)
+export const isPreview = () => Boolean(sessionStorage.getItem(PREVIEW_KEY))
+export const startPreview = token => sessionStorage.setItem(PREVIEW_KEY, token)
+export const getSwimmerToken = () => sessionStorage.getItem(PREVIEW_KEY) || localStorage.getItem(TOKEN_KEY)
 export const getInvite = () => localStorage.getItem(INVITE_KEY)
 export const setInvite = invite => localStorage.setItem(INVITE_KEY, invite)
 
 export function signOut({ forget = false } = {}) {
+  if (isPreview()) {
+    sessionStorage.removeItem(PREVIEW_KEY)
+    return
+  }
   localStorage.removeItem(TOKEN_KEY)
   if (forget) localStorage.removeItem(INVITE_KEY)
 }

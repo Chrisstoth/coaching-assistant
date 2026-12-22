@@ -4,6 +4,7 @@ The pilot is for swimmers aged 18 and over, with no AI and nothing to pay for.
 Everything a swimmer is sent is built from an allow-list here, so a field added
 to a coach-side model stays hidden from swimmers until it is added on purpose.
 """
+import copy
 import hashlib
 import hmac
 import os
@@ -13,6 +14,7 @@ from datetime import date
 from typing import Optional
 
 from backend import models
+from backend.services import session_notation as N
 
 MIN_AGE = 18
 RULES_VERSION = "pilot-1"
@@ -132,14 +134,43 @@ def session_visible(session: models.Session, swimmer: models.Swimmer, today: dat
 
 
 def _sets(value):
+    """Typed or imported sets: the lines, and an import's parsed rows."""
     if isinstance(value, dict):
-        return {"raw": value.get("raw")} if "raw" in value else None
+        kept = {k: value[k] for k in ("raw", "items") if value.get(k)}
+        return kept or None
     return value
+
+
+def builder_sets(builder: Optional[dict]) -> dict:
+    """A Session Builder session's sets for each group, as lines the sheet reads. Only
+    the set blocks: the aims (the coach's intent) and notes blocks are left off."""
+    if not isinstance(builder, dict):
+        return {}
+    try:
+        b = N.normalize_session(copy.deepcopy(builder))
+        system = b.get("effSys") or N.DEFAULT_SYS
+        out = {}
+        for number, g in enumerate(N.session_groups(b), start=1):
+            gid = g.get("id")
+            part = N.session_for_group(b, gid) if gid is not None else b
+            lines = []
+            for block in part.get("blocks") or []:
+                if block.get("kind") == "notes":
+                    continue
+                if lines:
+                    lines.append("")
+                lines.append({"heading": (block.get("name") or "Set").strip()})
+                lines.extend(N.items_to_text(block.get("items"), 0, system))
+            out[number] = lines
+        return out
+    except Exception:  # noqa: BLE001 - an odd builder session shows its zone totals rather than failing
+        return {}
 
 
 def session_sheet(session: models.Session, groups: list) -> dict:
     """The session as the swimmer may see it: the sheet without the coach's intent,
     notes, individual changes for named swimmers, or who is in which group."""
+    written = builder_sets(session.builder)
     return {
         "id": session.id,
         "date": str(session.date),
@@ -156,7 +187,7 @@ def session_sheet(session: models.Session, groups: list) -> dict:
             {
                 "group_number": g.group_number,
                 "description": g.description,
-                "sets": _sets(g.sets),
+                "sets": {"raw": written[g.group_number]} if g.group_number in written else _sets(g.sets),
                 "volume_breakdown": g.volume_breakdown,
                 "sub_groups": [
                     {"label": sg.label, "aim": sg.aim, "sets": _sets(sg.sets), "volume_breakdown": sg.volume_breakdown}

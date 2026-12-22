@@ -15,7 +15,6 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
   useEffect(() => { setLink(''); load() }, [swimmerId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!state) return error ? <p className="text-sm text-red-400">{error}</p> : null
-  if (!state.pilot_on && !state.access && !state.own_goals.length) return null
 
   const invite = async () => {
     if (state.access && !window.confirm(`Make a new link for ${firstName}? Their current one stops working.`)) return
@@ -34,6 +33,20 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
     load()
   }
   const copy = () => navigator.clipboard?.writeText(link).then(() => setCopied(true))
+  const preview = async () => {
+    setError('')
+    // Open the tab straight from the tap, or phones block it as a pop-up
+    const tab = window.open('', '_blank')
+    try {
+      const { token } = await api.previewSwimmer(swimmerId)
+      const url = `${window.location.origin}/me/preview#${token}`
+      if (tab) tab.location.href = url
+      else window.location.href = url
+    } catch (err) {
+      tab?.close()
+      setError(err.message)
+    }
+  }
 
   const a = state.access
   return (
@@ -74,6 +87,7 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
         </div>
       )}
       {!state.pilot_on && <p className="text-xs text-pool-400">The swimmer side is switched off on the server.</p>}
+      <button type="button" onClick={preview} className="desk-btn w-full">See what {firstName} sees</button>
 
       {state.own_goals.length > 0 && (
         <div className="space-y-2 pt-2 border-t border-pool-700">

@@ -165,6 +165,7 @@ export function sharedWarmCool(groups) {
   const none = { warm: [], cool: [], groups: list }
   if (list.length < 2 || list.some(g => Array.isArray(g?.sets?.items) && g.sets.items.length)) return none
   const lines = list.map(g => groupSets(g))
+  if (lines.some(ls => ls.some(l => typeof l !== 'string'))) return none   // block headings: the sheet as written
   const leading = lines.map(ls => { const out = []; for (const l of ls) { if (WARM_LINE.test(l)) out.push(l); else break } return out })
   const trailing = lines.map(ls => { const out = []; for (const l of [...ls].reverse()) { if (COOL_LINE.test(l)) out.unshift(l); else break } return out })
   const same = (a, b) => a.length === b.length && a.every((l, i) => l.trim() === b[i].trim())

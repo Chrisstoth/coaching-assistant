@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { LaneWatchWordmark } from '../../components/LaneWatchBrand'
-import { getInvite, getSwimmerToken, me, setInvite, signIn, signOut } from '../../swimmerApi'
+import { getInvite, getSwimmerToken, isPreview, me, setInvite, signIn, signOut, startPreview } from '../../swimmerApi'
 import { Card, useMine } from './ui'
 import SwimmerHome from './SwimmerHome'
 import SwimmerSessions from './SwimmerSessions'
@@ -18,6 +18,7 @@ export default function SwimmerApp() {
     <div className="min-h-screen max-w-lg mx-auto flex flex-col">
       <Routes>
         <Route path="/me/join" element={<Join />} />
+        <Route path="/me/preview" element={<Preview />} />
         <Route path="/me/sign-in" element={<SignIn />} />
         <Route path="/me/rules" element={<Signed><Rules /></Signed>} />
         <Route path="/me/*" element={<Signed><Shell /></Signed>} />
@@ -28,6 +29,25 @@ export default function SwimmerApp() {
 
 function Signed({ children }) {
   return getSwimmerToken() ? children : <Navigate to="/me/sign-in" replace />
+}
+
+/** The coach's "See what they see" opens /me/preview#<token> in a new tab. */
+function Preview() {
+  const token = window.location.hash.slice(1)
+  if (token) {
+    startPreview(token)
+    window.history.replaceState(null, '', '/me/preview')
+  }
+  if (!isPreview()) {
+    return (
+      <Centre>
+        <Card title="Preview ended">
+          <p className="text-sm text-pool-200">A preview lasts two hours. Open it again from the swimmer&apos;s page in LaneWatch.</p>
+        </Card>
+      </Centre>
+    )
+  }
+  return <Navigate to="/me" replace />
 }
 
 /** The coach's link ends #<invite>: kept on this phone, then the PIN is set. */
@@ -184,15 +204,30 @@ function Shell() {
 
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
 
-  const leave = () => { signOut(); navigate('/me/sign-in', { replace: true }) }
+  const preview = isPreview()
+  const leave = () => {
+    signOut()
+    if (preview) {
+      window.close()
+      navigate('/me/preview', { replace: true })
+    } else {
+      navigate('/me/sign-in', { replace: true })
+    }
+  }
 
   return (
     <>
+      {preview && (
+        <div className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-accent-600 px-4 py-1 text-xs font-semibold text-on-accent">
+          <span>Coach preview{status?.first_name ? ` of ${status.first_name}` : ''} · read-only</span>
+          <button type="button" onClick={leave} className="inline-flex items-center justify-center underline">Close</button>
+        </div>
+      )}
       <header className="flex items-center justify-between px-4 pt-4 pb-2">
         <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">LaneWatch · Swimmer</span>
         <span className="flex shrink-0 items-center gap-3 text-xs whitespace-nowrap">
           <NavLink to="/me/rules" className="inline-flex items-center justify-center text-pool-400 underline">Rules</NavLink>
-          <button type="button" onClick={leave} className="inline-flex items-center justify-center text-pool-400 underline">Sign out</button>
+          {!preview && <button type="button" onClick={leave} className="inline-flex items-center justify-center text-pool-400 underline">Sign out</button>}
         </span>
       </header>
       <main className="flex-1 px-4 pt-2 pb-28 space-y-4">

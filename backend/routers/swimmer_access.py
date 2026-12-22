@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session as DBSession
 
 from backend import models
+from backend.auth_dep import preview_token
 from backend.database import get_db
 from backend.routers.me import own_goals
 from backend.services import swimmer_side as side
@@ -71,6 +72,14 @@ def invite(swimmer_id: int, db: DBSession = Depends(get_db)):
     db.add(models.SwimmerAccess(swimmer_id=swimmer_id, invite_hash=hashed))
     db.commit()
     return {"invite": raw}
+
+
+@router.post("/{swimmer_id}/preview")
+def preview(swimmer_id: int, db: DBSession = Depends(get_db)):
+    """A read-only look at this swimmer's side, as they'd see it, for the coach to check.
+    Lasts two hours; it can't change anything or see goal text held back."""
+    _swimmer(db, swimmer_id)
+    return {"token": preview_token(swimmer_id)}
 
 
 @router.post("/{swimmer_id}/revoke")

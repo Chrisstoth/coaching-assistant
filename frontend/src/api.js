@@ -799,6 +799,7 @@ export const api = {
   getSwimmerAccess: (id) => request('GET', `/swimmer-access/${id}`),
   inviteSwimmer: (id) => request('POST', `/swimmer-access/${id}/invite`),
   revokeSwimmerAccess: (id) => request('POST', `/swimmer-access/${id}/revoke`),
+  previewSwimmer: (id) => request('POST', `/swimmer-access/${id}/preview`),
   getSessionsAwaitingDebrief: () => request('GET', '/dashboard/sessions-awaiting-debrief'),
   skipSessionDebrief: (sessionId) => request('POST', `/dashboard/sessions-awaiting-debrief/${sessionId}/skip`),
   retryAIOperation: (id) => request('POST', `/ai-operations/${id}/retry`),

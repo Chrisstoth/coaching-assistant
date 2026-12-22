@@ -386,9 +386,17 @@ export function setRows(sets, zones = []) {
     : typeof sets.raw === 'string' ? sets.raw.split('\n')
     : []
   return lines
-    .flatMap(line => String(line ?? '').split('\n'))
-    .flatMap(splitCompoundLine)
-    .map(line => parseSetLine(line, zones))
+    .flatMap(line => {
+      // A block's name sent as { heading } is shown as it is, never read as a set
+      if (line && typeof line === 'object' && typeof line.heading === 'string') {
+        const text = clean(line.heading)
+        return text ? [{
+          kind: 'heading', depth: 0, repetitions: null, distance: null, dose: '', label: '',
+          description: text, interval: null, effort: null, totalMetres: null,
+        }] : []
+      }
+      return String(line ?? '').split('\n').flatMap(splitCompoundLine).map(l => parseSetLine(l, zones))
+    })
     .filter(Boolean)
 }
 

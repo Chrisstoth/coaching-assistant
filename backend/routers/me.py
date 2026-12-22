@@ -89,14 +89,20 @@ def sign_in(body: SignIn, db: DBSession = Depends(get_db)):
 
 
 class Me:
-    def __init__(self, access: models.SwimmerAccess, swimmer: models.Swimmer):
+    def __init__(self, access: Optional[models.SwimmerAccess], swimmer: models.Swimmer, preview: bool = False):
         self.access = access
         self.swimmer = swimmer
+        self.preview = preview      # the coach looking, read-only: no access row, no rules, no writes
 
 
 def current(claims: dict = Depends(swimmer_claims), db: DBSession = Depends(get_db)) -> Me:
     """The signed-in swimmer, checked against the database on every request so a
     revoked link stops working straight away."""
+    if claims.get("preview"):
+        swimmer = db.get(models.Swimmer, int(claims["swimmer_id"]))
+        if not swimmer:
+            raise HTTPException(401, "This preview no longer works.")
+        return Me(None, swimmer, preview=True)
     if not side.pilot_enabled():
         raise HTTPException(503, "The swimmer side is switched off.")
     access = db.get(models.SwimmerAccess, int(claims["access_id"]))
@@ -122,8 +128,15 @@ def _rules_accepted(db: DBSession, access_id: int) -> bool:
 
 
 def ready(me: Me = Depends(current), db: DBSession = Depends(get_db)) -> Me:
-    if not _rules_accepted(db, me.access.id):
+    if not me.preview and not _rules_accepted(db, me.access.id):
         raise HTTPException(403, "rules")
+    return me
+
+
+def writer(me: Me = Depends(ready)) -> Me:
+    """Changes are the swimmer's own: the coach's preview can look but not touch."""
+    if me.preview:
+        raise HTTPException(403, "This is the coach's preview: it's read-only.")
     return me
 
 
@@ -133,7 +146,8 @@ def status(me: Me = Depends(current), db: DBSession = Depends(get_db)):
         "first_name": (me.swimmer.name or "").split(" ")[0],
         "squad": me.swimmer.squad,
         "rules_version": side.RULES_VERSION,
-        "rules_accepted": _rules_accepted(db, me.access.id),
+        "rules_accepted": me.preview or _rules_accepted(db, me.access.id),
+        "preview": me.preview,
     }
 
 
@@ -143,6 +157,8 @@ class Accept(BaseModel):
 
 @router.post("/rules/accept")
 def accept_rules(body: Accept, me: Me = Depends(current), db: DBSession = Depends(get_db)):
+    if me.preview:
+        return {"ok": True}
     if body.version != side.RULES_VERSION:
         raise HTTPException(409, "The rules have changed: read them again.")
     if not _rules_accepted(db, me.access.id):
@@ -417,7 +433,7 @@ def own_goals(db: DBSession, swimmer_id: int, include_held: bool) -> list:
 def goals(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
     coach = db.query(models.SwimmerTarget).filter(models.SwimmerTarget.swimmer_id == me.swimmer.id).order_by(
         models.SwimmerTarget.achieved, models.SwimmerTarget.deadline, models.SwimmerTarget.id).all()
-    return {"coach_goals": [_coach_goal(t) for t in coach], "own_goals": own_goals(db, me.swimmer.id, True)}
+    return {"coach_goals": [_coach_goal(t) for t in coach], "own_goals": own_goals(db, me.swimmer.id, not me.preview)}
 
 
 class NewGoal(BaseModel):
@@ -434,7 +450,7 @@ def _clean(text: Optional[str], limit: int) -> Optional[str]:
 
 
 @router.post("/goals")
-def add_goal(body: NewGoal, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+def add_goal(body: NewGoal, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
     label = _clean(body.label, side.LABEL_LIMIT)
     if not label:
         raise HTTPException(422, "Write the goal first.")
@@ -451,7 +467,7 @@ class GoalChange(BaseModel):
 
 
 @router.patch("/goals/{goal_id}")
-def change_goal(goal_id: int, body: GoalChange, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+def change_goal(goal_id: int, body: GoalChange, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
     g = db.get(models.SwimmerOwnGoal, goal_id)
     if not g or g.swimmer_id != me.swimmer.id:
         raise HTTPException(404, "Goal not found")
@@ -469,7 +485,7 @@ class NewUpdate(BaseModel):
 
 
 @router.post("/goals/{goal_id}/updates")
-def add_update(goal_id: int, body: NewUpdate, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+def add_update(goal_id: int, body: NewUpdate, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
     g = db.get(models.SwimmerOwnGoal, goal_id)
     if not g or g.swimmer_id != me.swimmer.id:
         raise HTTPException(404, "Goal not found")

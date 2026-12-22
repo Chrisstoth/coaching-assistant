@@ -3,6 +3,7 @@ import os, time, jwt
 
 SECRET = os.getenv("SECRET_KEY", "dev-secret-please-change")
 SWIMMER_TOKEN_TTL = 86400 * 30
+PREVIEW_TOKEN_TTL = 3600 * 2
 
 
 def _decode(authorization: str) -> dict:
@@ -33,9 +34,20 @@ def swimmer_token(swimmer_id: int, access_id: int) -> str:
     )
 
 
+def preview_token(swimmer_id: int) -> str:
+    """The coach looking at one swimmer's side, read-only, for a couple of hours."""
+    now = int(time.time())
+    return jwt.encode(
+        {"role": "swimmer", "swimmer_id": swimmer_id, "preview": True, "iat": now, "exp": now + PREVIEW_TOKEN_TTL},
+        SECRET,
+        algorithm="HS256",
+    )
+
+
 def swimmer_claims(authorization: str = Header(None)) -> dict:
-    """The swimmer side. Only a swimmer's token gets in; the access row is checked by the caller."""
+    """The swimmer side. Only a swimmer's token (or the coach's preview of one) gets in;
+    the access row is checked by the caller."""
     claims = _decode(authorization)
-    if claims.get("role") != "swimmer" or not claims.get("access_id") or not claims.get("swimmer_id"):
+    if claims.get("role") != "swimmer" or not claims.get("swimmer_id") or not (claims.get("access_id") or claims.get("preview")):
         raise HTTPException(status_code=401, detail="Sign in with your swimmer link")
     return claims

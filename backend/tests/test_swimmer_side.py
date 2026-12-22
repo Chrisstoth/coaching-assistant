@@ -185,6 +185,45 @@ class SwimmerSideTests(unittest.TestCase):
         self.assertIn(str(TODAY + timedelta(days=1)), days)                    # Ready
         self.assertNotIn(str(TODAY + timedelta(days=2)), days)                 # not Ready yet
 
+    def test_a_session_builder_session_shows_its_sets(self):
+        from backend.services import session_notation as N
+        builder = {"aims": ["Test their resilience"], "blocks": [
+            {"name": "Main", "groups": [], "items": N.parse_text("4x100 Free @1:30")},
+            {"kind": "notes", "name": "Notes", "text": "Kit Young: easy on the shoulder"},
+        ]}
+        s = models.Session(id=999, date=TODAY, squad="Test Squad", builder=builder, coach_intent="Test their resilience")
+        g = models.SessionGroup(group_number=1, sets={"builder": True, "text": "whole text, aims and notes included"},
+                                volume_breakdown={"aerobic": 400})
+        sheet = side.session_sheet(s, [g])
+        lines = sheet["groups"][0]["sets"]["raw"]
+        self.assertEqual(lines[0], {"heading": "Main"})
+        self.assertIn("4x100", lines[1])
+        for hidden in ("resilience", "shoulder", "whole text"):
+            self.assertNotIn(hidden, str(sheet))
+        # Typed and imported sets keep their lines and parsed rows
+        self.assertEqual(side._sets({"raw": "4x100", "items": [{"a": 1}], "other": 1}), {"raw": "4x100", "items": [{"a": 1}]})
+
+    def test_the_coach_can_preview_a_swimmer_read_only(self):
+        _, h = self.signed_in()
+        goal = self.http.post("/me/goals", json={"label": "Hold 1:10s"}, headers=h).json()["goal"]
+        self.http.post(f"/me/goals/{goal['id']}/updates", json={"rating": 4, "text": "text me 07700 900123"}, headers=h)
+        self.assertEqual(self.http.post(f"/swimmer-access/{self.adult}/preview").status_code, 401)    # coaches only
+        token = self.http.post(f"/swimmer-access/{self.adult}/preview", headers=self.coach).json()["token"]
+        p = {"Authorization": f"Bearer {token}"}
+        status = self.http.get("/me/status", headers=p).json()
+        self.assertEqual((status["first_name"], status["preview"], status["rules_accepted"]), ("Sam", True, True))
+        for path in ("/me/home", "/me/sessions", "/me/plan", "/me/load?weeks=2", "/me/times"):
+            self.assertEqual(self.http.get(path, headers=p).status_code, 200, path)
+        self.assertNotIn("07700", str(self.http.get("/me/goals", headers=p).json()))                # held text stays hidden
+        self.assertEqual(self.http.post("/me/goals", json={"label": "x"}, headers=p).status_code, 403)
+        self.assertEqual(self.http.patch(f"/me/goals/{goal['id']}", json={"status": "dropped"}, headers=p).status_code, 403)
+        self.assertEqual(self.http.post(f"/me/goals/{goal['id']}/updates", json={"rating": 1}, headers=p).status_code, 403)
+        self.assertEqual(self.http.get("/swimmers", headers=p).status_code, 403)                       # not a coach token
+        # Previewing works for anyone, and before the pilot is switched on
+        with mock.patch.dict(os.environ, {"SWIMMER_VIEW_PILOT": ""}):
+            young = self.http.post(f"/swimmer-access/{self.young}/preview", headers=self.coach).json()["token"]
+            self.assertEqual(self.http.get("/me/home", headers={"Authorization": f"Bearer {young}"}).status_code, 200)
+
     def test_goals_two_lists_and_updates(self):
         _, h = self.signed_in()
         g = self.http.get("/me/goals", headers=h).json()
