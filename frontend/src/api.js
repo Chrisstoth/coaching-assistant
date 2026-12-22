@@ -726,6 +726,8 @@ export const api = {
   createGoal: (data) => request('POST', '/goals', data),
   updateGoal: (id, data) => request('PATCH', `/goals/${id}`, data),
   deleteGoal: (id) => request('DELETE', `/goals/${id}`),
+  addGoalUpdate: (id, data) => request('POST', `/goals/${id}/updates`, data),
+  deleteGoalUpdate: (id) => request('DELETE', `/goals/updates/${id}`),
 
   // Target sets: training target times worked out from PBs
   getTargetSets: () => request('GET', '/target-sets'),

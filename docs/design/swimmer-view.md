@@ -505,6 +505,14 @@ welfare parts left out. Everything from step 4 on comes after the pilot.**
   the races to rate (plan execution, feel, energy before and after, attitude,
   pre-race nerves), with words. Ratings start blank and only the ones set are
   saved. Stored as notes with `ratings`, so the sharing agreement covers them.
+- **Coach's swimmer page, goals.** The coach's goals (`swimmer_targets`, still the one
+  list the Season Planner and athlete plan use) are split into a Training goals board
+  on the Training tab and a Racing goals board on the Racing tab. They're laid out like
+  the swimmer's board: the coach's latest 1-5 read, the weeks as a line, and an update
+  right there (`swimmer_target_progress`, coach-side). `kind` is training or racing;
+  when unset, an event or meet makes it racing. Under each board are the swimmer's own
+  goals of that kind, read-only. The swimmer's goal pages show the coach's goals split
+  the same way.
 - **Times** (shared with the coach): Time / WA points and the time frame are
   dropdowns. The help text is gone from the chart, and the swim table is ten
   rows high and scrolls. Split bias has distance, stroke and pool dropdowns on

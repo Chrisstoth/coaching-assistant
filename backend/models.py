@@ -812,11 +812,29 @@ class SwimmerTarget(Base):
     deadline = Column(Date, nullable=True)
     achieved = Column(Boolean, default=False)
     achieved_date = Column(Date, nullable=True)
+    # training / racing; unset = worked out (an event or a meet makes it racing)
+    kind = Column(String, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     swimmer = relationship("Swimmer", back_populates="targets")
     meet = relationship("Meet")
+    progress = relationship("SwimmerTargetProgress", back_populates="target", cascade="all, delete-orphan",
+                            order_by="SwimmerTargetProgress.id.desc()")
+
+
+class SwimmerTargetProgress(Base):
+    """The coach's read on how close a swimmer is to one of the coach's goals for them:
+    a 1-5 rating and a few words, dated. Coach-side only, like the goal itself."""
+    __tablename__ = "swimmer_target_progress"
+
+    id = Column(Integer, primary_key=True, index=True)
+    target_id = Column(Integer, ForeignKey("swimmer_targets.id", ondelete="CASCADE"), nullable=False, index=True)
+    rating = Column(Integer, nullable=False)                     # 1 = not yet ... 5 = there
+    text = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    target = relationship("SwimmerTarget", back_populates="progress")
 
 
 class TargetSet(Base):

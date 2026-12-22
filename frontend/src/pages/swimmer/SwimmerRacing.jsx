@@ -136,7 +136,7 @@ export function RacingGoals() {
         <>
           <GoalsBoard goals={data.own_goals.filter(g => g.kind === 'racing' || g.kind === 'meet')} kind="racing"
             title="My racing goals" onChanged={reload} placeholder="e.g. 100 Free under 58.5 SC by the Winter Open" />
-          <CoachGoals goals={data.coach_goals} />
+          <CoachGoals goals={data.coach_goals.filter(g => g.kind === 'racing')} />
         </>
       )}
     </>

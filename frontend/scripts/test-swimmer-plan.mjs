@@ -71,6 +71,7 @@ assert.match(panel, /GoalsCard/, 'A draft plan edits the goals in place.')
 for (const method of ['getGoals', 'createGoal', 'updateGoal', 'deleteGoal']) {
   assert.match(api, new RegExp(`${method}:`), `api.${method} must exist.`)
 }
-assert.match(detail, /<GoalsCard/, "The swimmer's page has the goals.")
+assert.match(detail, /<GoalBoard[^>]*kind="training"/, "The swimmer's page has the training goals.")
+assert.match(detail, /<GoalBoard[^>]*kind="racing"/, "The swimmer's page has the racing goals.")
 
 console.log('Swimmer plan checks passed')

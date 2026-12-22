@@ -92,28 +92,9 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
       <SharingPart swimmerId={swimmerId} firstName={firstName} state={state} onChange={load} onError={setError} />
 
       {state.own_goals.length > 0 && (
-        <div className="space-y-2 pt-2 border-t border-pool-700">
-          <p className="text-xs font-semibold uppercase tracking-wider text-pool-400">{firstName}&apos;s own goals · read only</p>
-          {state.own_goals.map(g => (
-            <details key={g.id} className="text-sm">
-              <summary className="cursor-pointer text-pool-100">
-                {g.label}{g.by_when ? <span className="text-pool-400"> · by {g.by_when}</span> : null}
-                <span className="text-pool-400">
-                  {g.status !== 'active' ? ` · ${g.status}` : ''}{g.updates[0] ? ` · last rated ${g.updates[0].rating}/5` : ''}
-                </span>
-              </summary>
-              <ul className="mt-1 space-y-1 pl-3">
-                {g.updates.map(u => (
-                  <li key={u.id} className="text-pool-300">
-                    <span className="font-semibold">{when(u.created_at)} · {u.rating}/5</span>{u.text ? ` · ${u.text}` : ''}
-                  </li>
-                ))}
-                {!g.updates.length && <li className="text-pool-400">No updates yet.</li>}
-              </ul>
-            </details>
-          ))}
-          <p className="text-[11px] text-pool-400">You can read these but not change or answer them. Talk about them at a session.</p>
-        </div>
+        <p className="text-xs text-pool-400 pt-2 border-t border-pool-700">
+          {firstName}&apos;s own goals ({state.own_goals.length}) sit under yours on the Training and Racing tabs, read only.
+        </p>
       )}
     </section>
   )

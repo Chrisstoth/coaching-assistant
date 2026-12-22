@@ -85,6 +85,21 @@ def when(row: models.SwimmerTarget) -> Optional[date]:
     return row.deadline
 
 
+KINDS = ("training", "racing")
+
+
+def kind_of(row: models.SwimmerTarget) -> str:
+    """Training or racing: as set, else a goal with an event or a meet is a racing one."""
+    if row.kind in KINDS:
+        return row.kind
+    return "racing" if (row.event or row.meet_id) else "training"
+
+
+def progress_out(p: models.SwimmerTargetProgress) -> dict:
+    return {"id": p.id, "rating": p.rating, "text": p.text,
+            "created_at": p.created_at.isoformat() if p.created_at else None}
+
+
 def goal_out(db: DBSession, row: models.SwimmerTarget) -> dict:
     course = course_of(row)
     best = best_time(db, row.swimmer_id, row.event, course) if row.event else None
@@ -122,6 +137,8 @@ def goal_out(db: DBSession, row: models.SwimmerTarget) -> dict:
         "achieved_date": row.achieved_date.isoformat() if row.achieved_date else None,
         "best": fmt_time(best.time_seconds) if best else None,
         "status": status,
+        "kind": kind_of(row),
+        "updates": [progress_out(p) for p in row.progress],
         # training benchmark targets, set from chat
         "distance": row.distance, "stroke": row.stroke, "effort": row.effort,
     }
@@ -147,10 +164,12 @@ def apply(db: DBSession, row: models.SwimmerTarget, changes: dict) -> None:
     """Set a goal's fields. A meet sets the date; ticking achieved stamps the day."""
     was, old_meet = bool(row.achieved), row.meet_id
     for k, v in changes.items():
-        if k in FIELDS or k in ("distance", "stroke", "effort", "achieved_date"):
+        if k in FIELDS or k in ("distance", "stroke", "effort", "achieved_date", "kind"):
             setattr(row, k, v)
     if row.label is None:
         row.label = ""
+    if row.kind not in (None, *KINDS):
+        row.kind = None
     if row.event:
         row.event = short_event(row.event)
     if row.course not in (None, "SC", "LC"):

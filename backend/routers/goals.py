@@ -25,6 +25,7 @@ class GoalIn(BaseModel):
     meet_id: Optional[int] = None
     deadline: Optional[date] = None
     achieved: bool = False
+    kind: Optional[str] = None          # training / racing
 
 
 class GoalUpdate(BaseModel):
@@ -36,6 +37,12 @@ class GoalUpdate(BaseModel):
     meet_id: Optional[int] = None
     deadline: Optional[date] = None
     achieved: Optional[bool] = None
+    kind: Optional[str] = None
+
+
+class ProgressIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    text: Optional[str] = Field(default=None, max_length=280)
 
 
 def _changes(body: BaseModel, partial: bool) -> dict:
@@ -119,3 +126,22 @@ def delete_goal(goal_id: int, db: Session = Depends(get_db)):
     db.delete(row)
     db.commit()
     goal_svc.write_to_rosters(db, swimmer)
+
+
+@router.post("/{goal_id}/updates", status_code=201)
+def add_progress(goal_id: int, body: ProgressIn, db: Session = Depends(get_db)):
+    """The coach's read on how close the swimmer is: 1 = not yet, 5 = there."""
+    row = _goal(db, goal_id)
+    db.add(models.SwimmerTargetProgress(target_id=row.id, rating=body.rating, text=(body.text or "").strip() or None))
+    db.commit()
+    db.refresh(row)
+    return goal_svc.goal_out(db, row)
+
+
+@router.delete("/updates/{update_id}", status_code=204)
+def delete_progress(update_id: int, db: Session = Depends(get_db)):
+    p = db.get(models.SwimmerTargetProgress, update_id)
+    if not p:
+        raise HTTPException(404, "Update not found")
+    db.delete(p)
+    db.commit()

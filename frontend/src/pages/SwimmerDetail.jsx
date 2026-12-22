@@ -14,7 +14,7 @@ import VoiceInput from '../components/VoiceInput'
 import ObservationsTab from '../components/ObservationsTab'
 import AskTheStaff from '../components/AskTheStaff'
 import SwimmerPlanPanel from '../components/SwimmerPlanPanel'
-import GoalsCard from '../components/GoalsCard'
+import GoalBoard from '../components/GoalBoard'
 import SwimmerAccessCard from '../components/SwimmerAccessCard'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
 import TargetTable from '../components/TargetTable'
@@ -26,7 +26,7 @@ import { LOAD_KEYS } from '../loadZones'
 // Five tabs, each made of the page's sections (shown in page order).
 const TABS = [
   { name: 'Overview', parts: ['WeekKey', 'Pointers', 'AttendanceWeek', 'NextMeet', 'Plan'] },
-  { name: 'Training', parts: ['AttendanceFull', 'LoadEvents', 'Availability', 'Load', 'Block', 'Readiness', 'Adaptation', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'SeasonPlan'] },
+  { name: 'Training', parts: ['AttendanceFull', 'LoadEvents', 'Availability', 'Load', 'TrainingGoals', 'Block', 'Readiness', 'Adaptation', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'SeasonPlan'] },
   { name: 'Racing', parts: ['Events', 'Calendar', 'MeetNotes', 'Goals', 'Racing', 'Performance', 'Taper', 'Analysis'] },
   { name: 'Times', parts: ['SplitBias', 'Times'] },
   { name: 'Profile', parts: ['ProfileProgress', 'ProfileCore', 'Profiles', 'Context', 'Access'] },
@@ -954,6 +954,8 @@ export default function SwimmerDetail() {
 
         {show('Load') && <div className="mb-4"><SwimmerLoad swimmerId={Number(id)} /></div>}
 
+        {show('TrainingGoals') && <div className="mb-4"><GoalBoard swimmerId={Number(id)} kind="training" firstName={swimmer.name.split(' ')[0]} /></div>}
+
         {show('Block') && blockStatus && <BlockStatusCard status={blockStatus} />}
 
         {show('Readiness') && (
@@ -1416,11 +1418,7 @@ export default function SwimmerDetail() {
 
         {show('MeetNotes') && <MeetRaceNotes swimmerId={Number(id)} times={times} notes={raceObs} setNotes={setRaceObs} />}
 
-        {show('Goals') && (
-          <div className="space-y-4">
-            <GoalsCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
-          </div>
-        )}
+        {show('Goals') && <GoalBoard swimmerId={Number(id)} kind="racing" firstName={swimmer.name.split(' ')[0]} />}
 
         {show('Racing') && (
           <div className="space-y-4">

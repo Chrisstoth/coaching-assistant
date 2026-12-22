@@ -109,6 +109,26 @@ class GoalsTests(unittest.TestCase):
         self.assertNotIn("Final at Regionals", [g["text"] for g in copy_])
         self.assertNotIn("Final at Regionals", [g["label"] for g in self.goals()])
 
+    def test_training_and_racing_goals_and_the_coaches_read_on_them(self):
+        self.roster()
+        fly, walls = self.goals()
+        self.assertEqual((fly["kind"], walls["kind"]), ("racing", "training"), "an event or a meet makes it racing")
+        r = self.http.patch(f"/goals/{walls['id']}", json={"kind": "racing"}, headers=self.h)
+        self.assertEqual(r.json()["kind"], "racing")
+        self.assertEqual(self.http.patch(f"/goals/{walls['id']}", json={"kind": "nonsense"}, headers=self.h).json()["kind"], "training")
+        made = self.http.post("/goals", json={"swimmer_id": self.alex, "text": "Streamline every push", "kind": "training"}, headers=self.h)
+        self.assertEqual(made.json()["kind"], "training")
+        self.assertEqual(made.json()["updates"], [])
+        self.assertEqual(self.http.post(f"/goals/{fly['id']}/updates", json={"rating": 6}, headers=self.h).status_code, 422)
+        self.http.post(f"/goals/{fly['id']}/updates", json={"rating": 2, "text": " Close in heats "}, headers=self.h)
+        out = self.http.post(f"/goals/{fly['id']}/updates", json={"rating": 4}, headers=self.h).json()
+        self.assertEqual([(u["rating"], u["text"]) for u in out["updates"]], [(4, None), (2, "Close in heats")])
+        self.assertEqual(self.http.delete(f"/goals/updates/{out['updates'][0]['id']}", headers=self.h).status_code, 204)
+        self.assertEqual([u["rating"] for u in self.goals()[0]["updates"]], [2])
+        self.assertEqual(self.http.delete(f"/goals/{fly['id']}", headers=self.h).status_code, 204)
+        with SessionLocal() as db:
+            self.assertEqual(db.query(models.SwimmerTargetProgress).count(), 0, "a goal's updates go with it")
+
     def test_a_meet_added_in_the_planner_keeps_its_goal_until_it_is_in_the_meets_tab(self):
         doc, _ = self.roster()
         plan = self.http.get(f"{SQUAD}/docs", headers=self.h).json()["plan"]

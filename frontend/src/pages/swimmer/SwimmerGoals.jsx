@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { isPreview, me } from '../../swimmerApi'
 import { dayLabel, formatTime, weeklyRatings } from '../../swimmerView'
 import { Card, Loading, PageHead, useMine } from './ui'
+import GoalSpark from '../../components/GoalSpark'
 
 const HELD = 'Held back: it reads like a message (contact details, a link or "message me"). It stays here and never reaches your coach.'
 
@@ -84,7 +85,7 @@ function GoalTile({ goal, onChanged }) {
           {latest ? latest.rating : '–'}
         </span>
       </div>
-      <Spark updates={goal.updates} />
+      <GoalSpark updates={goal.updates} />
       {latest?.text && <p className="text-xs text-pool-300">&ldquo;{latest.text}&rdquo;</p>}
       {!isPreview() && (open ? (
         <div className="space-y-2 pt-1">
@@ -108,18 +109,6 @@ function GoalTile({ goal, onChanged }) {
       ))}
       {note && <p className="text-xs text-amber-400">{note}</p>}
     </div>
-  )
-}
-
-/** The last eight weeks' ratings, small. */
-function Spark({ updates }) {
-  const points = weeklyRatings(updates).slice(-8)
-  if (points.length < 2) return null
-  const W = 160, H = 28, x = i => 4 + (i * (W - 8)) / (points.length - 1), y = r => H - 4 - (r - 1) * ((H - 8) / 4)
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-40 h-7" role="img" aria-label="Weekly ratings">
-      <polyline points={points.map((p, i) => `${x(i)},${y(p.rating)}`).join(' ')} fill="none" stroke="rgb(var(--accent-500))" strokeWidth="2" />
-    </svg>
   )
 }
 

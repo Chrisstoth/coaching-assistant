@@ -307,12 +307,27 @@ def _fill_missing_courses():
         logging.getLogger(__name__).exception("Filling in pool lengths failed")
 
 
+def _migrate_coach_goals():
+    """The coach's goals got a kind (training / racing). Their progress table comes from create_all."""
+    from sqlalchemy import text, inspect as sa_inspect
+    from backend.database import engine
+
+    insp = sa_inspect(engine)
+    if "swimmer_targets" not in insp.get_table_names():
+        return
+    if "kind" not in {c["name"] for c in insp.get_columns("swimmer_targets")}:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE swimmer_targets ADD COLUMN kind VARCHAR"))
+            conn.commit()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     _migrate_season_blocks()
     _migrate_sessions()
     _migrate_swimmer_goals()
+    _migrate_coach_goals()
     _migrate_session_entries()
     _migrate_planning_cohorts()
     _migrate_threads()

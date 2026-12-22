@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session as DBSession, selectinload
 from backend import models
 from backend.auth_dep import swimmer_claims, swimmer_token
 from backend.database import get_db
+from backend.services.goals import kind_of as goal_kind
 from backend.services import season_planner
 from backend.services import swimmer_overview as ov
 from backend.services import swimmer_side as side
@@ -656,7 +657,7 @@ def _season_meets(db: DBSession, swimmer_id: int, first: date, last: date, today
 def _coach_goal(t: models.SwimmerTarget) -> dict:
     return {"id": t.id, "label": t.label, "event": t.event, "course": t.course,
             "target_time_seconds": t.target_time_seconds, "deadline": str(t.deadline) if t.deadline else None,
-            "meet": t.meet.name if t.meet else None, "achieved": bool(t.achieved)}
+            "meet": t.meet.name if t.meet else None, "achieved": bool(t.achieved), "kind": goal_kind(t)}
 
 
 def own_goal_out(g: models.SwimmerOwnGoal, updates: list, include_held: bool) -> dict:

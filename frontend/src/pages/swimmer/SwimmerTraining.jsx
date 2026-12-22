@@ -1,7 +1,7 @@
 import { me } from '../../swimmerApi'
 import SwimmerLoadPage from './SwimmerLoadPage'
 import SwimmerSessions from './SwimmerSessions'
-import { GoalsBoard } from './SwimmerGoals'
+import { CoachGoals, GoalsBoard } from './SwimmerGoals'
 import { Loading, PageHead, SubTabs, useMine } from './ui'
 
 // Training has three pages: the squad's sessions as cards, the analysis of their
@@ -45,10 +45,13 @@ export function TrainingGoals() {
   return (
     <>
       <Head title="Training goals" />
-      {data
-        ? <GoalsBoard goals={data.own_goals.filter(g => (g.kind || 'training') === 'training')} kind="training"
+      {data ? (
+        <>
+          <GoalsBoard goals={data.own_goals.filter(g => (g.kind || 'training') === 'training')} kind="training"
             title="My training goals" onChanged={reload} placeholder="e.g. 5 kicks off every wall in main sets" />
-        : <Loading error={error} />}
+          <CoachGoals goals={data.coach_goals.filter(g => g.kind !== 'racing')} />
+        </>
+      ) : <Loading error={error} />}
     </>
   )
 }

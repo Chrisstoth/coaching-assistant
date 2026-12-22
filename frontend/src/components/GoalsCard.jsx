@@ -18,25 +18,25 @@ export function inPeriod(goal, from, to) {
   return (!from || goal.deadline >= from) && (!to || goal.deadline <= to)
 }
 
-function shortDate(iso) {
+export function shortDate(iso) {
   if (!iso) return ''
   return new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-const BLANK = { text: '', event: '', target: '', course: 'SC', meet_id: '', deadline: '', achieved: false }
+const BLANK = { text: '', event: '', target: '', course: 'SC', meet_id: '', deadline: '', achieved: false, kind: '' }
 
 function formFrom(goal) {
   return {
     text: goal.text || '', event: goal.event || '', target: goal.target || '', course: goal.course || 'SC',
     meet_id: goal.meet_id ? String(goal.meet_id) : '', deadline: goal.meet_id ? '' : (goal.deadline || ''),
-    achieved: Boolean(goal.achieved),
+    achieved: Boolean(goal.achieved), kind: goal.kind || '',
   }
 }
 
 const input = 'bg-pool-700 border border-pool-600 rounded-lg px-2 py-2 text-sm text-pool-100 focus:border-accent-500 focus:outline-none'
 
-function GoalForm({ goal, options, onSave, onCancel, onRemove, busy }) {
-  const [f, setF] = useState(goal ? formFrom(goal) : BLANK)
+export function GoalForm({ goal, options, onSave, onCancel, onRemove, busy, kind = '', placeholder }) {
+  const [f, setF] = useState(goal ? formFrom(goal) : { ...BLANK, kind })
   const [error, setError] = useState('')
   const set = (k, v) => setF(p => ({ ...p, [k]: v }))
   const meet = options.meets.find(m => String(m.id) === f.meet_id)
@@ -52,14 +52,14 @@ function GoalForm({ goal, options, onSave, onCancel, onRemove, busy }) {
     onSave({
       text: f.text.trim(), event: f.event || null, target_time_seconds: target,
       course: meet?.course || f.course, meet_id: f.meet_id ? Number(f.meet_id) : null,
-      deadline: f.meet_id ? null : (f.deadline || null), achieved: f.achieved,
+      deadline: f.meet_id ? null : (f.deadline || null), achieved: f.achieved, kind: f.kind || null,
     })
   }
 
   return (
     <div className="bg-pool-700/50 rounded-xl p-3 space-y-2">
       <input value={f.text} onChange={e => set('text', e.target.value)} autoFocus
-        placeholder="e.g. Sub 28.0 in 50 Fly, or 10m underwater off every wall"
+        placeholder={placeholder || 'e.g. Sub 28.0 in 50 Fly, or 10m underwater off every wall'}
         className={`w-full ${input}`} />
       <div className="grid grid-cols-3 gap-2">
         <select value={f.event} onChange={e => set('event', e.target.value)} aria-label="Event" className={`col-span-2 min-w-0 ${input}`}>
@@ -87,9 +87,16 @@ function GoalForm({ goal, options, onSave, onCancel, onRemove, busy }) {
           <input type="date" value={f.deadline} onChange={e => set('deadline', e.target.value)} className={`flex-1 min-w-0 ${input}`} />
         </label>
       )}
-      <label className="flex items-center gap-2 text-sm text-pool-200">
-        <input type="checkbox" checked={f.achieved} onChange={e => set('achieved', e.target.checked)} /> Achieved
-      </label>
+      <div className="flex items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-sm text-pool-200">
+          <input type="checkbox" checked={f.achieved} onChange={e => set('achieved', e.target.checked)} /> Achieved
+        </label>
+        <select value={f.kind} onChange={e => set('kind', e.target.value)} aria-label="Kind of goal" className={`min-w-0 ${input}`}>
+          {!f.kind && <option value="">Training or racing: worked out</option>}
+          <option value="training">Training goal</option>
+          <option value="racing">Racing goal</option>
+        </select>
+      </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
       <div className="flex gap-2 items-center">
         {onRemove && (
