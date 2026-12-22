@@ -15,7 +15,7 @@ const when = iso => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'num
 
 export function NotesGuideText({ needsParent = false }) {
   const parts = [
-    ['Notes on anything', 'Tap a line of a session sheet, a race in Times, a week or a meet in your Plan, or a day of your Load, and write a note on it.'],
+    ['Notes on anything', 'Tap a line of a session sheet, a race in Times or Racing, a week or a meet in your Plan, or a week or session in your Load, and write a note on it.'],
     ['Track what you want', 'Make a tracker: a time, a number, a 1 to 10, yes or no, or a few words. Log it with any note and it builds a chart. Notes on the same set or the same event show side by side.'],
     ['Yours, unless you choose', `Your notes are yours. Sharing with your coach is off. You can turn it on in Settings, and it only starts once your coach accepts${needsParent ? ' and a parent agrees' : ''}.`],
     ['What your coach would see', 'Only notes written while sharing is on, and tracker values if you share those too. Never a note you mark "just for me". Your coach can read them but can\'t reply here: talk at a session.'],

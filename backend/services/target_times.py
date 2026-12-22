@@ -54,6 +54,20 @@ def race_event(t: models.SwimTime) -> tuple[Optional[int], Optional[str]]:
     return (t.distance or event_distance), (stroke or event_stroke)
 
 
+_SHORT_NAME = re.compile(r"short\s*course|\b25\s*m\b|\bs\s*/\s*c\b|\(\s*sc\s*\)", re.IGNORECASE)
+_LONG_NAME = re.compile(r"long\s*course|\b50\s*m\b|\bl\s*/\s*c\b|\(\s*lc\s*\)", re.IGNORECASE)
+
+
+def course_from_meet_name(name: Optional[str]) -> Optional[str]:
+    """'BUCS Short Course Championships', 'Arena League (25m)', 'East Region S/C'.
+    A bare "SC" is left alone: in a gala's name it is usually the swimming club."""
+    text = name or ""
+    short, long_ = bool(_SHORT_NAME.search(text)), bool(_LONG_NAME.search(text))
+    if short != long_:
+        return "SCM" if short else "LCM"
+    return None
+
+
 def course_of(t: models.SwimTime) -> Optional[str]:
     raw = (t.course or "").strip().upper()
     if raw in ("S", "SC", "SCM", "25"):
@@ -65,7 +79,48 @@ def course_of(t: models.SwimTime) -> Optional[str]:
         return "SCM"
     if tail.endswith(("LCM", " L")):
         return "LCM"
-    return None
+    return course_from_meet_name(getattr(t, "meet", None))
+
+
+def apply_meet_course(db: DBSession, meet: models.Meet) -> int:
+    """Put a gala's pool length on the swims recorded at it that have none (or the
+    wrong one), so they join that event's history and its PBs. Returns how many changed."""
+    course = (meet.course or "").upper()
+    if course not in COURSES:
+        return 0
+    changed = 0
+    for t in db.query(models.SwimTime).filter(models.SwimTime.meet_id == meet.id).all():
+        # Results typed or pasted against the gala follow it; an imported swim
+        # keeps the pool length its own file gave it.
+        follows = t.source in ("meet_results", "results_page") or not (t.course or "").strip()
+        if not follows or course_of(t) == course and (t.course or "").upper() == course:
+            continue
+        distance, stroke = race_event(t)
+        t.course = course
+        if distance and stroke:
+            t.event = f"{distance} {stroke} {course}"
+        changed += 1
+    return changed
+
+
+def fill_missing_courses(db: DBSession) -> int:
+    """Galas with no pool length: read one from the name where it says ("Short Course",
+    "(25m)", "S/C"); then every gala's swims with none take the gala's. Idempotent."""
+    changed = 0
+    for meet in db.query(models.Meet).all():
+        if not meet.course:
+            guess = course_from_meet_name(meet.name)
+            if guess:
+                meet.course = guess
+        if meet.course:
+            missing = db.query(models.SwimTime).filter(
+                models.SwimTime.meet_id == meet.id,
+                (models.SwimTime.course.is_(None)) | (models.SwimTime.course == "")).count()
+            if missing:
+                changed += apply_meet_course(db, meet)
+    if changed:
+        db.commit()
+    return changed
 
 
 def personal_bests(times: Iterable[models.SwimTime], course: str,

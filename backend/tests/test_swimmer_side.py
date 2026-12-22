@@ -167,6 +167,162 @@ class SwimmerSideTests(unittest.TestCase):
         about = self.http.post("/me/notes/subject", json={"kind": "swim", "ref": {"swim_id": swim}}, headers=h).json()
         self.assertTrue(about["label"].startswith("100 Freestyle LCM"))
 
+    def test_a_gala_with_no_pool_length_shows_no_false_pbs(self):
+        with SessionLocal() as db:
+            meet = models.Meet(name="Winter Nationals", date=TODAY - timedelta(days=1))
+            db.add(meet)
+            db.flush()
+            for rnd, secs in (("H", 58.9), ("F", 59.2)):
+                db.add(models.SwimTime(swimmer_id=self.adult, event="100 Freestyle", time_seconds=secs, round=rnd,
+                                       date=TODAY - timedelta(days=1), meet="Winter Nationals", meet_id=meet.id,
+                                       source="meet_results"))
+            db.commit()
+            meet_id = meet.id
+        _, h = self.signed_in()
+        last = self.http.get("/me/home", headers=h).json()["last_meet"]
+        self.assertEqual([(s["round"], s["pb"]) for s in last["swims"]], [("H", None), ("F", None)])
+
+        # Setting the gala's course moves its swims into that pool's history
+        r = self.http.put(f"/meets/{meet_id}", json={"course": "SCM"}, headers=self.coach)
+        self.assertEqual(r.status_code, 200, r.text)
+        last = self.http.get("/me/home", headers=h).json()["last_meet"]
+        self.assertEqual([(s["event_name"], s["round"], s["pb"], s["vs_best"]) for s in last["swims"]],
+                         [("100 Freestyle SCM", "H", True, -0.5), ("100 Freestyle SCM", "F", False, 0.3)])
+
+    def test_typed_results_need_a_pool_length(self):
+        with SessionLocal() as db:
+            meet = models.Meet(name="County Champs", date=TODAY - timedelta(days=3))
+            db.add(meet)
+            db.commit()
+            meet_id = meet.id
+        row = {"swimmer_id": self.adult, "event": "100 Freestyle", "time": "59.00"}
+        r = self.http.post(f"/meets/{meet_id}/results", json={"results": [row]}, headers=self.coach)
+        self.assertEqual(r.status_code, 400)
+        r = self.http.post(f"/meets/{meet_id}/results", json={"results": [row], "course": "LCM"}, headers=self.coach)
+        self.assertEqual(r.status_code, 200, r.text)
+        with SessionLocal() as db:
+            self.assertEqual(db.get(models.Meet, meet_id).course, "LCM")
+            t = db.query(models.SwimTime).filter(models.SwimTime.meet_id == meet_id).one()
+            self.assertEqual((t.event, t.course), ("100 Freestyle LCM", "LCM"))
+
+    def test_pool_length_from_the_gala_name(self):
+        from backend.services.target_times import course_from_meet_name, fill_missing_courses
+        self.assertEqual(course_from_meet_name("BUCS Short Course Championships"), "SCM")
+        self.assertEqual(course_from_meet_name("Swim England East Region S/C Champs"), "SCM")
+        self.assertEqual(course_from_meet_name("Arena League Finals (50m)"), "LCM")
+        self.assertIsNone(course_from_meet_name("Basildon & Phoenix SC National Qualifier"))
+        self.assertIsNone(course_from_meet_name("National Winter Champs"))
+        with SessionLocal() as db:
+            meet = models.Meet(name="Regional Long Course Champs", date=TODAY - timedelta(days=30))
+            db.add(meet)
+            db.flush()
+            db.add(models.SwimTime(swimmer_id=self.adult, event="200 Freestyle", time_seconds=130.0,
+                                   date=TODAY - timedelta(days=30), meet=meet.name, meet_id=meet.id, source="meet_results"))
+            db.commit()
+            self.assertEqual(fill_missing_courses(db), 1)
+            self.assertEqual(fill_missing_courses(db), 0)
+            self.assertEqual(db.query(models.SwimTime).filter(models.SwimTime.meet_id == meet.id).one().course, "LCM")
+
+    def test_sessions_as_cards_and_the_coaches_pdf(self):
+        with SessionLocal() as db:
+            s = db.get(models.Session, self.ahead_ready)
+            s.builder = {"title": "Kick focus", "aims": ["Push them hard, they've been coasting"], "effSys": "effort20",
+                         "groups": [{"id": "g1", "name": "Group 1", "swimmer_ids": [self.young]}],
+                         "blocks": [{"id": "b1", "name": "Main", "groups": [], "items": [
+                                        {"id": "i1", "t": "line", "reps": 4, "dist": 100, "desc": "kick", "eff": "14"}]},
+                                    {"id": "b2", "kind": "notes", "name": "Notes", "groups": [], "text": "Kit: shoulder, keep it easy"}]}
+            db.commit()
+        _, h = self.signed_in()
+        cards = self.http.get("/me/session-list", headers=h).json()
+        ids = [c["id"] for c in cards["sessions"]]
+        self.assertIn(self.ahead_ready, ids)
+        self.assertIn(self.past, ids)
+        self.assertNotIn(self.ahead_draft, ids)              # not marked ready
+        mine = next(c for c in cards["sessions"] if c["id"] == self.past)
+        self.assertEqual((mine["my_group"], mine["metres"], mine["attended"]), (2, 1000, True))
+        sheet = self.http.get(f"/me/sessions/{self.past}", headers=h).json()
+        self.assertNotIn("coach_intent", sheet)
+        self.assertEqual(self.http.get(f"/me/sessions/{self.ahead_draft}", headers=h).status_code, 404)
+
+        pdf = self.http.get(f"/me/sessions/{self.ahead_ready}/pdf", headers=h)
+        self.assertEqual(pdf.status_code, 200, pdf.text)
+        body = pdf.json()
+        self.assertEqual(body["session"]["aims"], [])
+        self.assertEqual([b["name"] for b in body["session"]["blocks"]], ["Main"])
+        self.assertEqual(body["session"]["groups"], [{"id": "g1", "name": "Group 1"}])
+        self.assertNotIn("staff_notes", body)
+        self.assertNotIn("coasting", pdf.text)
+        self.assertNotIn("shoulder", pdf.text)
+
+    def test_attendance_and_load_as_the_coach_sees_them(self):
+        _, h = self.signed_in()
+        mine = self.http.get("/me/attendance", headers=h).json()
+        coach = self.http.get(f"/swimmers/{self.adult}/attendance-stats", headers=self.coach).json()
+        self.assertEqual(mine, coach)
+        week = next(w for w in self.http.get("/me/load?weeks=2", headers=h).json()["weeks"] if w["session_list"])
+        self.assertEqual(week["session_list"][0]["session_id"], self.past)
+        self.assertIn("uw_focus", week["session_list"][0])
+
+    def test_galas_coming_up_with_their_priority(self):
+        with SessionLocal() as db:
+            near = models.Meet(name="County Champs", date=TODAY + timedelta(days=20), course="SCM")
+            far = models.Meet(name="Nationals", date=TODAY + timedelta(days=90), course="LCM")
+            other = models.Meet(name="Open Meet", date=TODAY + timedelta(days=40))
+            db.add_all([near, far, other])
+            db.flush()
+            db.add(models.MeetTarget(meet_id=far.id, swimmer_id=self.adult, priority="A", events=["100 Freestyle"]))
+            db.add(models.MeetEntry(meet_id=near.id, swimmer_id=self.adult, event_name="100 Freestyle",
+                                    canonical_event="100 freestyle", priority="C"))
+            db.commit()
+            near_id, far_id, other_id = near.id, far.id, other.id
+        ov = self.http.get(f"/swimmers/{self.adult}/overview", headers=self.coach).json()
+        by = {m["id"]: m for m in ov["meets"]}
+        self.assertEqual((by[near_id]["priority"], by[near_id]["entered"]), ("C", True))
+        self.assertEqual((by[far_id]["priority"], by[far_id]["targeted"]), ("A", True))
+        self.assertFalse(by[other_id]["entered"] or by[other_id]["targeted"])
+        self.assertEqual(ov["next_meet"]["id"], near_id)
+        self.assertIn("this_week", ov)
+
+        _, h = self.signed_in()
+        r = self.http.post("/me/goals", json={"kind": "meet", "meet_id": other_id}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["goal"]["kind"], r.json()["goal"]["label"]), ("meet", "Open Meet"))
+        again = self.http.post("/me/goals", json={"kind": "meet", "meet_id": other_id}, headers=h).json()
+        self.assertEqual(again["goal"]["id"], r.json()["goal"]["id"])          # once only
+        mine = {m["id"]: m for m in self.http.get("/me/meets", headers=h).json()["meets"]}
+        self.assertTrue(mine[other_id]["my_target"])
+        self.assertEqual(self.http.post("/me/goals", json={"label": "Fast turns", "kind": "racing"}, headers=h).json()["goal"]["kind"], "racing")
+        self.assertIn("week_key", self.http.get("/me/home", headers=h).json())
+
+    def test_swimmers_set_their_usual_sessions(self):
+        with SessionLocal() as db:
+            mon = models.PoolSlot(day_of_week=0, time="06:00", label="Mon AM", squad="Test Squad", active=True)
+            wed = models.PoolSlot(day_of_week=2, time="18:00", label="Wed PM", squad="Test Squad", active=True)
+            db.add_all([mon, wed])
+            db.commit()
+            mon_id, wed_id = mon.id, wed.id
+        _, h = self.signed_in()
+        r = self.http.put("/me/slots", json={"slot_ids": [wed_id, 99999]}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual({s["id"] for s in r.json()["slots"] if s["attending"]}, {wed_id})
+        coach = self.http.get(f"/schedule/swimmers/{self.adult}", headers=self.coach).json()
+        self.assertEqual({s["id"] for s in coach if s["attending"]}, {wed_id})
+        self.assertNotIn(mon_id, {s["id"] for s in coach if s["attending"]})
+
+    def test_a_paired_lanewatch_race_has_a_link(self):
+        with SessionLocal() as db:
+            t = db.query(models.SwimTime).filter(models.SwimTime.swimmer_id == self.adult).first()
+            t.lanewatch_log_id, t.lanewatch_paired_by = "abc123", "coach"
+            t.splits = [28.9, 30.5]
+            db.commit()
+            swim_id = t.id
+        coach = {t["id"]: t for t in self.http.get(f"/swimmers/{self.adult}/times", headers=self.coach).json()}
+        self.assertTrue(coach[swim_id]["lanewatch_url"].endswith("abc123"))
+        _, h = self.signed_in()
+        mine = {t["id"]: t for t in self.http.get("/me/times", headers=h).json()["times"]}
+        self.assertTrue(mine[swim_id]["lanewatch_url"].endswith("abc123"))
+        self.assertEqual(mine[swim_id]["splits"], [28.9, 30.5])
+
     def test_switched_off_means_no_invites_and_no_sign_ins(self):
         invite, h = self.signed_in()
         with mock.patch.dict(os.environ, {"SWIMMER_VIEW_PILOT": ""}):

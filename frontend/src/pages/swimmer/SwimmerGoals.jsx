@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { me } from '../../swimmerApi'
+import { isPreview, me } from '../../swimmerApi'
 import { dayLabel, formatTime, weeklyRatings } from '../../swimmerView'
 import { Card, Loading, PageHead, useMine } from './ui'
 
@@ -10,48 +10,129 @@ function heldText(reasons) {
   return reasons?.length ? `Held back because it has ${reasons.join(', ')}. It stays here and never reaches your coach.` : ''
 }
 
+export const goalHome = goal => (goal?.kind === 'racing' || goal?.kind === 'meet' ? '/me/racing' : '/me/training')
+
+/** The coach's goals for them, read-only. */
+export function CoachGoals({ goals }) {
+  return (
+    <Card title="From your coach" aside="Read only">
+      {goals.length ? goals.map(g => (
+        <div key={g.id} className="flex justify-between gap-3 text-sm py-1">
+          <span className={g.achieved ? 'text-pool-400 line-through' : 'text-pool-100'}>
+            {g.label}{g.target_time_seconds ? ` · ${formatTime(g.target_time_seconds)}` : ''}
+          </span>
+          <span className="text-pool-400 text-right">{g.achieved ? 'done' : g.meet ? `by ${g.meet}` : g.deadline ? `by ${dayLabel(g.deadline, { day: 'numeric', month: 'short' })}` : ''}</span>
+        </div>
+      )) : <p className="text-sm text-pool-400">None set yet.</p>}
+    </Card>
+  )
+}
+
+/** Their own goals of one kind as a progress board: each with its weekly ratings,
+ * the last update, and a quick update (a rating, a few words) right there. */
+export function GoalsBoard({ goals, kind, title, onChanged, placeholder }) {
+  const [adding, setAdding] = useState(false)
+  const active = goals.filter(g => g.status === 'active')
+  const closed = goals.filter(g => g.status !== 'active')
+  const preview = isPreview()
+  return (
+    <Card title={title} aside={<Link to="/me/goals/guide" className="underline">Goals guide</Link>}>
+      {active.map(g => <GoalTile key={g.id} goal={g} onChanged={onChanged} />)}
+      {!active.length && !adding && <p className="text-sm text-pool-400">None yet. Your coach can read them but can&apos;t change them.</p>}
+      {!preview && (adding
+        ? <NewGoal kind={kind} placeholder={placeholder} onDone={() => { setAdding(false); onChanged() }} />
+        : <button type="button" onClick={() => setAdding(true)} className="desk-btn w-full border-dashed">+ Add a goal</button>)}
+      {closed.length > 0 && (
+        <details className="pt-1">
+          <summary className="text-xs text-pool-400 cursor-pointer">Finished with ({closed.length})</summary>
+          {closed.map(g => <GoalRow key={g.id} goal={g} />)}
+        </details>
+      )}
+    </Card>
+  )
+}
+
+function GoalTile({ goal, onChanged }) {
+  const [open, setOpen] = useState(false)
+  const [rating, setRating] = useState(goal.updates[0]?.rating || 3)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const latest = goal.updates[0]
+  const save = async () => {
+    setBusy(true)
+    setNote('')
+    try {
+      const r = await me.addUpdate(goal.id, { rating, text: text.trim() || null })
+      setNote(r.held_because?.length ? heldText(r.held_because) : '')
+      setText('')
+      if (!r.held_because?.length) setOpen(false)
+      onChanged()
+    } catch (err) { setNote(err.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="py-2 border-b border-pool-700 last:border-0 space-y-1.5">
+      <div className="flex items-start justify-between gap-3">
+        <Link to={`/me/goals/${goal.id}`} className="min-w-0">
+          <span className="block text-sm font-semibold text-pool-100">{goal.label}</span>
+          <span className="block text-xs text-pool-400">
+            {[goal.by_when && `by ${goal.by_when}`, latest ? `last ${dayLabel(latest.created_at, { day: 'numeric', month: 'short' })}` : 'no updates yet',
+              goal.held && 'held back · only you see it'].filter(Boolean).join(' · ')}
+          </span>
+        </Link>
+        <span className="h-9 w-9 shrink-0 flex items-center justify-center text-lg font-extrabold bg-pool-700 text-pool-100" title="Last rating, out of 5">
+          {latest ? latest.rating : '–'}
+        </span>
+      </div>
+      <Spark updates={goal.updates} />
+      {latest?.text && <p className="text-xs text-pool-300">&ldquo;{latest.text}&rdquo;</p>}
+      {!isPreview() && (open ? (
+        <div className="space-y-2 pt-1">
+          <div role="group" aria-label="How's it going, 1 to 5" className="flex gap-1.5">
+            {[1, 2, 3, 4, 5].map(n => (
+              <button key={n} type="button" onClick={() => setRating(n)} aria-pressed={rating === n}
+                className={`desk-btn desk-btn--sm flex-1 text-base ${rating === n ? 'desk-btn--primary' : ''}`}>{n}</button>
+            ))}
+          </div>
+          <textarea value={text} onChange={e => setText(e.target.value)} maxLength={280} rows={2} aria-label="Update"
+            placeholder="What happened, what you noticed (optional)"
+            className="w-full bg-pool-800 border border-pool-600 rounded-md p-2.5 text-sm text-pool-100 resize-none" />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setOpen(false)} className="desk-btn desk-btn--sm flex-1">Cancel</button>
+            <button type="button" disabled={busy} onClick={save} className="desk-btn desk-btn--sm desk-btn--primary flex-1">Save update</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)} className="desk-btn desk-btn--sm w-full">Rate this week</button>
+      ))}
+      {note && <p className="text-xs text-amber-400">{note}</p>}
+    </div>
+  )
+}
+
+/** The last eight weeks' ratings, small. */
+function Spark({ updates }) {
+  const points = weeklyRatings(updates).slice(-8)
+  if (points.length < 2) return null
+  const W = 160, H = 28, x = i => 4 + (i * (W - 8)) / (points.length - 1), y = r => H - 4 - (r - 1) * ((H - 8) / 4)
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-40 h-7" role="img" aria-label="Weekly ratings">
+      <polyline points={points.map((p, i) => `${x(i)},${y(p.rating)}`).join(' ')} fill="none" stroke="rgb(var(--accent-500))" strokeWidth="2" />
+    </svg>
+  )
+}
+
+/** All of their goals on one page (old links land here). */
 export function SwimmerGoals() {
   const { data, error, reload } = useMine(() => me.goals())
-  const [adding, setAdding] = useState(false)
   if (!data) return <Loading error={error} />
-  const active = data.own_goals.filter(g => g.status === 'active')
-  const closed = data.own_goals.filter(g => g.status !== 'active')
-
+  const of = kind => data.own_goals.filter(g => (g.kind || 'training') === kind)
   return (
     <>
-      <div className="flex items-end justify-between px-1">
-        <PageHead kicker="Goals" title="Two lists, two owners" />
-        <Link to="/me/goals/guide" className="text-sm font-bold text-accent-400 pb-1">Goals guide →</Link>
-      </div>
-
-      <Card title="From your coach" aside="Read only">
-        {data.coach_goals.length ? data.coach_goals.map(g => (
-          <div key={g.id} className="flex justify-between gap-3 text-sm py-1">
-            <span className={g.achieved ? 'text-pool-400 line-through' : 'text-pool-100'}>
-              {g.label}{g.target_time_seconds ? ` · ${formatTime(g.target_time_seconds)}` : ''}
-            </span>
-            <span className="text-pool-400 text-right">{g.achieved ? 'done' : g.meet ? `by ${g.meet}` : g.deadline ? `by ${dayLabel(g.deadline, { day: 'numeric', month: 'short' })}` : ''}</span>
-          </div>
-        )) : <p className="text-sm text-pool-400">None set yet.</p>}
-      </Card>
-
-      <Card title="Mine" aside="Coach can read, not change">
-        {active.map(g => <GoalRow key={g.id} goal={g} />)}
-        {!active.length && !adding && <p className="text-sm text-pool-400">No goals of your own yet.</p>}
-        {adding
-          ? <NewGoal onDone={() => { setAdding(false); reload() }} />
-          : <button type="button" onClick={() => setAdding(true)} className="desk-btn w-full border-dashed">+ Add a goal of my own</button>}
-      </Card>
-
-      {closed.length > 0 && (
-        <Card title="Finished with">
-          {closed.map(g => <GoalRow key={g.id} goal={g} />)}
-        </Card>
-      )}
-
-      <Card tone="now" title="Want to talk about a goal?">
-        <p className="text-sm text-pool-300">Bring it up with your coach at a session. Goals and updates can&apos;t carry messages.</p>
-      </Card>
+      <PageHead kicker="Goals" title="Your goals" />
+      <GoalsBoard goals={of('training')} kind="training" title="Training goals" onChanged={reload} />
+      <GoalsBoard goals={of('racing')} kind="racing" title="Racing goals" onChanged={reload} />
+      <CoachGoals goals={data.coach_goals} />
     </>
   )
 }
@@ -65,7 +146,6 @@ function GoalRow({ goal }) {
         <span className="text-pool-400 text-right">{goal.status === 'achieved' ? 'achieved' : goal.status === 'dropped' ? 'dropped' : goal.by_when || ''}</span>
       </div>
       <p className="text-xs text-pool-400">
-        {goal.held ? 'Held back · only you can see it · ' : ''}
         {latest ? `Last rated ${latest.rating}/5 · ${goal.updates.length} update${goal.updates.length === 1 ? '' : 's'}` : 'No updates yet'}
         <span className="text-accent-400 font-bold"> · open →</span>
       </p>
@@ -73,7 +153,7 @@ function GoalRow({ goal }) {
   )
 }
 
-function NewGoal({ onDone }) {
+function NewGoal({ onDone, kind = 'training', placeholder }) {
   const [label, setLabel] = useState('')
   const [byWhen, setByWhen] = useState('')
   const [error, setError] = useState('')
@@ -81,7 +161,7 @@ function NewGoal({ onDone }) {
   const save = async () => {
     setError('')
     try {
-      const r = await me.addGoal({ label, by_when: byWhen || null })
+      const r = await me.addGoal({ label, by_when: byWhen || null, kind })
       if (r.held_because?.length) setHeld(heldText(r.held_because))
       else onDone()
     } catch (err) { setError(err.message) }
@@ -96,7 +176,7 @@ function NewGoal({ onDone }) {
   }
   return (
     <div className="space-y-2 pt-1">
-      <input value={label} onChange={e => setLabel(e.target.value)} maxLength={120} placeholder="e.g. 5 kicks off every wall in main sets"
+      <input value={label} onChange={e => setLabel(e.target.value)} maxLength={120} placeholder={placeholder || 'e.g. 5 kicks off every wall in main sets'}
         className="w-full bg-pool-800 border border-pool-600 rounded-md px-3 py-2.5 text-sm text-pool-100" aria-label="Goal" />
       <input value={byWhen} onChange={e => setByWhen(e.target.value)} maxLength={40} placeholder="By when? (a meet, a month)"
         className="w-full bg-pool-800 border border-pool-600 rounded-md px-3 py-2.5 text-sm text-pool-100" aria-label="By when" />
@@ -132,11 +212,11 @@ export function GoalDetail() {
       await reload()
     } catch (err) { setNote(err.message) } finally { setBusy(false) }
   }
-  const setStatus = status => me.setGoalStatus(goal.id, status).then(() => (status === 'active' ? reload() : navigate('/me/goals')))
+  const setStatus = status => me.setGoalStatus(goal.id, status).then(() => (status === 'active' ? reload() : navigate(goalHome(goal))))
 
   return (
     <>
-      <Link to="/me/goals" className="px-1 text-sm font-bold text-accent-400">‹ Goals</Link>
+      <Link to={goalHome(goal)} className="px-1 text-sm font-bold text-accent-400">‹ Back</Link>
       <PageHead kicker="Goal updates · my goal" title={goal.label}>
         {[goal.by_when && `by ${goal.by_when}`, goal.created_at && `set ${dayLabel(goal.created_at, { day: 'numeric', month: 'short' })}`].filter(Boolean).join(' · ')}
       </PageHead>
@@ -219,10 +299,11 @@ const SMART = [
 ]
 
 export function GoalsGuide() {
+  const navigate = useNavigate()
   const [smart, setSmart] = useState(true)
   return (
     <>
-      <Link to="/me/goals" className="px-1 text-sm font-bold text-accent-400">‹ Goals</Link>
+      <button type="button" onClick={() => navigate(-1)} className="px-1 text-sm font-bold text-accent-400 text-left">‹ Back</button>
       <PageHead kicker="Goals guide" title="Make it SMART" />
       <Card>
         {SMART.map(([k, word, ask]) => (

@@ -406,6 +406,8 @@ function MeetResultsPanel({ meetId, meet }) {
   const [errors, setErrors] = useState([])
   const [pastedPages, setPastedPages] = useState([])
   const [pasteCourse, setPasteCourse] = useState('')
+  const [typedCourse, setTypedCourse] = useState('')   // a gala with no pool length: asked before typed times save
+  const [courseSet, setCourseSet] = useState('')
   const [readingPaste, setReadingPaste] = useState(false)
   const [pasteSummary, setPasteSummary] = useState(null)
   const [untied, setUntied] = useState(null)
@@ -504,7 +506,8 @@ function MeetResultsPanel({ meetId, meet }) {
         round: row.round || null,
         time: times[rowKey(row)] || '',
         date: days[rowKey(row)] || null,
-      })))
+      })), typedCourse || null)
+      if (typedCourse) setCourseSet(typedCourse)
       setErrors(result.errors || [])
       showResults(result)
     } catch (e) { alert(`Could not save results: ${e.message}`) }
@@ -720,6 +723,19 @@ function MeetResultsPanel({ meetId, meet }) {
                 <p key={index} className="text-[11px] text-amber-300">{message}</p>
               ))}
             </div>
+          )}
+          {!meet.course && !courseSet && (
+            <label className="block space-y-1">
+              <span className="text-[11px] text-amber-300">
+                This gala has no pool length. Choose one so the times go into the right event and count toward PBs.
+              </span>
+              <select value={typedCourse} onChange={e => setTypedCourse(e.target.value)}
+                className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none">
+                <option value="">Short or long course?</option>
+                <option value="SCM">Short course (25m)</option>
+                <option value="LCM">Long course (50m)</option>
+              </select>
+            </label>
           )}
           <button onClick={save} disabled={saving}
             className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold">
@@ -1056,6 +1072,24 @@ export default function MeetDetail() {
             {fmtDateRange(meet.date, meet.date_to)}
             {meet.location ? ` · ${meet.location}` : ''}
           </p>
+          {!meet.course && !editingDetails && (
+            <div className="mt-2 rounded-lg border border-amber-800/50 bg-amber-900/15 px-3 py-2 space-y-1.5">
+              <p className="text-[11px] text-amber-300">
+                No pool length set. Times from this gala sit apart from both pools&apos; histories and can&apos;t show as PBs until it&apos;s set.
+              </p>
+              <div className="flex gap-2">
+                {[['SCM', 'Short course (25m)'], ['LCM', 'Long course (50m)']].map(([c, label]) => (
+                  <button key={c} type="button"
+                    onClick={async () => {
+                      try { setMeet(await api.updateMeet(id, { course: c })) } catch (e) { alert(`Could not save: ${e.message}`) }
+                    }}
+                    className="flex-1 bg-pool-700 text-pool-100 rounded py-1.5 text-xs font-semibold">
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {(meet.parts || []).length > 1 && (
             <div className="mt-1.5">
               <p className="text-[11px] text-pool-500">

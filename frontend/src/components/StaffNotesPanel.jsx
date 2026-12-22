@@ -15,7 +15,10 @@ function pinLabel(note, swimmerNames) {
   return bits.join(' · ')
 }
 
-export default function StaffNotesPanel({ macroId, swimmerId, meetId, refreshKey = 0, onActed, title = 'Staff notes' }) {
+// aboutOnly: on a swimmer's page, leave out notes that name a whole group (more than
+// three swimmers): those are about the squad, not this swimmer.
+export const ABOUT_MAX = 3
+export default function StaffNotesPanel({ macroId, swimmerId, meetId, refreshKey = 0, onActed, title = 'Staff notes', aboutOnly = false }) {
   const [notes, setNotes] = useState([])
   const [names, setNames] = useState({})
   const [showClosed, setShowClosed] = useState(false)
@@ -40,7 +43,9 @@ export default function StaffNotesPanel({ macroId, swimmerId, meetId, refreshKey
   }, [])
 
   if (!macroId && !swimmerId && !meetId) return null
-  const threads = threadNotes(notes)
+  const allThreads = threadNotes(notes)
+  const threads = aboutOnly ? allThreads.filter(({ note }) => (note.swimmer_ids || []).length <= ABOUT_MAX) : allThreads
+  const squadWide = allThreads.length - threads.length
 
   return (
     <section className="space-y-2">
@@ -67,6 +72,11 @@ export default function StaffNotesPanel({ macroId, swimmerId, meetId, refreshKey
             )
           })}
         </div>
+      )}
+      {squadWide > 0 && (
+        <p className="text-[11px] text-pool-500 px-1">
+          {squadWide} squad-wide note{squadWide === 1 ? '' : 's'} that name{squadWide === 1 ? 's' : ''} them among many others left out here.
+        </p>
       )}
     </section>
   )

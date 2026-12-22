@@ -22,6 +22,7 @@ from backend.services.meet_links import FAR_DAYS, SLACK_DAYS, tie_named_swims, u
 from backend.services import relays as relay_svc
 from backend.services import meet_days
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
+from backend.services.target_times import apply_meet_course, course_from_meet_name
 from backend.services.entries_page import (
     EntriesPageError,
     page_text as entries_page_text,
@@ -343,8 +344,14 @@ def update_meet(meet_id: int, body: dict = Body(...), db: DBSession = Depends(ge
         if k == "licence_level":
             meet.licence_level = licence_level(v)
             continue
+        if k == "course":
+            v = (v or "").upper() or None
+            if v not in (None, "SCM", "LCM"):
+                raise HTTPException(status_code=422, detail="Course is SCM or LCM")
         # Dates arrive as ISO strings from the client and must be real dates.
         setattr(meet, k, _parse_import_date(v) if k in {"date", "date_to"} else v)
+    if "course" in body:
+        apply_meet_course(db, meet)   # the swims recorded at it follow the pool length
     db.commit()
     return _meet_detail(meet, db)
 
@@ -851,6 +858,7 @@ class MeetResultRow(BaseModel):
 
 class MeetResultsSubmit(BaseModel):
     results: list[MeetResultRow]
+    course: Optional[str] = None        # SCM / LCM, for a gala that doesn't have one yet
 
 
 @router.get("/{meet_id}/results")
@@ -966,6 +974,14 @@ def get_meet_results(meet_id: int, db: DBSession = Depends(get_db)):
 def save_meet_results(meet_id: int, body: MeetResultsSubmit, db: DBSession = Depends(get_db)):
     """Record race times against this meet and into each swimmer's times history."""
     meet = _get_or_404(meet_id, db)
+    if not meet.course:
+        # Without a pool length the times join no event history and every one looks like a PB
+        course = (body.course or course_from_meet_name(meet.name) or "").upper()
+        if course not in ("SCM", "LCM") and any((row.time or "").strip() for row in body.results):
+            raise HTTPException(status_code=400, detail="Was this gala short course or long course? Choose one, then save.")
+        if course in ("SCM", "LCM"):
+            meet.course = course
+            apply_meet_course(db, meet)
     timetable = _timetable_days(meet, db)
     saved, cleared, errors = 0, 0, []
 

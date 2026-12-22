@@ -167,6 +167,21 @@ def builder_sets(builder: Optional[dict]) -> dict:
         return {}
 
 
+PDF_GROUP_KEYS = ("id", "name", "color", "colour")
+PDF_SESSION_KEYS = ("title", "date", "start", "end", "slot", "venue", "coach", "effSys", "weekKey")
+
+
+def pdf_builder(builder: dict) -> dict:
+    """A builder session as the coach's PDF draws it, less what the swimmer doesn't see:
+    the aims (the coach's intent), notes blocks, and who is in each group."""
+    b = copy.deepcopy(builder or {})
+    out = {k: b[k] for k in PDF_SESSION_KEYS if k in b}
+    out["aims"] = []
+    out["groups"] = [{k: g[k] for k in PDF_GROUP_KEYS if k in g} for g in b.get("groups") or [] if isinstance(g, dict)]
+    out["blocks"] = [blk for blk in b.get("blocks") or [] if isinstance(blk, dict) and blk.get("kind") != "notes"]
+    return out
+
+
 def session_sheet(session: models.Session, groups: list) -> dict:
     """The session as the swimmer may see it: the sheet without the coach's intent,
     notes, individual changes for named swimmers, or who is in which group."""

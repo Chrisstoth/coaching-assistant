@@ -18,6 +18,7 @@ from backend import models
 from backend.auth_dep import swimmer_claims, swimmer_token
 from backend.database import get_db
 from backend.services import season_planner
+from backend.services import swimmer_overview as ov
 from backend.services import swimmer_side as side
 from backend.services.swimmer_load import _clock, weekly_load
 
@@ -217,6 +218,80 @@ def sessions(day: Optional[date] = None, me: Me = Depends(ready), db: DBSession 
     }
 
 
+@router.get("/session-list")
+def session_list(before: Optional[date] = None, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """The squad's sessions as cards, newest first: the next two weeks and the four
+    before ``before`` (today by default). Open one for its sheet."""
+    today = date.today()
+    last = before or today + timedelta(days=14)
+    first = (before or today) - timedelta(days=28)
+    rows = _sessions_between(db, me, first, last)
+    if before:
+        rows = [s for s in rows if s.date < before]
+    entries = _entries(db, me.swimmer.id, [s.id for s in rows])
+    cards = []
+    for s in reversed(rows):
+        entry = entries.get(s.id)
+        groups = list(s.groups or [])
+        mine = side.my_group(s, groups, entry, me.swimmer.id)
+        cards.append({
+            "id": s.id, "date": str(s.date), "start_time": s.start_time, "end_time": s.end_time,
+            "title": s.title, "status": s.status, "ready": bool(s.plan_ready_at), "my_group": mine,
+            "attended": entry.attended if entry else None,
+            "metres": _metres_for(groups, mine),
+            "has_builder": bool(s.builder),
+        })
+    older = db.query(models.Session.id).filter(models.Session.date < first).first()
+    return {"sessions": cards, "today": str(today), "more_before": str(first) if older else None}
+
+
+def _metres_for(groups: list, number: Optional[int]) -> Optional[int]:
+    g = next((g for g in groups if g.group_number == number), None) or (groups[0] if len(groups) == 1 else None)
+    total = sum((g.volume_breakdown or {}).values()) if g and isinstance(g.volume_breakdown, dict) else 0
+    return round(total) or None
+
+
+def _visible_session(db: DBSession, me: Me, session_id: int) -> models.Session:
+    s = (db.query(models.Session)
+         .options(selectinload(models.Session.groups).selectinload(models.SessionGroup.sub_groups))
+         .filter(models.Session.id == session_id).first())
+    if not s or not side.session_visible(s, me.swimmer, date.today()):
+        raise HTTPException(404, "That session isn't one you can see.")
+    return s
+
+
+@router.get("/sessions/{session_id}")
+def one_session(session_id: int, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    s = _visible_session(db, me, session_id)
+    return _sheet_for(me, s, _entries(db, me.swimmer.id, [s.id]).get(s.id))
+
+
+@router.get("/sessions/{session_id}/pdf")
+def session_pdf(session_id: int, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """What the coach's PDF button is made from, without the coach's aims, notes
+    blocks or who is in each group, so the swimmer's PDF is the same sheet."""
+    from backend.services import session_builder as B
+    s = _visible_session(db, me, session_id)
+    if not s.builder and not s.groups:
+        raise HTTPException(404, "This session has no written plan yet.")
+    full = B.payload(db, s)
+    return {
+        "id": s.id,
+        "session": side.pdf_builder(full["session"]),
+        "squad": full["squad"],
+        "club": full["club"],
+        "effort_scale": full["effort_scale"],
+        "custom_scales": full["custom_scales"],
+    }
+
+
+@router.get("/attendance")
+def attendance(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """The same attendance figures the coach sees on the swimmer's page."""
+    from backend.services.claude_service import build_attendance_stats
+    return build_attendance_stats(me.swimmer.id, db)
+
+
 @router.get("/sheet-style")
 def sheet_style(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
     """The club's branding and intensity names, so the sheet looks as the coach's does."""
@@ -228,7 +303,8 @@ def sheet_style(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
 # ---------------------------------------------------------------- load
 
 def _load_session(row: dict) -> dict:
-    return {k: row.get(k) for k in ("date", "start_time", "title", "metres", "minutes", "zones", "estimated")}
+    return {k: row.get(k) for k in ("session_id", "date", "start_time", "title", "metres", "minutes",
+                                    "metres_per_hour", "zones", "uw_focus", "estimated")}
 
 
 @router.get("/load")
@@ -236,6 +312,8 @@ def load(weeks: int = 4, me: Me = Depends(ready), db: DBSession = Depends(get_db
     data = weekly_load(db, me.swimmer.id, max(1, min(weeks, 26)))
     return {"weeks": [
         {"week": w["week"], "sessions": w["sessions"], "metres": w["metres"], "zones": w["zones"],
+         "metres_per_hour": w.get("metres_per_hour"), "uw_focus": w.get("uw_focus"),
+         "without_distance": w.get("without_distance"),
          "session_list": [_load_session(r) for r in w["session_list"]]}
         for w in data["weeks"]
     ]}
@@ -243,7 +321,8 @@ def load(weeks: int = 4, me: Me = Depends(ready), db: DBSession = Depends(get_db
 
 # ---------------------------------------------------------------- times and meets
 
-TIME_FIELDS = ("id", "meet_id", "event", "stroke", "course", "distance", "time_seconds", "date", "meet", "venue", "level", "round")
+TIME_FIELDS = ("id", "meet_id", "event", "stroke", "course", "distance", "time_seconds", "date", "meet", "venue", "level", "round",
+               "splits", "wa_points")
 
 
 def _race(t: models.SwimTime) -> tuple:
@@ -260,6 +339,9 @@ def _time_row(t: models.SwimTime) -> dict:
     race, course = _race(t)
     row["race"], row["race_course"] = race, course
     row["event_name"] = " ".join(x for x in (race or t.event, course) if x)
+    from backend.routers.swimmers import lanewatch_race_url
+    row["lanewatch_url"] = lanewatch_race_url(t)
+    row["lanewatch_log_id"] = t.lanewatch_log_id if row["lanewatch_url"] else None
     return row
 
 
@@ -268,6 +350,24 @@ def times(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
     rows = db.query(models.SwimTime).filter(models.SwimTime.swimmer_id == me.swimmer.id).order_by(
         models.SwimTime.date.desc()).all()
     return {"times": [_time_row(t) for t in rows], "target_events": me.swimmer.target_events or []}
+
+
+def _round_rank(t: models.SwimTime) -> int:
+    """Heats before semis before finals, for swims on the same day."""
+    r = (t.round or "").strip().upper()
+    if r in ("H", "HEAT", "HEATS", "P", "PRELIM", "PRELIMS"):
+        return 0
+    if r in ("S", "SF", "SEMI", "SEMIS", "SEMI-FINAL", "SEMI FINAL"):
+        return 1
+    if r.startswith("F") or r in ("A", "B", "C"):
+        return 2
+    return 0
+
+
+def _swum_before(x: models.SwimTime, t: models.SwimTime) -> bool:
+    if x.id == t.id or not x.date or not t.date:
+        return False
+    return x.date < t.date or (x.date == t.date and _round_rank(x) < _round_rank(t))
 
 
 def _last_meet(db: DBSession, swimmer_id: int) -> Optional[dict]:
@@ -279,8 +379,13 @@ def _last_meet(db: DBSession, swimmer_id: int) -> Optional[dict]:
     same = [t for t in swims if (t.meet_id and t.meet_id == latest.meet_id)
             or (not latest.meet_id and t.meet == latest.meet and abs((t.date - latest.date).days) <= 4)]
     out = []
-    for t in sorted(same, key=lambda t: (t.date, t.id)):
-        before = [x.time_seconds for x in swims if _race(x) == _race(t) and x.date < t.date]
+    for t in sorted(same, key=lambda t: (t.date, _round_rank(t), t.id)):
+        race = _race(t)
+        if not race[0] or not race[1] or not t.time_seconds:
+            # No pool length (or no race) means nothing fair to compare it with
+            out.append({**_time_row(t), "pb": None, "vs_best": None})
+            continue
+        before = [x.time_seconds for x in swims if x.time_seconds and _race(x) == race and _swum_before(x, t)]
         best = min(before) if before else None
         out.append({**_time_row(t), "pb": best is None or t.time_seconds < best,
                     "vs_best": round(t.time_seconds - best, 2) if best is not None else None})
@@ -345,7 +450,54 @@ def home(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
         "last_meet": _last_meet(db, sw.id),
         "next_meet": upcoming[0] if upcoming else None,
         "meets_ahead": upcoming[:4],
+        "week_key": ov.week_key(db, sw, today),
+        "week_sessions": _week_sessions(db, me, start),
     }
+
+
+def _week_sessions(db: DBSession, me: Me, monday: date) -> list:
+    """This week's sessions as the squad sees them: ready or swum, with the swimmer's group."""
+    rows = [s for s in _sessions_between(db, me, monday, monday + timedelta(days=6)) if s.status != "cancelled"]
+    entries = _entries(db, me.swimmer.id, [s.id for s in rows])
+    out = []
+    for s in rows:
+        groups = list(s.groups or [])
+        entry = entries.get(s.id)
+        mine = side.my_group(s, groups, entry, me.swimmer.id)
+        out.append({"id": s.id, "date": str(s.date), "start_time": s.start_time, "title": s.title,
+                    "ready": bool(s.plan_ready_at), "my_group": mine, "metres": _metres_for(groups, mine),
+                    "attended": entry.attended if entry else None})
+    return out
+
+
+@router.get("/meets")
+def meets(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """Galas over the next six months, as the coach's Racing tab shows them, and the
+    ones the swimmer has picked as their own targets."""
+    mine = {g.meet_id for g in db.query(models.SwimmerOwnGoal).filter(
+        models.SwimmerOwnGoal.swimmer_id == me.swimmer.id, models.SwimmerOwnGoal.kind == "meet",
+        models.SwimmerOwnGoal.status == "active", models.SwimmerOwnGoal.meet_id.isnot(None))}
+    return {"meets": ov.racing_calendar(db, me.swimmer.id, own_targets=mine)}
+
+
+@router.get("/slots")
+def my_slots(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """The squad's weekly timetable and which sessions they usually come to (the same
+    list as the coach's "Usual sessions")."""
+    from backend.routers.schedule import get_swimmer_slots
+    return {"slots": get_swimmer_slots(me.swimmer.id, db)}
+
+
+class Slots(BaseModel):
+    slot_ids: list[int]
+
+
+@router.put("/slots")
+def set_my_slots(body: Slots, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
+    from backend.routers.schedule import get_swimmer_slots, set_swimmer_slots
+    known = {s["id"] for s in get_swimmer_slots(me.swimmer.id, db)}
+    set_swimmer_slots(me.swimmer.id, [i for i in dict.fromkeys(body.slot_ids) if i in known], db)
+    return {"slots": get_swimmer_slots(me.swimmer.id, db)}
 
 
 # ---------------------------------------------------------------- season plan
@@ -417,6 +569,7 @@ def _coach_goal(t: models.SwimmerTarget) -> dict:
 def own_goal_out(g: models.SwimmerOwnGoal, updates: list, include_held: bool) -> dict:
     return {
         "id": g.id, "label": g.label, "detail": g.detail, "by_when": g.by_when, "status": g.status,
+        "kind": g.kind or "training", "meet_id": g.meet_id,
         "held": g.held, "created_at": g.created_at.isoformat() if g.created_at else None,
         "updates": [
             {"id": u.id, "rating": u.rating, "text": u.text, "held": u.held,
@@ -448,9 +601,11 @@ def goals(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
 
 
 class NewGoal(BaseModel):
-    label: str
+    label: Optional[str] = None
     detail: Optional[str] = None
     by_when: Optional[str] = None
+    kind: str = "training"              # training / racing / meet
+    meet_id: Optional[int] = None       # for a meet: the gala they're aiming at
 
 
 def _clean(text: Optional[str], limit: int) -> Optional[str]:
@@ -462,12 +617,24 @@ def _clean(text: Optional[str], limit: int) -> Optional[str]:
 
 @router.post("/goals")
 def add_goal(body: NewGoal, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
-    label = _clean(body.label, side.LABEL_LIMIT)
+    kind = body.kind if body.kind in ("training", "racing", "meet") else "training"
+    meet = None
+    if kind == "meet":
+        meet = db.get(models.Meet, body.meet_id or 0)
+        if not meet:
+            raise HTTPException(422, "Pick the gala you're aiming at.")
+        taken = db.query(models.SwimmerOwnGoal).filter(
+            models.SwimmerOwnGoal.swimmer_id == me.swimmer.id, models.SwimmerOwnGoal.kind == "meet",
+            models.SwimmerOwnGoal.meet_id == meet.id, models.SwimmerOwnGoal.status == "active").first()
+        if taken:
+            return {"goal": own_goal_out(taken, [], True), "held_because": []}
+    label = _clean(body.label, side.LABEL_LIMIT) or (meet.name if meet else None)
     if not label:
         raise HTTPException(422, "Write the goal first.")
     detail, by_when = _clean(body.detail, side.TEXT_LIMIT), _clean(body.by_when, 40)
     reasons = side.hold_if_needed(db, " · ".join(x for x in (label, detail, by_when) if x), "goal", me.swimmer.id, me.access.id)
-    g = models.SwimmerOwnGoal(swimmer_id=me.swimmer.id, label=label, detail=detail, by_when=by_when, held=bool(reasons))
+    g = models.SwimmerOwnGoal(swimmer_id=me.swimmer.id, label=label, detail=detail, by_when=by_when, held=bool(reasons),
+                              kind=kind, meet_id=meet.id if meet else None)
     db.add(g)
     db.commit()
     return {"goal": own_goal_out(g, [], True), "held_because": reasons}

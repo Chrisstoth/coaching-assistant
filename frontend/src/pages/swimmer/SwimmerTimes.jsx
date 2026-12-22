@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import SplitBias from '../../components/SplitBias'
 import TimesHistory from '../../components/TimesHistory'
 import { me } from '../../swimmerApi'
 import { dayLabel, formatTime } from '../../swimmerView'
@@ -27,10 +28,13 @@ export default function SwimmerTimes() {
   if (!data) return <Loading error={error} />
   return (
     <>
-      <PageHead kicker="Times" title="My swims" />
+      <PageHead kicker="Times" title="My swims">Tap a swim for its splits, and to write how it went.</PageHead>
       {data.times.length
-        ? <Card><TimesHistory times={data.times} targetEvents={data.target_events} /></Card>
+        ? <Card><TimesHistory times={data.times} targetEvents={data.target_events}
+            rowAction={t => <NoteButton kind="swim" refObj={{ swim_id: t.id }} count={swimNotes[`swim:${t.id}`]} onChange={reloadSwims} label="Note on this race" />} /></Card>
         : <Card><p className="text-sm text-pool-400">No results yet.</p></Card>}
+
+      {data.times.length > 0 && <SplitBias times={data.times} />}
 
       {meets.length > 0 && (
         <>

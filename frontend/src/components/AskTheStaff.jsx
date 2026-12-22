@@ -9,7 +9,7 @@ import { STAFF_ORDER, staffStyle } from '../staffRoom'
 // Drop it onto any page that can say what it concerns - a swimmer, a session,
 // a meet. Pick who should answer, or leave it to whoever has something to say.
 
-export default function AskTheStaff({ subject, subjectLabel, placeholder, trigger = 'coach_question', roles: defaultRoles = [], onActed }) {
+export default function AskTheStaff({ subject, subjectLabel, placeholder, trigger = 'coach_question', roles: defaultRoles = [], onActed, notesAboutOnly = false }) {
   const [text, setText] = useState('')
   const [roles, setRoles] = useState(defaultRoles)
   const [busy, setBusy] = useState(false)
@@ -99,6 +99,7 @@ export default function AskTheStaff({ subject, subjectLabel, placeholder, trigge
         refreshKey={refreshKey}
         onActed={onActed}
         title="What the staff have raised"
+        aboutOnly={notesAboutOnly}
       />
     </div>
   )

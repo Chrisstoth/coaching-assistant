@@ -13,43 +13,113 @@ const rowText = li => [...li.children].map(c => c.textContent.trim()).filter(Boo
 
 const todayIso = () => new Date().toLocaleDateString('en-CA')
 
-/** The coach's own session sheet, read-only. The server has already taken out the
- * coach's intent, notes and anything said about named swimmers. */
-export default function SwimmerSessions() {
+/** The squad's sessions as cards, coming up first, then the ones already swum.
+ * Opening a card shows the coach's own sheet for it, read-only, and the same PDF
+ * the coach downloads. The server has already taken out the coach's intent,
+ * notes and anything said about named swimmers. */
+export default function SwimmerSessions({ embedded = false }) {
   const [params] = useSearchParams()
-  const [day, setDay] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '') ? params.get('day') : todayIso()))
-  const { data, error } = useMine(() => me.sessions(day), [day])
+  const wantDay = /^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '') ? params.get('day') : null
+  const { data, error, setData } = useMine(() => me.sessionList())
   const { data: style } = useMine(() => me.sheetStyle().catch(() => null))
   const settings = useMemo(() => (style ? normalisePresentation(style) : DEFAULT_PRESENTATION), [style])
-  const [which, setWhich] = useState('mine')
+  const [open, setOpen] = useState(() => new Set())
+  const [loadingMore, setLoadingMore] = useState(false)
+
+  // From Home's "Next session": that day's sessions open to start with
+  useEffect(() => {
+    if (!data || !wantDay) return
+    setOpen(prev => new Set([...prev, ...data.sessions.filter(s => s.date === wantDay).map(s => s.id)]))
+  }, [data, wantDay])
 
   if (!data) return <Loading error={error} />
-  const days = data.days
-  const before = [...days].reverse().find(d => d < day)
-  const after = days.find(d => d > day)
+  const today = data.today || todayIso()
+  const ahead = data.sessions.filter(s => s.date >= today).sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')))
+  const done = data.sessions.filter(s => s.date < today)
+  const flip = id => setOpen(prev => {
+    const next = new Set(prev)
+    next.has(id) ? next.delete(id) : next.add(id)
+    return next
+  })
+  const older = async () => {
+    setLoadingMore(true)
+    try {
+      const more = await me.sessionList(data.more_before)
+      setData({ ...data, sessions: [...data.sessions, ...more.sessions.filter(s => !data.sessions.some(x => x.id === s.id))], more_before: more.more_before })
+    } catch { /* the button stays for another try */ }
+    setLoadingMore(false)
+  }
 
   return (
     <>
-      <PageHead kicker="Sessions" title={dayLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })} />
-      <div className="flex gap-2">
-        <button type="button" disabled={!before} onClick={() => setDay(before)} className="desk-btn w-14" aria-label="Earlier session">‹</button>
-        <button type="button" onClick={() => setDay(todayIso())} className="desk-btn flex-1">Today</button>
-        <button type="button" disabled={!after} onClick={() => setDay(after)} className="desk-btn w-14" aria-label="Later session">›</button>
-      </div>
-      {data.sessions.length > 0 && (
-        <Chips label="Groups" value={which} onChange={setWhich} options={[['mine', 'My group'], ['all', "All of today's groups"]]} />
-      )}
-      {data.sessions.length === 0 && (
-        <Card><p className="text-sm text-pool-400">No sessions to show this day. Sessions appear once your coach marks them ready.</p></Card>
-      )}
-      {data.sessions.map(s => (
-        <SessionSheet key={s.id} session={s} settings={settings} onlyGroup={which === 'mine' ? s.my_group : null} />
+      {embedded
+        ? <p className="px-1 pt-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">Sessions · tap one for the sheet</p>
+        : (
+          <PageHead kicker="Sessions" title="Your squad's sessions">
+            Tap a session to see the sheet. Sessions appear once your coach marks them ready.
+          </PageHead>
+        )}
+      {ahead.length > 0 && <p className="px-1 pt-1 text-xs font-semibold text-pool-400">Coming up</p>}
+      {ahead.map(s => (
+        <SessionCard key={s.id} card={s} open={open.has(s.id)} onFlip={() => flip(s.id)} settings={settings} />
       ))}
-      {data.sessions.length > 0 && !isPreview() && (
-        <p className="px-1 text-xs text-pool-400">Tap any line on the sheet to write a note on it.</p>
+      {done.length > 0 && <p className="px-1 pt-2 text-xs font-semibold text-pool-400">Already swum</p>}
+      {done.map(s => (
+        <SessionCard key={s.id} card={s} open={open.has(s.id)} onFlip={() => flip(s.id)} settings={settings} />
+      ))}
+      {!data.sessions.length && (
+        <Card><p className="text-sm text-pool-400">No sessions to show yet. Sessions appear once your coach marks them ready.</p></Card>
       )}
-      <p className="px-1 text-xs text-pool-400">You see every group&apos;s session for the day, so everyone knows what&apos;s on. The coach&apos;s own notes and notes about other swimmers are left off.</p>
+      {data.more_before && (
+        <button type="button" onClick={older} disabled={loadingMore} className="desk-btn w-full">
+          {loadingMore ? 'Loading…' : 'Older sessions'}
+        </button>
+      )}
+      <p className="px-1 text-xs text-pool-400">You see every group&apos;s session, so everyone knows what&apos;s on. The coach&apos;s own notes and notes about other swimmers are left off.</p>
     </>
+  )
+}
+
+function SessionCard({ card, open, onFlip, settings }) {
+  const [sheet, setSheet] = useState(null)
+  const [failed, setFailed] = useState('')
+  const [which, setWhich] = useState('mine')
+  useEffect(() => {
+    if (!open || sheet) return
+    me.session(card.id).then(setSheet).catch(e => setFailed(e.message))
+  }, [open, sheet, card.id])
+
+  const when = [dayLabel(card.date, { weekday: 'short', day: 'numeric', month: 'short' }),
+    card.start_time ? `${card.start_time}${card.end_time ? `–${card.end_time}` : ''}` : null].filter(Boolean).join(' · ')
+  return (
+    <section className="desk-card p-0 overflow-hidden">
+      <button type="button" onClick={onFlip} aria-expanded={open} className="w-full text-left p-4 flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[11px] font-bold uppercase tracking-wider text-pool-400">{when}</span>
+          <span className="block text-base font-bold text-pool-100 truncate">
+            {card.title || 'Session'}{card.status === 'cancelled' && <span className="text-red-400"> · cancelled</span>}
+          </span>
+          <span className="block text-xs text-pool-400">
+            {[card.my_group && `Your group ${card.my_group}`, card.metres && `${card.metres.toLocaleString('en-GB')} m`,
+              card.attended === true && 'you were in', card.attended === false && 'you were out'].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <span className="text-pool-400 text-lg leading-none pt-1" aria-hidden="true">{open ? '−' : '+'}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-4 space-y-2">
+          {!sheet && <Loading error={failed}>Opening the sheet…</Loading>}
+          {sheet && (
+            <>
+              {sheet.my_group && (sheet.groups || []).length > 1 && (
+                <Chips label="Groups" value={which} onChange={setWhich} options={[['mine', 'My group'], ['all', 'All groups']]} />
+              )}
+              <SessionSheet session={sheet} settings={settings} onlyGroup={which === 'mine' ? sheet.my_group : null} />
+            </>
+          )}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -96,19 +166,25 @@ function SessionSheet({ session, settings, onlyGroup }) {
   }
   const sessionNotes = notes.filter(n => n.kind === 'session')
 
+  // The coach's PDF: the Session Builder's sheet, the whole session, as the coach downloads it
+  const [making, setMaking] = useState(false)
+  const openPdf = async () => {
+    setMaking(true)
+    try {
+      const payload = await me.sessionPdf(session.id)
+      const { openSessionPdf } = await import('../../notation/sessionPdf.js')
+      await openSessionPdf(payload)
+    } catch {
+      openSessionPrint({ session, settings, autoPrint: true })   // no written plan to draw from: the sheet as shown
+    }
+    setMaking(false)
+  }
+
   return (
     <section className="space-y-2">
-      <div className="flex items-baseline justify-between px-1">
-        <p className="text-sm font-bold text-pool-100">
-          {session.start_time || ''}{session.end_time ? `–${session.end_time}` : ''} {session.title || 'Session'}
-          {session.status === 'cancelled' && <span className="text-red-400"> · cancelled</span>}
-        </p>
-        <span className="text-xs text-pool-400">
-          {session.my_group ? `You: group ${session.my_group}` : ''}{session.attended ? ' · you were in' : ''}
-        </span>
-      </div>
       <iframe ref={frame} title={`Session sheet ${session.title || ''}`} srcDoc={html} onLoad={fit}
         className="w-full bg-white border border-pool-700" style={{ height }} />
+      {!isPreview() && <p className="px-1 text-xs text-pool-400">Tap any line on the sheet to write a note on it.</p>}
       {notes.length > 0 && (
         <Card title="Your notes on this session" aside={`${notes.length}`}>
           {notes.map(n => (
@@ -122,8 +198,8 @@ function SessionSheet({ session, settings, onlyGroup }) {
       <div className="flex gap-2">
         <NoteButton kind="session" refObj={{ session_id: session.id }} count={sessionNotes.length} onChange={loadNotes}
           label="Note on the session" className="flex-1" />
-        <button type="button" onClick={() => openSessionPrint({ session: shown, settings, autoPrint: true })} className="desk-btn flex-1">
-          Open as PDF
+        <button type="button" onClick={openPdf} disabled={making} className="desk-btn flex-1">
+          {making ? 'Making the PDF…' : 'Open the PDF'}
         </button>
       </div>
       {line && (

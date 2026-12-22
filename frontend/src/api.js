@@ -596,7 +596,7 @@ export const api = {
   deleteMeetSession: (meetId, sessionId) => request('DELETE', `/meets/${meetId}/timetable/${sessionId}`),
   importMeetTimetable: (meetId, data) => request('POST', `/meets/${meetId}/timetable/import`, data),
   getMeetResults: (meetId) => request('GET', `/meets/${meetId}/results`),
-  saveMeetResults: (meetId, results) => request('POST', `/meets/${meetId}/results`, { results }),
+  saveMeetResults: (meetId, results, course = null) => request('POST', `/meets/${meetId}/results`, { results, course }),
   getMeetRelays: (meetId) => request('GET', `/meets/${meetId}/relays`),
   saveMeetRelay: (meetId, team) => request('POST', `/meets/${meetId}/relays`, team),
   deleteMeetRelay: (meetId, relayGroup) => request('DELETE', `/meets/${meetId}/relays/${relayGroup}`),
@@ -795,6 +795,7 @@ export const api = {
   getDebriefHistory: (days = 7) => request('GET', `/dashboard/debrief-history?days=${days}`),
   getSquadLoad: (weeks = 8) => request('GET', `/swimmers/load-overview?weeks=${weeks}`),
   getSwimmerLoad: (id, weeks = 8) => request('GET', `/swimmers/${id}/load?weeks=${weeks}`),
+  getSwimmerOverview: id => request('GET', `/swimmers/${id}/overview`),
   // The swimmer side pilot: their sign-in, and the goals they set themselves (read-only)
   getSquadAccess: () => request('GET', '/swimmer-access'),
   inviteAllSwimmers: (ids = null) => request('POST', '/swimmer-access/invite-all', { swimmer_ids: ids }),

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { LaneWatchMark } from './LaneWatchBrand'
 import {
-  clampWindow, eventOptions, formatSeconds, openingWindow, sortSwims, swimsFor, timeRange,
+  clampWindow, eventOptions, formatSeconds, halves, lapSplits, openingWindow, raceParts, sortSwims, swimsFor, timeRange,
 } from '../swimmerTimes'
 
 // A swimmer's times, one event at a time: the trend chart (two years to start
@@ -216,7 +216,54 @@ function SortHead({ label, column, sort, onSort, align = 'left' }) {
   )
 }
 
-export default function TimesHistory({ times, targetEvents }) {
+// rowAction(swim): optional, something to put at the end of each swim's row (the
+// swimmer's side puts a note button there).
+/** One swim opened up: its lengths, front and back half, points and LaneWatch. */
+function SwimDetail({ swim, action }) {
+  const laps = lapSplits(swim)
+  const half = halves(laps)
+  const { distance } = raceParts(swim)
+  const lap = laps && distance ? Math.round(distance / laps.length) : null
+  let running = 0
+  return (
+    <div className="space-y-2 py-2">
+      {laps ? (
+        <table className="w-full text-xs tabular-nums">
+          <thead><tr className="text-pool-500"><th className="text-left font-medium">Length</th><th className="text-right font-medium">Split</th><th className="text-right font-medium">Running</th></tr></thead>
+          <tbody>
+            {laps.map((l, i) => {
+              running += l
+              return (
+                <tr key={i} className="text-pool-200">
+                  <td>{lap ? `${lap * i}–${lap * (i + 1)} m` : `Length ${i + 1}`}</td>
+                  <td className="text-right font-mono">{l.toFixed(2)}</td>
+                  <td className="text-right font-mono text-pool-400">{formatSeconds(running)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : <p className="text-xs text-pool-500">No splits for this swim.</p>}
+      {half && (
+        <p className="text-xs text-pool-300">
+          Front half {formatSeconds(half.front)} · back half {formatSeconds(half.back)}
+          <span className={half.diff > 0 ? 'text-amber-300' : 'text-emerald-300'}> ({half.diff > 0 ? '+' : ''}{half.diff.toFixed(2)}s)</span>
+        </p>
+      )}
+      {swim.wa_points ? <p className="text-xs text-pool-400">{Math.round(swim.wa_points)} WA points</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {swim.lanewatch_url && (
+          <a href={swim.lanewatch_url} target="_blank" rel="noopener noreferrer" className="desk-btn desk-btn--sm px-3">
+            <LaneWatchMark className="h-3.5" label="LaneWatch" /> Race in LaneWatch
+          </a>
+        )}
+        {action}
+      </div>
+    </div>
+  )
+}
+
+export default function TimesHistory({ times, targetEvents, rowAction }) {
   const options = useMemo(() => eventOptions(times, targetEvents), [times, targetEvents])
   const [key, setKey] = useState('')
   const [sort, setSort] = useState({ column: 'date', direction: 'desc' })
@@ -225,6 +272,7 @@ export default function TimesHistory({ times, targetEvents }) {
   }, [options, key])
 
   const rows = useMemo(() => swimsFor(times, key), [times, key])
+  const [openSwim, setOpenSwim] = useState(null)
   const sorted = useMemo(() => sortSwims(rows, sort.column, sort.direction), [rows, sort])
   const onSort = column => setSort(s => s.column === column
     ? { column, direction: s.direction === 'asc' ? 'desc' : 'asc' }
@@ -246,6 +294,13 @@ export default function TimesHistory({ times, targetEvents }) {
           {others.length > 0 && <optgroup label={targets.length ? 'Other events' : 'Events'}>{others.map(o => <option key={o.key} value={o.key}>{label(o)}</option>)}</optgroup>}
         </select>
       </label>
+
+      {!options.find(o => o.key === key)?.course && (
+        <p className="text-xs text-amber-300">
+          These swims have no pool length, so they aren&apos;t in either pool&apos;s history and none counts as a PB.
+          Setting the gala&apos;s course (short or long) moves them into the right event.
+        </p>
+      )}
 
       {options.find(o => o.key === key)?.target && (
         <span className="inline-block text-[10px] font-semibold uppercase tracking-wide text-on-accent bg-accent-600 px-2 py-0.5 -skew-x-12">
@@ -272,27 +327,37 @@ export default function TimesHistory({ times, targetEvents }) {
                   <SortHead label="Date" column="date" sort={sort} onSort={onSort} />
                   <SortHead label="Time" column="time" sort={sort} onSort={onSort} />
                   <th className="py-1.5 font-medium text-left text-pool-400 pl-3">Meet</th>
+                  <th className="w-4" />
                 </tr>
               </thead>
               <tbody>
                 {sorted.map(r => (
-                  <tr key={r.id} className="border-b border-pool-700/50 last:border-0">
-                    <td className="py-2 text-xs text-pool-300 whitespace-nowrap">
-                      {new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })}
-                    </td>
-                    <td className="py-2 font-mono font-semibold text-pool-100 whitespace-nowrap">
-                      {r.time_display || formatSeconds(r.time_seconds)}
-                      {r.pb && <span className="ml-1.5 text-[9px] font-sans font-semibold text-accent-400">PB</span>}
-                      {r.lanewatch_log_id && (
-                        <span title="Race analysis in LaneWatch" className="ml-1.5 inline-block align-middle">
-                          <LaneWatchMark className="h-3" label="Analysed in LaneWatch" />
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2 pl-3 text-xs text-pool-400 truncate max-w-[9rem]">
-                      {r.meet || 'Training'}{r.round ? ` · ${r.round}` : ''}
-                    </td>
-                  </tr>
+                  <Fragment key={r.id}>
+                    <tr onClick={() => setOpenSwim(openSwim === r.id ? null : r.id)} aria-expanded={openSwim === r.id}
+                      className={`cursor-pointer ${openSwim === r.id ? '' : 'border-b border-pool-700/50 last:border-0'}`}>
+                      <td className="py-2 text-xs text-pool-300 whitespace-nowrap">
+                        {new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })}
+                      </td>
+                      <td className="py-2 font-mono font-semibold text-pool-100 whitespace-nowrap">
+                        {r.time_display || formatSeconds(r.time_seconds)}
+                        {r.pb && <span className="ml-1.5 text-[9px] font-sans font-semibold text-accent-400">PB</span>}
+                        {r.lanewatch_log_id && (
+                          <span title="Race analysis in LaneWatch" className="ml-1.5 inline-block align-middle">
+                            <LaneWatchMark className="h-3" label="Analysed in LaneWatch" />
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 pl-3 text-xs text-pool-400 truncate max-w-[9rem]">
+                        {r.meet || 'Training'}{r.round ? ` · ${r.round}` : ''}
+                      </td>
+                      <td className="py-2 pl-1 text-right text-pool-500 text-xs w-4">{openSwim === r.id ? '−' : '+'}</td>
+                    </tr>
+                    {openSwim === r.id && (
+                      <tr className="border-b border-pool-700/50">
+                        <td colSpan={4}><SwimDetail swim={r} action={rowAction?.(r)} /></td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

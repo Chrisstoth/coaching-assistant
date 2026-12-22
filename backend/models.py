@@ -1897,6 +1897,9 @@ class SwimmerOwnGoal(Base):
     by_when = Column(String, nullable=True)                       # "Winter Open", "March", a date in words
     status = Column(String, nullable=False, default="active")     # active / achieved / dropped
     held = Column(Boolean, nullable=False, default=False)         # failed the message check: the coach doesn't see it
+    # training / racing / meet (a gala the swimmer is aiming at: meet_id says which)
+    kind = Column(String, nullable=True, default="training")
+    meet_id = Column(Integer, ForeignKey("meets.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     closed_at = Column(DateTime(timezone=True), nullable=True)
 

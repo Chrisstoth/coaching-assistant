@@ -81,6 +81,61 @@ the `/me` routes. No second set of code to keep up to date.
   With one line instead of the whole squad there's room for planned against
   done per week, blocks, meets, and a week card.
 
+### Changed 2026-12-22
+
+- **Sessions are cards, not days.** Coming up first, then the ones already
+  swum, with older ones on request (`GET /me/session-list`). Opening a card
+  shows its sheet (`GET /me/sessions/{id}`), lines tappable for notes.
+- **The PDF is the coach's PDF.** "Open the PDF" draws the Session Builder's
+  own PDF (`notation/sessionPdf.js`) from `GET /me/sessions/{id}/pdf`: the
+  builder session less its aims, its notes blocks and who is in each group
+  (`swimmer_side.pdf_builder`). A session with no written plan falls back to
+  the HTML sheet.
+- **Load is the coach's chart.** `LoadExplorer` is shared by the coach's
+  Training tab and the swimmer's Load page: weeks stacked by zone, the picked
+  week in full, then each session. Kinds of work (aerobic kept split into its
+  kinds) and each session in the week switch on and off; everything starts on.
+  The per-day AM/PM chart is gone.
+- **Attendance as the coach sees it** (`GET /me/attendance`, the same
+  `build_attendance_stats`), on the Load page, through the shared
+  `AttendanceStats` card.
+- **Race notes from where the race is.** A Note button by each swim in the
+  Times table and on each race of Home's last meet.
+- **No pool length, no PB.** A swim with no course is shown apart ("pool
+  length not set") and never marked a PB. Typed gala results now need the
+  gala's course; setting a gala's course moves its swims into that pool.
+
+### Both profiles laid out again (2026-12-22)
+
+Coach's swimmer page: header is name, age and school year, with "Ask the staff"
+(a sheet over the page) and Edit under it. Tabs:
+
+- **Overview**: the week key (macro / meso / micro from the season plan,
+  `swimmer_overview.week_key`), cards pointing to Training, Racing and Profile,
+  attendance week on week, the next gala with events by day, the athlete plan.
+- **Training**: attendance (summary, weekly, by slot) with the usual sessions
+  folded underneath, load events and availability (each added with a +), then
+  distance, block, readiness and the rest.
+- **Racing**: target events (folded), the galas calendar (next six months,
+  coloured A / B / C, solid when entered or targeted, a strip for how bunched
+  they are), gala and race notes (pick a gala, note on it or on each race),
+  goals, the racing story and the analyses.
+- **Times**: how they split (front half against back half, by distance and
+  stroke), the times chart; a swim opens to its splits and a LaneWatch link
+  (`LANEWATCH_RACE_URL`, `{id}` for the race).
+- **Profile**: as before, plus the swimmer-view access card.
+- **Notes**: observations, and what the staff raised about this swimmer (notes
+  naming more than three swimmers are squad-wide and left out).
+
+Swimmer side, five tabs: **Home** (week key, next session and whether its plan
+is up, this week's sessions, attendance as the coach sees it, their usual
+sessions, which they set themselves), **Training** (training goals as a board
+with a weekly rating and a few words, then the session cards, then load),
+**Racing** (galas they're aiming at, racing goals and the coach's goals, the
+same galas calendar, the last meet), **Times** (as the coach's, with the split
+bias), **Plan**. A swimmer's own goals have a kind: training, racing, or a gala
+(`meet_id`). AI notes from conversation wait for the swimmer AI (not in the pilot).
+
 ## Adults-only pilot, no cost (agreed 2026-12-21)
 
 Before anything else, a pilot with the over-18s only:

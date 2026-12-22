@@ -1137,6 +1137,24 @@ class LoadEventCreate(BaseModel):
     resolved: bool = True
 
 
+@router.get("/{swimmer_id}/overview")
+def get_swimmer_overview(swimmer_id: int, db: DBSession = Depends(get_db)):
+    """What the Overview tab leads with: this week's key on the season plan, the
+    galas coming up (and how much each matters), this week's training and the last meet."""
+    from backend.routers.me import _last_meet
+    from backend.services import swimmer_overview as ov
+    swimmer = _get_or_404(swimmer_id, db)
+    calendar = ov.racing_calendar(db, swimmer.id)
+    week = swimmer_load.weekly_load(db, swimmer.id, 1)["weeks"][0]
+    return {
+        "week_key": ov.week_key(db, swimmer),
+        "meets": calendar,
+        "next_meet": ov.next_meet(calendar),
+        "this_week": {"week": week["week"], "sessions": week["sessions"], "metres": week["metres"]},
+        "last_meet": _last_meet(db, swimmer.id),
+    }
+
+
 @router.get("/{swimmer_id}/load")
 def get_swimmer_load(swimmer_id: int, weeks: int = 8, db: DBSession = Depends(get_db)):
     """Metres, metres an hour and kind of work, week by week, from the register."""
@@ -1747,4 +1765,14 @@ def _format_time(t: models.SwimTime) -> dict:
         "splits": t.splits,
         "source": t.source,
         "lanewatch_log_id": t.lanewatch_log_id if t.lanewatch_paired_by in ("auto", "coach") else None,
+        "lanewatch_url": lanewatch_race_url(t),
     }
+
+
+def lanewatch_race_url(t: models.SwimTime) -> Optional[str]:
+    """Where the paired LaneWatch race opens (LANEWATCH_RACE_URL, {id} for the race)."""
+    import os
+    if not t.lanewatch_log_id or t.lanewatch_paired_by not in ("auto", "coach"):
+        return None
+    template = os.getenv("LANEWATCH_RACE_URL", "https://hub.lanewatch.app/races/{id}")
+    return template.replace("{id}", str(t.lanewatch_log_id))

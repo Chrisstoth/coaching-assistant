@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
 import SwimmerLoad from '../components/SwimmerLoad'
+import AttendanceStats from '../components/AttendanceStats'
+import UsualSessions from '../components/UsualSessions'
+import WeekKey from '../components/WeekKey'
+import MeetCalendar, { EntriesByDay, meetDates } from '../components/MeetCalendar'
+import MeetRaceNotes from '../components/MeetRaceNotes'
+import SplitBias from '../components/SplitBias'
+import StaffNotesPanel from '../components/StaffNotesPanel'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { SWIM_EVENTS } from '../swimEvents'
@@ -9,7 +16,6 @@ import AskTheStaff from '../components/AskTheStaff'
 import SwimmerPlanPanel from '../components/SwimmerPlanPanel'
 import GoalsCard from '../components/GoalsCard'
 import SwimmerAccessCard from '../components/SwimmerAccessCard'
-import HelpLink from '../components/HelpLink'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
 import TargetTable from '../components/TargetTable'
 import TimesHistory from '../components/TimesHistory'
@@ -19,11 +25,11 @@ import { LOAD_KEYS } from '../loadZones'
 
 // Five tabs, each made of the page's sections (shown in page order).
 const TABS = [
-  { name: 'Overview', parts: ['Overview', 'Readiness'] },
-  { name: 'Training', parts: ['Load', 'Plan', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'Attendance'] },
-  { name: 'Racing', parts: ['Racing', 'Events', 'Performance', 'Taper', 'Analysis'] },
-  { name: 'Times', parts: ['Times'] },
-  { name: 'Profile', parts: ['ProfileCore', 'Profiles', 'Context'] },
+  { name: 'Overview', parts: ['WeekKey', 'Pointers', 'AttendanceWeek', 'NextMeet', 'Plan'] },
+  { name: 'Training', parts: ['AttendanceFull', 'LoadEvents', 'Availability', 'Load', 'Block', 'Readiness', 'Adaptation', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'SeasonPlan'] },
+  { name: 'Racing', parts: ['Events', 'Calendar', 'MeetNotes', 'Goals', 'Racing', 'Performance', 'Taper', 'Analysis'] },
+  { name: 'Times', parts: ['SplitBias', 'Times'] },
+  { name: 'Profile', parts: ['ProfileProgress', 'ProfileCore', 'Profiles', 'Context', 'Access'] },
   { name: 'Notes', parts: ['Observations', 'Staff'] },
 ]
 const PROFILE_DATA_TABS = ['Overview', 'Training', 'Racing', 'Profile']
@@ -448,6 +454,10 @@ export default function SwimmerDetail() {
   const [benchmarkForm, setBenchmarkForm] = useState({ distance: 100, stroke: 'free', effort: 'max', time_seconds: '', date: new Date().toISOString().split('T')[0], notes: '' })
   const [savingBenchmark, setSavingBenchmark] = useState(false)
   const [groupHistory, setGroupHistory] = useState(null)
+  const [overview, setOverview] = useState(null)
+  const [eventsOpen, setEventsOpen] = useState(false)
+  const [showExcForm, setShowExcForm] = useState(false)
+  const [staffOpen, setStaffOpen] = useState(false)
 
   useEffect(() => {
     api.getSwimmer(id).then((s) => {
@@ -470,7 +480,8 @@ export default function SwimmerDetail() {
       api.getRacingNarrative(id).then(r => { setRacingNarrative(r.narrative || ''); setRacingNarrativeDraft(r.narrative || '') })
       api.getRaceObservations(id).then(setRaceObs)
     }
-    if (show('Times')) {
+    if (tab === 'Overview' || tab === 'Racing') api.getSwimmerOverview(id).then(setOverview).catch(() => setOverview(null))
+    if (show('Times') || show('MeetNotes')) {
       api.getSwimmerTimes(id, { limit: 5000 }).then(setTimes)
       api.getSwimmerRelays(id).then(setRelays).catch(() => setRelays([]))
     }
@@ -494,7 +505,7 @@ export default function SwimmerDetail() {
     if (show('Context')) {
       api.getSwimmerContext(id).then(setSwimmerContext)
     }
-    if (show('Attendance')) {
+    if (show('AttendanceFull') || show('LoadEvents')) {
       api.getSwimmerSlots(id).then((slots) => {
         setAllSlots(slots)
         setAttendingIds(new Set(slots.filter((s) => s.attending).map((s) => s.id)))
@@ -533,6 +544,7 @@ export default function SwimmerDetail() {
         setExceptions((prev) => [...prev, exc])
       }
       setEditingExceptionId(null)
+      setShowExcForm(false)
       setExcForm({ reason: 'holiday', date_from: '', date_to: '', notes: '' })
     } catch (error) {
       setExceptionError(error?.message || 'Could not save this availability period.')
@@ -616,7 +628,7 @@ export default function SwimmerDetail() {
             <div>
               <h1 className="text-lg font-bold">{swimmer.name}</h1>
               <p className="text-pool-400 text-xs">
-                Age {swimmer.age_group}{swimmer.school_year ? ` (Yr ${swimmer.school_year})` : ' (post school)'} · {swimmer.target_events?.map((e) => typeof e === 'object' ? e.event : e).join(', ')}
+                Age {swimmer.age_group}{swimmer.school_year ? ` · Year ${swimmer.school_year}` : ' · post school'}
               </p>
               {groupHistory && (
                 <Link to="/season" className="block text-xs text-accent-300 mt-0.5">
@@ -632,13 +644,21 @@ export default function SwimmerDetail() {
               )}
             </div>
           </div>
-          <HelpLink topic="swimmers" label="Swimmers and groups" />
-          <button
-            onClick={() => setShowEditModal(true)}
-            className="text-pool-400 hover:text-accent-400 px-3 py-1.5 text-sm"
-          >
-            Edit
-          </button>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setStaffOpen(true)}
+              className="desk-btn desk-btn--sm desk-btn--primary px-3"
+            >
+              Ask the staff
+            </button>
+            <button
+              onClick={() => setShowEditModal(true)}
+              className="text-pool-400 hover:text-accent-400 px-1 py-1 text-xs"
+            >
+              Edit
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}
@@ -658,33 +678,379 @@ export default function SwimmerDetail() {
       </div>
 
       {/* Tab content */}
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {show('WeekKey') && <WeekKey week={overview?.week_key} />}
+
+        {show('Pointers') && (
+          <div className="grid grid-cols-1 gap-2">
+            {[
+              ['Training', overview ? `${overview.this_week.metres ? `${(overview.this_week.metres / 1000).toFixed(1)} km` : 'Nothing swum yet'} this week · ${overview.this_week.sessions} session${overview.this_week.sessions === 1 ? '' : 's'}` : '…',
+                attendanceStats?.four_week_total ? `${attendanceStats.four_week_pct}% attendance over 4 weeks` : null],
+              ['Racing', overview?.next_meet ? `Next: ${overview.next_meet.name}${overview.next_meet.priority ? ` (${overview.next_meet.priority})` : ''}` : 'No gala coming up',
+                overview?.last_meet ? `Last: ${overview.last_meet.name} · ${overview.last_meet.swims.filter(x => x.pb).length} PB${overview.last_meet.swims.filter(x => x.pb).length === 1 ? '' : 's'}` : null],
+              ['Profile', swimmer.profile_status?.complete ? 'Foundation profile complete' : 'Foundation profile to finish',
+                unifiedProfile ? `Profile built ${formatDate(unifiedProfile.created_at)}` : 'No swimmer profile built yet'],
+            ].map(([to, first, second]) => (
+              <button key={to} type="button" onClick={() => setTab(to)}
+                className="w-full bg-pool-800 rounded-xl px-4 py-3 text-left flex items-center justify-between gap-3 hover:bg-pool-700">
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-pool-400">{to}</span>
+                  <span className="block text-sm text-pool-100 truncate">{first}</span>
+                  {second && <span className="block text-xs text-pool-400 truncate">{second}</span>}
+                </span>
+                <span className="text-pool-400" aria-hidden="true">›</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {show('AttendanceWeek') && <AttendanceStats stats={attendanceStats} parts={['weekly']} title="Training attendance" />}
+
+        {show('NextMeet') && (
+          <section className="bg-pool-800 rounded-xl p-4 space-y-2">
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="font-semibold text-sm text-pool-100">Next gala</h3>
+              {overview?.next_meet && <button type="button" onClick={() => setTab('Racing')} className="text-xs text-accent-400">All galas ›</button>}
+            </div>
+            {!overview ? <p className="text-sm text-pool-400">Loading…</p> : !overview.next_meet ? (
+              <p className="text-sm text-pool-400">Not entered in or targeted for a gala yet.</p>
+            ) : (
+              <>
+                <p className="text-sm text-pool-100">
+                  <span className="font-semibold">{overview.next_meet.name}</span>
+                  <span className="text-pool-400"> · {meetDates(overview.next_meet)}{overview.next_meet.priority ? ` · ${overview.next_meet.priority} meet` : ''}</span>
+                </p>
+                <EntriesByDay entries={overview.next_meet.entries} />
+              </>
+            )}
+          </section>
+        )}
+
+        {show('Plan') && swimmer && (
+          <SwimmerPlanPanel swimmer={swimmer} />
+        )}
+
+        {show('AttendanceFull') && (
+          <div className="space-y-3">
+            <AttendanceStats stats={attendanceStats} />
+            <UsualSessions slots={allSlots} attending={attendingIds} onToggle={toggleSlot} saving={savingSlots} squad={swimmer.squad} />
+          </div>
+        )}
+
+        {show('LoadEvents') && (
+          <div className="space-y-4">
+            {/* Load Events */}
+            <section className="space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="font-semibold text-sm">Load events</h3>
+                <button
+                  onClick={() => setShowLoadForm(!showLoadForm)}
+                  aria-label={showLoadForm ? 'Cancel' : 'Add a load event'}
+                  className="w-9 h-9 bg-pool-700 rounded text-lg font-semibold leading-none"
+                >
+                  {showLoadForm ? '×' : '+'}
+                </button>
+              </div>
+
+              {loadEvents.length === 0 && !showLoadForm && (
+                <p className="text-pool-400 text-xs">None logged.</p>
+              )}
+
+              {loadEvents.map((e) => (
+                <div key={e.id} className="bg-pool-800 rounded-xl p-3">
+                  <div className="flex justify-between items-start">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-xs rounded px-2 py-0.5 capitalize ${
+                          e.event_type === 'competition' ? 'bg-purple-800 text-purple-200' :
+                          e.event_type === 'illness' ? 'bg-red-900 text-red-200' :
+                          e.event_type === 'injury' ? 'bg-orange-900 text-orange-200' :
+                          e.event_type === 'camp' ? 'bg-blue-900 text-blue-200' :
+                          'bg-pool-700 text-pool-300'
+                        }`}>{e.event_type.replace('_', ' ')}</span>
+                        <span className="text-xs text-pool-500">{'●'.repeat(e.severity)}</span>
+                        {!e.resolved && <span className="text-xs text-red-400 font-medium">ongoing</span>}
+                      </div>
+                      <p className="text-xs text-pool-400">{e.date_from}{e.date_to && e.date_to !== e.date_from ? ` → ${e.date_to}` : ''}</p>
+                      {e.description && <p className="text-sm">{e.description}</p>}
+                    </div>
+                    <div className="flex gap-2 ml-3">
+                      {!e.resolved && (
+                        <button
+                          onClick={async () => {
+                            const updated = await api.updateLoadEvent(id, e.id, { resolved: true })
+                            setLoadEvents((prev) => prev.map((x) => x.id === e.id ? updated : x))
+                          }}
+                          className="text-xs text-green-400"
+                        >Resolve</button>
+                      )}
+                      <button
+                        onClick={async () => {
+                          await api.deleteLoadEvent(id, e.id)
+                          setLoadEvents((prev) => prev.filter((x) => x.id !== e.id))
+                        }}
+                        className="text-xs text-pool-600 hover:text-red-400"
+                      >✕</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {showLoadForm && (
+                <div className="bg-pool-800 rounded-xl p-3 space-y-2">
+                  <select
+                    value={loadForm.event_type}
+                    onChange={(e) => setLoadForm({ ...loadForm, event_type: e.target.value })}
+                    className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                  >
+                    {['competition', 'illness', 'injury', 'travel', 'camp', 'extra_load', 'other'].map((t) => (
+                      <option key={t} value={t}>{t.replace('_', ' ')}</option>
+                    ))}
+                  </select>
+
+                  <div className="flex gap-2">
+                    <input type="date" value={loadForm.date_from}
+                      onChange={(e) => setLoadForm({ ...loadForm, date_from: e.target.value })}
+                      className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                    />
+                    <input type="date" value={loadForm.date_to}
+                      placeholder="End date (optional)"
+                      onChange={(e) => setLoadForm({ ...loadForm, date_to: e.target.value })}
+                      className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex gap-2 items-center">
+                    <span className="text-xs text-pool-400">Severity:</span>
+                    {[1, 2, 3].map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setLoadForm({ ...loadForm, severity: s })}
+                        className={`rounded px-3 py-1 text-xs font-medium ${
+                          loadForm.severity === s
+                            ? s === 1 ? 'bg-green-800 text-green-200'
+                              : s === 2 ? 'bg-yellow-800 text-yellow-200'
+                              : 'bg-red-800 text-red-200'
+                            : 'bg-pool-700 text-pool-400'
+                        }`}
+                      >
+                        {s === 1 ? 'Mild' : s === 2 ? 'Moderate' : 'Significant'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    placeholder="Description (optional)"
+                    value={loadForm.description}
+                    onChange={(e) => setLoadForm({ ...loadForm, description: e.target.value })}
+                    className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                  />
+
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={loadForm.resolved}
+                      onChange={(e) => setLoadForm({ ...loadForm, resolved: e.target.checked })}
+                      className="rounded"
+                    />
+                    <span className="text-pool-300">Resolved / completed</span>
+                  </label>
+
+                  <button
+                    onClick={async () => {
+                      const payload = { ...loadForm, date_to: loadForm.date_to || null }
+                      const ev = await api.addLoadEvent(id, payload)
+                      setLoadEvents((prev) => [ev, ...prev])
+                      setLoadForm({ event_type: 'competition', date_from: new Date().toISOString().split('T')[0], date_to: '', severity: 2, description: '', resolved: true })
+                      setShowLoadForm(false)
+                    }}
+                    disabled={!loadForm.date_from}
+                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
+                  >
+                    Add Load Event
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {show('Availability') && (
+          <div className="space-y-4">
+            {/* Exceptions */}
+            <section className="space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="font-semibold text-sm">Availability</h3>
+                <button
+                  onClick={() => { if (showExcForm || editingExceptionId) { cancelExceptionEdit(); setShowExcForm(false) } else setShowExcForm(true) }}
+                  aria-label={showExcForm || editingExceptionId ? 'Cancel' : 'Add an availability period'}
+                  className="w-9 h-9 bg-pool-700 rounded text-lg font-semibold leading-none"
+                >
+                  {showExcForm || editingExceptionId ? '×' : '+'}
+                </button>
+              </div>
+              {exceptions.length === 0 && !showExcForm && !editingExceptionId && <p className="text-pool-400 text-xs">None logged.</p>}
+
+              {exceptions.map((e) => (
+                <div key={e.id} className={`bg-pool-800 rounded-xl p-3 flex justify-between items-center border ${editingExceptionId === e.id ? 'border-accent-500' : 'border-transparent'}`}>
+                  <div>
+                    <p className="text-sm font-medium capitalize">{e.reason.replace('_', ' ')}</p>
+                    <p className="text-pool-400 text-xs">{e.date_from} → {e.date_to}</p>
+                    {e.notes && <p className="text-pool-400 text-xs">{e.notes}</p>}
+                  </div>
+                  <div className="flex items-center gap-3 ml-3">
+                    <button onClick={() => editException(e)} className="text-accent-400 text-xs">Edit</button>
+                    <button onClick={() => removeException(e.id)} className="text-red-400 text-xs">Remove</button>
+                  </div>
+                </div>
+              ))}
+
+              {(showExcForm || editingExceptionId) && <div className={`bg-pool-800 rounded-xl p-3 space-y-2 border ${editingExceptionId ? 'border-accent-500' : 'border-transparent'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-pool-300">
+                    {editingExceptionId ? 'Edit availability period' : 'Add availability period'}
+                  </p>
+                  {editingExceptionId && (
+                    <button onClick={cancelExceptionEdit} className="text-xs text-pool-400">Cancel edit</button>
+                  )}
+                </div>
+                <select
+                  value={excForm.reason}
+                  onChange={(e) => setExcForm({ ...excForm, reason: e.target.value })}
+                  className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                >
+                  {['holiday', 'competition', 'planned_rest', 'taper_rest', 'exams', 'work', 'injury', 'other'].map((r) => (
+                    <option key={r} value={r} className="capitalize">{r.replace('_', ' ')}</option>
+                  ))}
+                </select>
+                <div className="flex gap-2">
+                  <input type="date" value={excForm.date_from}
+                    onChange={(e) => setExcForm({ ...excForm, date_from: e.target.value })}
+                    className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                  />
+                  <input type="date" value={excForm.date_to}
+                    onChange={(e) => setExcForm({ ...excForm, date_to: e.target.value })}
+                    className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                  />
+                </div>
+                <input placeholder="Notes (optional)" value={excForm.notes}
+                  onChange={(e) => setExcForm({ ...excForm, notes: e.target.value })}
+                  className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                />
+                <button
+                  onClick={addException}
+                  disabled={savingException || !excForm.date_from || !excForm.date_to}
+                  className="w-full bg-pool-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
+                >
+                  {savingException ? 'Saving…' : editingExceptionId ? 'Save Changes' : 'Add Availability'}
+                </button>
+                {exceptionError && <p className="text-xs text-red-300">{exceptionError}</p>}
+              </div>}
+            </section>
+          </div>
+        )}
+
         {show('Load') && <div className="mb-4"><SwimmerLoad swimmerId={Number(id)} /></div>}
 
-        {show('Overview') && (
+        {show('Block') && blockStatus && <BlockStatusCard status={blockStatus} />}
+
+        {show('Readiness') && (
           <div className="space-y-4">
 
-            <SeasonPlanCard swimmer={swimmer} onChanged={() => {
-              api.getSwimmer(id).then(setSwimmer).catch(() => {})
-              api.getGroupHistory(id).then(setGroupHistory).catch(() => {})
-            }} />
+            {/* Readiness / Fatigue Assessment */}
+            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="font-semibold text-sm text-yellow-400">Readiness & Fatigue</h3>
+                <button
+                  onClick={async () => {
+                    setGeneratingReadiness(true)
+                    setReadinessError(null)
+                    try { setReadiness(await api.generateReadiness(id)) }
+                    catch (e) { setReadinessError(e.message) }
+                    setGeneratingReadiness(false)
+                  }}
+                  disabled={generatingReadiness}
+                  className="bg-yellow-900/60 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+                >
+                  {generatingReadiness ? 'Assessing...' : readiness ? 'Refresh' : 'Assess Now'}
+                </button>
+              </div>
+              {readinessError && (
+                <div className="bg-red-900/20 border border-red-800/50 rounded-lg px-3 py-2 text-xs text-red-300 leading-relaxed">
+                  {readinessError}
+                </div>
+              )}
 
-            <GoalsCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
+              {!readiness ? (
+                <p className="text-pool-400 text-xs">
+                  Generate a readiness assessment to see current fatigue state, short-term forecast, and session recommendations.
+                  Reads recent sessions, competitions, illness, and the swimmer's recovery profile.
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2">
+                    <ReadinessBadge state={readiness.current_state} />
+                    <span className={`text-sm font-semibold ${
+                      readiness.fatigue_level === 'very_high' ? 'text-red-400' :
+                      readiness.fatigue_level === 'high' ? 'text-orange-400' :
+                      readiness.fatigue_level === 'moderate' ? 'text-yellow-400' : 'text-green-400'
+                    }`}>
+                      {readiness.fatigue_level?.replace('_', ' ')} fatigue
+                    </span>
+                    <span className="text-xs text-pool-500 ml-auto">as of {readiness.generated_at}</span>
+                  </div>
 
-            <SwimmerAccessCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
+                  <p className="text-sm leading-relaxed">{readiness.summary}</p>
 
-            <ProfileProgressCard
-              status={swimmer.profile_status}
-              physicalProfile={swimmer.physical_profile}
-              psychologicalProfile={swimmer.psychological_profile}
-              onOpenWizard={() => navigate(`/swimmers/${id}/profile-wizard`)}
-            />
+                  {readiness.key_factors?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {readiness.key_factors.map((f, i) => (
+                        <span key={i} className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300">{f}</span>
+                      ))}
+                    </div>
+                  )}
 
-            {/* Block Status */}
-            {blockStatus && (
-              <BlockStatusCard status={blockStatus} />
-            )}
+                  <div className="grid grid-cols-1 gap-2 border-t border-pool-700 pt-3">
+                    {readiness.session_recommendation && (
+                      <div>
+                        <span className="text-xs text-pool-400">This week: </span>
+                        <span className="text-sm">{readiness.session_recommendation}</span>
+                      </div>
+                    )}
+                    {readiness.seven_day_forecast && (
+                      <div>
+                        <span className="text-xs text-pool-400">7-day outlook: </span>
+                        <span className="text-sm">{readiness.seven_day_forecast}</span>
+                      </div>
+                    )}
+                    {readiness.fourteen_day_forecast && (
+                      <div>
+                        <span className="text-xs text-pool-400">14-day outlook: </span>
+                        <span className="text-sm">{readiness.fourteen_day_forecast}</span>
+                      </div>
+                    )}
+                    {readiness.taper_note && (
+                      <div className="bg-yellow-900/20 rounded-lg p-2">
+                        <span className="text-xs text-yellow-400 font-semibold">Competition prep: </span>
+                        <span className="text-sm">{readiness.taper_note}</span>
+                      </div>
+                    )}
+                    {readiness.watch_points && (
+                      <div className="bg-red-900/20 rounded-lg p-2">
+                        <span className="text-xs text-red-400 font-semibold">Watch: </span>
+                        <span className="text-sm">{readiness.watch_points}</span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </section>
 
+          </div>
+        )}
+
+        {show('Adaptation') && (
+          <div className="space-y-4">
             {/* Adaptation Review */}
             {!adaptationReview && (
               <button
@@ -720,49 +1086,6 @@ export default function SwimmerDetail() {
                 </div>
               </div>
             )}
-
-          </div>
-        )}
-
-        {show('Taper') && (
-          <div className="space-y-4">
-
-            {/* Taper Planning */}
-            {!taperResult && (
-              <button
-                onClick={async () => {
-                  setTaperLoading(true)
-                  try {
-                    const res = await api.planTaperSkill({ swimmer_id: swimmer.id })
-                    setTaperResult(res.reply)
-                  } catch (e) {
-                    alert(`Taper planning failed: ${e.message}`)
-                  }
-                  setTaperLoading(false)
-                }}
-                disabled={taperLoading}
-                className="w-full bg-pool-800 hover:bg-pool-700 border border-pool-700 hover:border-yellow-600/50 rounded-xl py-3 text-sm font-medium text-pool-300 disabled:opacity-40 transition-colors"
-              >
-                {taperLoading ? 'Generating taper plan…' : 'Plan Taper'}
-              </button>
-            )}
-            {taperResult && (
-              <div className="bg-pool-800 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-yellow-400 uppercase tracking-wide">Taper Plan</p>
-                  <button onClick={() => setTaperResult(null)} className="text-xs text-pool-500 hover:text-pool-300">Dismiss</button>
-                </div>
-                <div className="text-sm text-pool-200 leading-relaxed whitespace-pre-wrap space-y-1">
-                  {taperResult.split('\n').map((line, i) => {
-                    if (line.startsWith('**') && line.endsWith('**')) {
-                      return <p key={i} className="font-semibold text-pool-100 mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
-                    }
-                    return line.trim() ? <p key={i} className="text-pool-300">{line}</p> : null
-                  })}
-                </div>
-              </div>
-            )}
-
           </div>
         )}
 
@@ -809,71 +1132,608 @@ export default function SwimmerDetail() {
               )}
             </div>
 
-            {/* Attendance Stats */}
-            {attendanceStats && attendanceStats.overall_total > 0 && (
-              <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-                <h3 className="font-semibold text-sm text-pool-300">Attendance</h3>
-                <div className="flex gap-4">
-                  <div className="flex-1 bg-pool-700/50 rounded-lg p-3 text-center">
-                    <p className="text-2xl font-bold text-pool-100">{attendanceStats.overall_pct}%</p>
-                    <p className="text-xs text-pool-400 mt-0.5">overall</p>
-                    <p className="text-xs text-pool-500">{attendanceStats.overall_attended}/{attendanceStats.overall_total} sessions</p>
-                  </div>
-                  {attendanceStats.four_week_total > 0 && (
-                    <div className="flex-1 bg-pool-700/50 rounded-lg p-3 text-center">
-                      <p className={`text-2xl font-bold ${attendanceStats.four_week_pct >= 80 ? 'text-green-400' : attendanceStats.four_week_pct >= 60 ? 'text-yellow-400' : 'text-red-400'}`}>
-                        {attendanceStats.four_week_pct}%
-                      </p>
-                      <p className="text-xs text-pool-400 mt-0.5">last 4 weeks</p>
-                      <p className="text-xs text-pool-500">{attendanceStats.four_week_attended}/{attendanceStats.four_week_total} sessions</p>
-                    </div>
-                  )}
-                </div>
+          </div>
+        )}
 
-                {/* Weekly bar chart */}
-                {attendanceStats.weekly?.length > 0 && (
-                  <div>
-                    <p className="text-xs text-pool-500 mb-1.5">Weekly attendance, last 8 weeks</p>
-                    <div className="flex gap-1">
-                      {attendanceStats.weekly.map((w) => {
-                        const pct = w.total > 0 ? w.attended / w.total : 0
-                        const starts = new Date(`${w.starts}T12:00:00`)
+        {show('Benchmarks') && (
+          <div className="space-y-4">
+
+            {/* Training benchmarks (targets are goals now: the Goals card on Overview) */}
+            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="font-semibold text-sm text-indigo-400">Training Benchmarks</h3>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setShowBenchmarkForm(v => !v)}
+                    className="text-xs text-indigo-400 hover:text-indigo-200"
+                  >+ log time</button>
+                </div>
+              </div>
+
+              {/* Add benchmark form */}
+              {showBenchmarkForm && (
+                <div className="bg-pool-700/50 rounded-xl p-3 space-y-2">
+                  <p className="text-xs text-pool-400 font-semibold">Log a benchmark time</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select value={benchmarkForm.distance} onChange={e => setBenchmarkForm(p => ({...p, distance: Number(e.target.value)}))}
+                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none">
+                      {[25,50,100,200,400].map(d => <option key={d} value={d}>{d}m</option>)}
+                    </select>
+                    <select value={benchmarkForm.stroke} onChange={e => setBenchmarkForm(p => ({...p, stroke: e.target.value}))}
+                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none">
+                      {['free','back','breast','fly','IM'].map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                    <select value={benchmarkForm.effort} onChange={e => setBenchmarkForm(p => ({...p, effort: e.target.value}))}
+                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none">
+                      {['max','threshold','aerobic'].map(e => <option key={e} value={e}>{e}</option>)}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="number" step="0.01" placeholder="Time (seconds)" value={benchmarkForm.time_seconds}
+                      onChange={e => setBenchmarkForm(p => ({...p, time_seconds: e.target.value}))}
+                      className="bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none" />
+                    <input type="date" value={benchmarkForm.date}
+                      onChange={e => setBenchmarkForm(p => ({...p, date: e.target.value}))}
+                      className="bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none" />
+                  </div>
+                  <input placeholder="Notes (optional)" value={benchmarkForm.notes}
+                    onChange={e => setBenchmarkForm(p => ({...p, notes: e.target.value}))}
+                    className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none" />
+                  <div className="flex gap-2">
+                    <button onClick={() => setShowBenchmarkForm(false)} className="flex-1 py-2 text-sm text-pool-400">Cancel</button>
+                    <button
+                      disabled={savingBenchmark || !benchmarkForm.time_seconds}
+                      onClick={async () => {
+                        setSavingBenchmark(true)
+                        try {
+                          await api.logBenchmark({ swimmer_id: Number(id), ...benchmarkForm, time_seconds: Number(benchmarkForm.time_seconds) })
+                          const updated = await api.getCurrentBenchmarks(id)
+                          setBenchmarks(updated)
+                          setShowBenchmarkForm(false)
+                          setBenchmarkForm({ distance: 100, stroke: 'free', effort: 'max', time_seconds: '', date: new Date().toISOString().split('T')[0], notes: '' })
+                        } catch(e) { alert(e.message) }
+                        setSavingBenchmark(false)
+                      }}
+                      className="flex-1 bg-indigo-700 rounded-lg py-2 text-sm font-semibold disabled:opacity-40"
+                    >{savingBenchmark ? 'Saving…' : 'Save'}</button>
+                  </div>
+                </div>
+              )}
+
+              {/* Benchmarks list */}
+              {benchmarks.length === 0 ? (
+                <p className="text-pool-400 text-xs">No benchmarks logged yet. Use AI Chat to log times, or tap "+ log time" above.</p>
+              ) : (
+                <div className="space-y-2">
+                  {benchmarks.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs text-pool-500 uppercase tracking-wide">Current benchmarks</p>
+                      {benchmarks.map(b => {
+                        const mins = Math.floor(b.time_seconds / 60)
+                        const secs = (b.time_seconds % 60).toFixed(2).padStart(5, '0')
+                        const display = mins > 0 ? `${mins}:${secs}` : `${Number(b.time_seconds).toFixed(2)}s`
                         return (
-                          <div key={w.week} className="flex-1 min-w-0 text-center">
-                            <p className="text-[10px] text-pool-400">{w.total > 0 ? `${w.attended}/${w.total}` : '–'}</p>
-                            <div className="h-12 flex items-end bg-pool-700/40">
-                              <div className={`w-full ${pct >= 0.8 ? 'bg-green-500' : pct >= 0.5 ? 'bg-yellow-500' : 'bg-red-500'}`}
-                                style={{ height: w.total > 0 ? `${Math.max(pct * 100, 6)}%` : 0 }} />
+                          <div key={b.id} className="flex items-center justify-between bg-pool-700/40 rounded-lg px-3 py-2">
+                            <div>
+                              <span className="text-sm font-medium">{b.distance}m {b.stroke}</span>
+                              <span className="text-xs text-pool-400 ml-2">{energy(b.effort).label}</span>
                             </div>
-                            <p className="text-[9px] text-pool-500">{starts.getDate()}/{starts.getMonth() + 1}</p>
+                            <div className="text-right">
+                              <span className="text-sm font-mono text-indigo-300">{display}</span>
+                              <p className="text-xs text-pool-500">{b.date}</p>
+                            </div>
                           </div>
                         )
                       })}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Per-slot breakdown */}
-                {attendanceStats.per_slot && Object.keys(attendanceStats.per_slot).length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs text-pool-500">By session slot</p>
-                    {Object.entries(attendanceStats.per_slot).map(([slot, v]) => (
-                      <div key={slot} className="flex items-center gap-2">
-                        <p className="text-xs text-pool-300 w-28 shrink-0">{slot}</p>
-                        <div className="flex-1 bg-pool-700 rounded-full h-1.5">
-                          <div
-                            className={`h-1.5 rounded-full ${v.pct >= 80 ? 'bg-green-500' : v.pct >= 60 ? 'bg-yellow-500' : 'bg-red-500'}`}
-                            style={{ width: `${v.pct}%` }}
-                          />
-                        </div>
-                        <p className="text-xs text-pool-400 w-16 text-right">{v.pct}% ({v.attended}/{v.total})</p>
-                      </div>
-                    ))}
-                  </div>
+                </div>
+              )}
+            </section>
+
+          </div>
+        )}
+
+        {show('TargetTimes') && targetTimes && (
+          <section className="bg-pool-800 rounded-xl p-4 space-y-3">
+            <div className="flex justify-between items-center gap-2">
+              <h3 className="font-semibold text-sm text-accent-400">Target times</h3>
+              <Link to="/swimmers?view=targets" className="text-xs text-pool-400 hover:text-pool-200">
+                {targetTimes.length ? 'Target sets ›' : '+ target set'}
+              </Link>
+            </div>
+            {targetTimes.length === 0 ? (
+              <p className="text-xs text-pool-500">
+                No target sets yet. Make one on the Squad page's Targets tab, e.g. 100 PB ÷ 4 for each 25, then +0.5 and +1.0.
+              </p>
+            ) : targetTimes.map(ts => (
+              <div key={ts.set_id} className="space-y-1">
+                <p className="text-sm font-medium text-pool-100">{ts.name}</p>
+                <p className="text-[11px] text-pool-500">{ts.summary}</p>
+                {ts.note
+                  ? <p className="text-xs text-pool-500 italic">{ts.note}. Add them on the Racing tab.</p>
+                  : <TargetTable columns={ts.columns} swimmers={[{ id: Number(id), name: '', rows: ts.rows }]} single />}
+              </div>
+            ))}
+          </section>
+        )}
+
+        {show('SeasonPlan') && (
+          <div className="space-y-4">
+            <SeasonPlanCard swimmer={swimmer} onChanged={() => {
+              api.getSwimmer(id).then(setSwimmer).catch(() => {})
+              api.getGroupHistory(id).then(setGroupHistory).catch(() => {})
+            }} />
+          </div>
+        )}
+
+        {show('Events') && (
+          <div className="space-y-4">
+
+            {/* Target events + course bias */}
+            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button type="button" onClick={() => setEventsOpen(!eventsOpen)} aria-expanded={eventsOpen || editingEvents} className="min-w-0 flex-1 text-left">
+                  <span className="block font-semibold text-sm text-accent-400">Target events</span>
+                  {!eventsOpen && !editingEvents && (
+                    <span className="block text-xs text-pool-400 truncate">
+                      {(swimmer.target_events || []).map(e => (typeof e === 'string' ? e : `${e.event}${e.course && e.course !== 'Both' ? ` ${e.course}` : ''}`)).join(' · ') || 'None set'}
+                    </span>
+                  )}
+                </button>
+                {!editingEvents ? (
+                  <button
+                    onClick={() => { setEventsForm((swimmer.target_events || []).map(e => typeof e === 'string' ? { event: e, course: 'SCM' } : e)); setEditingEvents(true) }}
+                    className="text-xs text-accent-400 font-medium"
+                  >
+                    Edit
+                  </button>
+                ) : (
+                  <button onClick={() => setEditingEvents(false)} className="text-xs text-pool-400">Cancel</button>
                 )}
-              </section>
+              </div>
+
+              {!editingEvents ? (eventsOpen && (
+                <>
+                  {swimmer.target_events?.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {swimmer.target_events.map((e, i) => (
+                        <div key={i} className="flex justify-between items-center text-sm">
+                          <span>{e.event || e}</span>
+                          {e.course && (
+                            <span className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300">{e.course}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-pool-400 text-sm">No target events set.</p>
+                  )}
+                  {swimmer.course_bias && (
+                    <div className="pt-2 border-t border-pool-700">
+                      <span className="text-xs text-pool-400">Course bias: </span>
+                      <span className="text-sm capitalize">{swimmer.course_bias.replace('_', ' ')}</span>
+                    </div>
+                  )}
+                </>
+              )) : (
+                <div className="space-y-3">
+                  {/* Current events */}
+                  {eventsForm.length > 0 && (
+                    <div className="space-y-1.5">
+                      {eventsForm.map((e, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <span className="flex-1 text-sm">{e.event}</span>
+                          <span className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300 shrink-0">{e.course}</span>
+                          <button
+                            onClick={() => setEventsForm(prev => prev.filter((_, idx) => idx !== i))}
+                            className="text-red-400 text-sm shrink-0"
+                          >✕</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Add new event row */}
+                  <div className="flex gap-2 items-center">
+                    <input
+                      list="target-event-list"
+                      value={newEvent.event}
+                      onChange={e => setNewEvent(prev => ({ ...prev, event: e.target.value }))}
+                      placeholder="Event name"
+                      className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                    />
+                    <select
+                      value={newEvent.course}
+                      onChange={e => setNewEvent(prev => ({ ...prev, course: e.target.value }))}
+                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                    >
+                      <option>SCM</option>
+                      <option>LCM</option>
+                      <option>Both</option>
+                    </select>
+                    <button
+                      onClick={() => {
+                        if (!newEvent.event.trim()) return
+                        setEventsForm(prev => [...prev, { event: newEvent.event.trim(), course: newEvent.course }])
+                        setNewEvent({ event: '', course: 'SCM' })
+                      }}
+                      className="bg-accent-600 text-on-accent rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
+                    >Add</button>
+                  </div>
+                  <datalist id="target-event-list">
+                    {SWIM_EVENTS.map(ev => <option key={ev} value={ev} />)}
+                  </datalist>
+
+                  {/* Course bias */}
+                  <div className="pt-2 border-t border-pool-700">
+                    <label className="block text-xs text-pool-400 mb-1.5">Course bias</label>
+                    <select
+                      value={swimmer.course_bias || ''}
+                      onChange={async e => {
+                        const updated = await api.updateSwimmer(id, { course_bias: e.target.value || null })
+                        setSwimmer(updated)
+                      }}
+                      className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                    >
+                      <option value="">Not set</option>
+                      <option value="scm">SCM</option>
+                      <option value="lcm">LCM</option>
+                    </select>
+                  </div>
+
+                  <button
+                    onClick={async () => {
+                      setSavingEvents(true)
+                      try {
+                        const updated = await api.updateSwimmer(id, { target_events: eventsForm })
+                        setSwimmer(updated)
+                        setEditingEvents(false)
+                      } catch (e) {
+                        alert(e.message)
+                      }
+                      setSavingEvents(false)
+                    }}
+                    disabled={savingEvents}
+                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
+                  >
+                    {savingEvents ? 'Saving…' : 'Save Target Events'}
+                  </button>
+                </div>
+              )}
+            </section>
+
+          </div>
+        )}
+
+        {show('Calendar') && <MeetCalendar meets={overview?.meets || []} />}
+
+        {show('MeetNotes') && <MeetRaceNotes swimmerId={Number(id)} times={times} notes={raceObs} setNotes={setRaceObs} />}
+
+        {show('Goals') && (
+          <div className="space-y-4">
+            <GoalsCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
+          </div>
+        )}
+
+        {show('Racing') && (
+          <div className="space-y-4">
+            {/* Racing Story */}
+            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
+              <div>
+                <h3 className="font-semibold text-sm text-accent-400">Racing Story</h3>
+                <p className="text-xs text-pool-500 mt-0.5">How they race, in your words. The staff read it for every analysis and plan.</p>
+              </div>
+              <textarea
+                value={racingNarrativeDraft}
+                onChange={e => {
+                  setRacingNarrativeDraft(e.target.value)
+                  e.target.style.height = 'auto'
+                  e.target.style.height = `${e.target.scrollHeight}px`
+                }}
+                className="w-full bg-pool-700 rounded-xl px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none min-h-[140px] max-h-[50vh] overflow-y-auto"
+                placeholder={`Describe this swimmer's racing patterns and history as you see them.\n\ne.g. "Tom tends to go out too hard in the 100 free and fade badly on the back 25. His 200 is more controlled — he paces it better instinctively. Has gone sub-60 twice but can't replicate it consistently. Best performances when well-rested. Technically weak coming off the turns."`}
+              />
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={async () => {
+                    setSavingNarrative(true)
+                    try {
+                      await api.saveRacingNarrative(id, racingNarrativeDraft)
+                      setRacingNarrative(racingNarrativeDraft)
+                    } catch (e) { alert(e.message) }
+                    setSavingNarrative(false)
+                  }}
+                  disabled={savingNarrative || racingNarrativeDraft === racingNarrative}
+                  className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
+                >
+                  {savingNarrative ? 'Saving…' : 'Save Racing Story'}
+                </button>
+                {racingNarrativeDraft !== racingNarrative && (
+                  <button onClick={() => setRacingNarrativeDraft(racingNarrative)} className="text-xs text-pool-400">
+                    Discard
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {show('Performance') && (
+          <div className="space-y-4">
+
+            {/* Performance Analysis stays separate from the unified profile:
+                it reads race times rather than coach observations. */}
+            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="font-semibold text-sm text-orange-400">Performance Analysis</h3>
+                <div className="flex items-center gap-2">
+                  {perfAnalyses.length > 0 && (
+                    <button
+                      onClick={async () => {
+                        if (!window.confirm('Reset performance analysis? All versions will be deleted.')) return
+                        await api.deleteProfileVersions(id, 'performance_analysis')
+                        setPerfAnalyses([])
+                      }}
+                      className="text-xs text-red-400 border border-red-900 rounded-lg px-2.5 py-1 font-medium"
+                    >
+                      Reset
+                    </button>
+                  )}
+                  <button
+                    onClick={async () => {
+                      setSynthPerf(true)
+                      setPerfError(null)
+                      try {
+                        const v = await api.synthesisePerformanceAnalysis(id)
+                        setPerfAnalyses((prev) => [v, ...prev])
+                      } catch (e) { setPerfError(e.message) }
+                      setSynthPerf(false)
+                    }}
+                    disabled={synthPerf}
+                    className="bg-orange-900/60 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+                  >
+                    {synthPerf ? 'Analysing...' : perfAnalyses.length > 0 ? 'Re-analyse' : 'Analyse Times'}
+                  </button>
+                </div>
+              </div>
+              {perfError && (
+                <div className="bg-red-900/20 border border-red-800/50 rounded-lg px-3 py-2 text-xs text-red-300 leading-relaxed">
+                  {perfError}
+                </div>
+              )}
+
+              {perfAnalyses.length === 0 ? (
+                <p className="text-pool-400 text-xs">
+                  Run after importing times. Identifies where performance gains are available, what limits current performance, and what training would unlock it. Feeds into all session planning.
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-pool-500">
+                      v{perfAnalyses.length} · {perfAnalyses[0].created_at?.split('T')[0]}
+                      {perfAnalyses[0].obs_count != null ? ` · ${perfAnalyses[0].obs_count} swims` : ''}
+                    </span>
+                    {perfAnalyses.length > 1 && (
+                      <button onClick={() => setShowPerfHistory(!showPerfHistory)} className="text-xs text-pool-400 underline">
+                        {showPerfHistory ? 'hide history' : `history (${perfAnalyses.length - 1})`}
+                      </button>
+                    )}
+                  </div>
+
+                  {perfAnalyses[0].change_summary && (
+                    <div className="bg-orange-900/20 rounded-lg p-2 text-xs text-orange-300 italic">
+                      {perfAnalyses[0].change_summary}
+                    </div>
+                  )}
+
+                  {/* Gains narrative — shown prominently */}
+                  {perfAnalyses[0].data?.gains_narrative && (
+                    <p className="text-sm leading-relaxed text-pool-200 whitespace-pre-line">
+                      {perfAnalyses[0].data.gains_narrative}
+                    </p>
+                  )}
+
+                  {/* Target event deep dive */}
+                  {perfAnalyses[0].data?.target_event_analysis?.length > 0 && (
+                    <div className="border-t border-pool-700 pt-3 space-y-3">
+                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide">Target Event Analysis</p>
+                      {perfAnalyses[0].data.target_event_analysis.map((ev, i) => (
+                        <div key={i} className="bg-pool-700/40 rounded-lg p-3 space-y-1.5">
+                          <p className="text-sm font-semibold text-accent-300">{ev.event}</p>
+                          {ev.current_level && <p className="text-xs text-pool-300">{ev.current_level}</p>}
+                          {ev.trend && (
+                            <p className="text-xs">
+                              <span className="text-pool-500">Trend: </span>
+                              <span className="text-pool-200">{ev.trend}</span>
+                            </p>
+                          )}
+                          {ev.limiting_factor && (
+                            <p className="text-xs">
+                              <span className="text-pool-500">Limiter: </span>
+                              <span className="text-pool-200">{ev.limiting_factor}</span>
+                            </p>
+                          )}
+                          {ev.split_analysis && (
+                            <p className="text-xs">
+                              <span className="text-pool-500">Splits: </span>
+                              <span className="text-pool-200">{ev.split_analysis}</span>
+                            </p>
+                          )}
+                          {ev.next_step && (
+                            <p className="text-xs text-green-300 bg-green-900/20 rounded px-2 py-1">{ev.next_step}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Training priorities */}
+                  {perfAnalyses[0].data?.training_priorities?.length > 0 && (
+                    <div className="space-y-2 border-t border-pool-700 pt-3">
+                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide">Training priorities</p>
+                      {perfAnalyses[0].data.training_priorities.map((p, i) => (
+                        <div key={i} className="bg-pool-700/50 rounded-lg p-3 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs bg-orange-900 text-orange-200 rounded-full w-5 h-5 flex items-center justify-center font-bold shrink-0">
+                              {p.priority || i + 1}
+                            </span>
+                            <span className="text-sm font-medium">{p.focus}</span>
+                          </div>
+                          {p.rationale && <p className="text-xs text-pool-400 ml-7">{p.rationale}</p>}
+                          {p.target_events_benefited?.length > 0 && (
+                            <div className="flex flex-wrap gap-1 ml-7">
+                              {p.target_events_benefited.map(ev => (
+                                <span key={ev} className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300">{ev}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Opportunity events */}
+                  {perfAnalyses[0].data?.opportunity_events?.length > 0 && (
+                    <div className="border-t border-pool-700 pt-3 space-y-1">
+                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide">Biggest opportunity events</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {perfAnalyses[0].data.opportunity_events.map(ev => (
+                          <span key={ev} className="text-xs bg-orange-900/40 border border-orange-700 rounded px-2.5 py-1 text-orange-200">{ev}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Split findings */}
+                  {perfAnalyses[0].data?.split_findings && (
+                    <div className="border-t border-pool-700 pt-3">
+                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide mb-1">Split patterns</p>
+                      <p className="text-xs text-pool-300">{perfAnalyses[0].data.split_findings}</p>
+                    </div>
+                  )}
+
+                  {showPerfHistory && perfAnalyses.slice(1).map((v, i) => (
+                    <div key={v.id} className="border-t border-pool-700 pt-3 mt-2 opacity-60">
+                      <p className="text-xs text-pool-500 mb-1">v{perfAnalyses.length - 1 - i} · {v.created_at?.split('T')[0]}</p>
+                      {v.change_summary && <p className="text-xs text-pool-400 italic">{v.change_summary}</p>}
+                    </div>
+                  ))}
+                </>
+              )}
+            </section>
+
+          </div>
+        )}
+
+        {show('Taper') && (
+          <div className="space-y-4">
+
+            {/* Taper Planning */}
+            {!taperResult && (
+              <button
+                onClick={async () => {
+                  setTaperLoading(true)
+                  try {
+                    const res = await api.planTaperSkill({ swimmer_id: swimmer.id })
+                    setTaperResult(res.reply)
+                  } catch (e) {
+                    alert(`Taper planning failed: ${e.message}`)
+                  }
+                  setTaperLoading(false)
+                }}
+                disabled={taperLoading}
+                className="w-full bg-pool-800 hover:bg-pool-700 border border-pool-700 hover:border-yellow-600/50 rounded-xl py-3 text-sm font-medium text-pool-300 disabled:opacity-40 transition-colors"
+              >
+                {taperLoading ? 'Generating taper plan…' : 'Plan Taper'}
+              </button>
+            )}
+            {taperResult && (
+              <div className="bg-pool-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-yellow-400 uppercase tracking-wide">Taper Plan</p>
+                  <button onClick={() => setTaperResult(null)} className="text-xs text-pool-500 hover:text-pool-300">Dismiss</button>
+                </div>
+                <div className="text-sm text-pool-200 leading-relaxed whitespace-pre-wrap space-y-1">
+                  {taperResult.split('\n').map((line, i) => {
+                    if (line.startsWith('**') && line.endsWith('**')) {
+                      return <p key={i} className="font-semibold text-pool-100 mt-3 first:mt-0">{line.replace(/\*\*/g, '')}</p>
+                    }
+                    return line.trim() ? <p key={i} className="text-pool-300">{line}</p> : null
+                  })}
+                </div>
+              </div>
             )}
 
+          </div>
+        )}
+
+        {show('Analysis') && (
+          <div className="space-y-3">
+            {analyses.length === 0 ? (
+              <p className="text-pool-400 text-sm">No analyses yet.</p>
+            ) : (
+              analyses.map((a) => (
+                <div key={a.id} className="bg-pool-800 rounded-xl p-4">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-400 capitalize">
+                      {a.type}
+                    </span>
+                    <span className="text-pool-400 text-xs">{a.created_at?.split('T')[0]}</span>
+                  </div>
+                  <p className="text-sm leading-relaxed">{a.content}</p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {show('SplitBias') && <SplitBias times={times} />}
+
+        {show('Times') && (
+          <div className="space-y-2">
+            <TimesHistory times={times} targetEvents={swimmer.target_events} />
+            {relays.length > 0 && (
+              <div className="pt-2 space-y-2">
+                <div>
+                  <p className="text-xs font-semibold text-pool-300">Relay swims</p>
+                  <p className="text-[11px] text-pool-500">
+                    Not individual swims: they never count towards PBs, qualifying times or targets.
+                  </p>
+                </div>
+                {relays.map(r => (
+                  <div key={r.id} className="bg-pool-800/60 border border-pool-700/60 rounded-xl p-3 flex justify-between items-center">
+                    <div>
+                      <p className="text-sm font-medium">
+                        {r.event}{r.course ? ` ${r.course}` : ''}
+                        <span className="text-pool-400 text-xs font-normal">
+                          {' '}· {r.relay_event ? `${r.relay_event} relay` : 'relay'}{r.leg ? `, leg ${r.leg}` : ''}
+                          {r.flying_start ? ' (flying start)' : ''}
+                        </span>
+                      </p>
+                      <p className="text-pool-400 text-xs">{r.date} · {r.meet || 'Gala'}</p>
+                    </div>
+                    <p className="font-mono font-bold text-pool-300">
+                      {r.time_seconds >= 60
+                        ? `${Math.floor(r.time_seconds / 60)}:${(r.time_seconds % 60).toFixed(2).padStart(5, '0')}`
+                        : r.time_seconds.toFixed(2)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {show('ProfileProgress') && (
+          <div className="space-y-4">
+            <ProfileProgressCard
+              status={swimmer.profile_status}
+              physicalProfile={swimmer.physical_profile}
+              psychologicalProfile={swimmer.psychological_profile}
+              onOpenWizard={() => navigate(`/swimmers/${id}/profile-wizard`)}
+            />
           </div>
         )}
 
@@ -1144,524 +2004,6 @@ export default function SwimmerDetail() {
           </div>
         )}
 
-        {show('Performance') && (
-          <div className="space-y-4">
-
-            {/* Performance Analysis stays separate from the unified profile:
-                it reads race times rather than coach observations. */}
-            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="font-semibold text-sm text-orange-400">Performance Analysis</h3>
-                <div className="flex items-center gap-2">
-                  {perfAnalyses.length > 0 && (
-                    <button
-                      onClick={async () => {
-                        if (!window.confirm('Reset performance analysis? All versions will be deleted.')) return
-                        await api.deleteProfileVersions(id, 'performance_analysis')
-                        setPerfAnalyses([])
-                      }}
-                      className="text-xs text-red-400 border border-red-900 rounded-lg px-2.5 py-1 font-medium"
-                    >
-                      Reset
-                    </button>
-                  )}
-                  <button
-                    onClick={async () => {
-                      setSynthPerf(true)
-                      setPerfError(null)
-                      try {
-                        const v = await api.synthesisePerformanceAnalysis(id)
-                        setPerfAnalyses((prev) => [v, ...prev])
-                      } catch (e) { setPerfError(e.message) }
-                      setSynthPerf(false)
-                    }}
-                    disabled={synthPerf}
-                    className="bg-orange-900/60 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-                  >
-                    {synthPerf ? 'Analysing...' : perfAnalyses.length > 0 ? 'Re-analyse' : 'Analyse Times'}
-                  </button>
-                </div>
-              </div>
-              {perfError && (
-                <div className="bg-red-900/20 border border-red-800/50 rounded-lg px-3 py-2 text-xs text-red-300 leading-relaxed">
-                  {perfError}
-                </div>
-              )}
-
-              {perfAnalyses.length === 0 ? (
-                <p className="text-pool-400 text-xs">
-                  Run after importing times. Identifies where performance gains are available, what limits current performance, and what training would unlock it. Feeds into all session planning.
-                </p>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-pool-500">
-                      v{perfAnalyses.length} · {perfAnalyses[0].created_at?.split('T')[0]}
-                      {perfAnalyses[0].obs_count != null ? ` · ${perfAnalyses[0].obs_count} swims` : ''}
-                    </span>
-                    {perfAnalyses.length > 1 && (
-                      <button onClick={() => setShowPerfHistory(!showPerfHistory)} className="text-xs text-pool-400 underline">
-                        {showPerfHistory ? 'hide history' : `history (${perfAnalyses.length - 1})`}
-                      </button>
-                    )}
-                  </div>
-
-                  {perfAnalyses[0].change_summary && (
-                    <div className="bg-orange-900/20 rounded-lg p-2 text-xs text-orange-300 italic">
-                      {perfAnalyses[0].change_summary}
-                    </div>
-                  )}
-
-                  {/* Gains narrative — shown prominently */}
-                  {perfAnalyses[0].data?.gains_narrative && (
-                    <p className="text-sm leading-relaxed text-pool-200 whitespace-pre-line">
-                      {perfAnalyses[0].data.gains_narrative}
-                    </p>
-                  )}
-
-                  {/* Target event deep dive */}
-                  {perfAnalyses[0].data?.target_event_analysis?.length > 0 && (
-                    <div className="border-t border-pool-700 pt-3 space-y-3">
-                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide">Target Event Analysis</p>
-                      {perfAnalyses[0].data.target_event_analysis.map((ev, i) => (
-                        <div key={i} className="bg-pool-700/40 rounded-lg p-3 space-y-1.5">
-                          <p className="text-sm font-semibold text-accent-300">{ev.event}</p>
-                          {ev.current_level && <p className="text-xs text-pool-300">{ev.current_level}</p>}
-                          {ev.trend && (
-                            <p className="text-xs">
-                              <span className="text-pool-500">Trend: </span>
-                              <span className="text-pool-200">{ev.trend}</span>
-                            </p>
-                          )}
-                          {ev.limiting_factor && (
-                            <p className="text-xs">
-                              <span className="text-pool-500">Limiter: </span>
-                              <span className="text-pool-200">{ev.limiting_factor}</span>
-                            </p>
-                          )}
-                          {ev.split_analysis && (
-                            <p className="text-xs">
-                              <span className="text-pool-500">Splits: </span>
-                              <span className="text-pool-200">{ev.split_analysis}</span>
-                            </p>
-                          )}
-                          {ev.next_step && (
-                            <p className="text-xs text-green-300 bg-green-900/20 rounded px-2 py-1">{ev.next_step}</p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Training priorities */}
-                  {perfAnalyses[0].data?.training_priorities?.length > 0 && (
-                    <div className="space-y-2 border-t border-pool-700 pt-3">
-                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide">Training priorities</p>
-                      {perfAnalyses[0].data.training_priorities.map((p, i) => (
-                        <div key={i} className="bg-pool-700/50 rounded-lg p-3 space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs bg-orange-900 text-orange-200 rounded-full w-5 h-5 flex items-center justify-center font-bold shrink-0">
-                              {p.priority || i + 1}
-                            </span>
-                            <span className="text-sm font-medium">{p.focus}</span>
-                          </div>
-                          {p.rationale && <p className="text-xs text-pool-400 ml-7">{p.rationale}</p>}
-                          {p.target_events_benefited?.length > 0 && (
-                            <div className="flex flex-wrap gap-1 ml-7">
-                              {p.target_events_benefited.map(ev => (
-                                <span key={ev} className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300">{ev}</span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Opportunity events */}
-                  {perfAnalyses[0].data?.opportunity_events?.length > 0 && (
-                    <div className="border-t border-pool-700 pt-3 space-y-1">
-                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide">Biggest opportunity events</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {perfAnalyses[0].data.opportunity_events.map(ev => (
-                          <span key={ev} className="text-xs bg-orange-900/40 border border-orange-700 rounded px-2.5 py-1 text-orange-200">{ev}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Split findings */}
-                  {perfAnalyses[0].data?.split_findings && (
-                    <div className="border-t border-pool-700 pt-3">
-                      <p className="text-xs text-pool-400 font-semibold uppercase tracking-wide mb-1">Split patterns</p>
-                      <p className="text-xs text-pool-300">{perfAnalyses[0].data.split_findings}</p>
-                    </div>
-                  )}
-
-                  {showPerfHistory && perfAnalyses.slice(1).map((v, i) => (
-                    <div key={v.id} className="border-t border-pool-700 pt-3 mt-2 opacity-60">
-                      <p className="text-xs text-pool-500 mb-1">v{perfAnalyses.length - 1 - i} · {v.created_at?.split('T')[0]}</p>
-                      {v.change_summary && <p className="text-xs text-pool-400 italic">{v.change_summary}</p>}
-                    </div>
-                  ))}
-                </>
-              )}
-            </section>
-
-          </div>
-        )}
-
-        {show('Readiness') && (
-          <div className="space-y-4">
-
-            {/* Readiness / Fatigue Assessment */}
-            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="font-semibold text-sm text-yellow-400">Readiness & Fatigue</h3>
-                <button
-                  onClick={async () => {
-                    setGeneratingReadiness(true)
-                    setReadinessError(null)
-                    try { setReadiness(await api.generateReadiness(id)) }
-                    catch (e) { setReadinessError(e.message) }
-                    setGeneratingReadiness(false)
-                  }}
-                  disabled={generatingReadiness}
-                  className="bg-yellow-900/60 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
-                >
-                  {generatingReadiness ? 'Assessing...' : readiness ? 'Refresh' : 'Assess Now'}
-                </button>
-              </div>
-              {readinessError && (
-                <div className="bg-red-900/20 border border-red-800/50 rounded-lg px-3 py-2 text-xs text-red-300 leading-relaxed">
-                  {readinessError}
-                </div>
-              )}
-
-              {!readiness ? (
-                <p className="text-pool-400 text-xs">
-                  Generate a readiness assessment to see current fatigue state, short-term forecast, and session recommendations.
-                  Reads recent sessions, competitions, illness, and the swimmer's recovery profile.
-                </p>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2">
-                    <ReadinessBadge state={readiness.current_state} />
-                    <span className={`text-sm font-semibold ${
-                      readiness.fatigue_level === 'very_high' ? 'text-red-400' :
-                      readiness.fatigue_level === 'high' ? 'text-orange-400' :
-                      readiness.fatigue_level === 'moderate' ? 'text-yellow-400' : 'text-green-400'
-                    }`}>
-                      {readiness.fatigue_level?.replace('_', ' ')} fatigue
-                    </span>
-                    <span className="text-xs text-pool-500 ml-auto">as of {readiness.generated_at}</span>
-                  </div>
-
-                  <p className="text-sm leading-relaxed">{readiness.summary}</p>
-
-                  {readiness.key_factors?.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {readiness.key_factors.map((f, i) => (
-                        <span key={i} className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300">{f}</span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-2 border-t border-pool-700 pt-3">
-                    {readiness.session_recommendation && (
-                      <div>
-                        <span className="text-xs text-pool-400">This week: </span>
-                        <span className="text-sm">{readiness.session_recommendation}</span>
-                      </div>
-                    )}
-                    {readiness.seven_day_forecast && (
-                      <div>
-                        <span className="text-xs text-pool-400">7-day outlook: </span>
-                        <span className="text-sm">{readiness.seven_day_forecast}</span>
-                      </div>
-                    )}
-                    {readiness.fourteen_day_forecast && (
-                      <div>
-                        <span className="text-xs text-pool-400">14-day outlook: </span>
-                        <span className="text-sm">{readiness.fourteen_day_forecast}</span>
-                      </div>
-                    )}
-                    {readiness.taper_note && (
-                      <div className="bg-yellow-900/20 rounded-lg p-2">
-                        <span className="text-xs text-yellow-400 font-semibold">Competition prep: </span>
-                        <span className="text-sm">{readiness.taper_note}</span>
-                      </div>
-                    )}
-                    {readiness.watch_points && (
-                      <div className="bg-red-900/20 rounded-lg p-2">
-                        <span className="text-xs text-red-400 font-semibold">Watch: </span>
-                        <span className="text-sm">{readiness.watch_points}</span>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </section>
-
-          </div>
-        )}
-
-        {show('Benchmarks') && (
-          <div className="space-y-4">
-
-            {/* Training benchmarks (targets are goals now: the Goals card on Overview) */}
-            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="font-semibold text-sm text-indigo-400">Training Benchmarks</h3>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setShowBenchmarkForm(v => !v)}
-                    className="text-xs text-indigo-400 hover:text-indigo-200"
-                  >+ log time</button>
-                </div>
-              </div>
-
-              {/* Add benchmark form */}
-              {showBenchmarkForm && (
-                <div className="bg-pool-700/50 rounded-xl p-3 space-y-2">
-                  <p className="text-xs text-pool-400 font-semibold">Log a benchmark time</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    <select value={benchmarkForm.distance} onChange={e => setBenchmarkForm(p => ({...p, distance: Number(e.target.value)}))}
-                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none">
-                      {[25,50,100,200,400].map(d => <option key={d} value={d}>{d}m</option>)}
-                    </select>
-                    <select value={benchmarkForm.stroke} onChange={e => setBenchmarkForm(p => ({...p, stroke: e.target.value}))}
-                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none">
-                      {['free','back','breast','fly','IM'].map(s => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                    <select value={benchmarkForm.effort} onChange={e => setBenchmarkForm(p => ({...p, effort: e.target.value}))}
-                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none">
-                      {['max','threshold','aerobic'].map(e => <option key={e} value={e}>{e}</option>)}
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input type="number" step="0.01" placeholder="Time (seconds)" value={benchmarkForm.time_seconds}
-                      onChange={e => setBenchmarkForm(p => ({...p, time_seconds: e.target.value}))}
-                      className="bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none" />
-                    <input type="date" value={benchmarkForm.date}
-                      onChange={e => setBenchmarkForm(p => ({...p, date: e.target.value}))}
-                      className="bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none" />
-                  </div>
-                  <input placeholder="Notes (optional)" value={benchmarkForm.notes}
-                    onChange={e => setBenchmarkForm(p => ({...p, notes: e.target.value}))}
-                    className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-indigo-500 focus:outline-none" />
-                  <div className="flex gap-2">
-                    <button onClick={() => setShowBenchmarkForm(false)} className="flex-1 py-2 text-sm text-pool-400">Cancel</button>
-                    <button
-                      disabled={savingBenchmark || !benchmarkForm.time_seconds}
-                      onClick={async () => {
-                        setSavingBenchmark(true)
-                        try {
-                          await api.logBenchmark({ swimmer_id: Number(id), ...benchmarkForm, time_seconds: Number(benchmarkForm.time_seconds) })
-                          const updated = await api.getCurrentBenchmarks(id)
-                          setBenchmarks(updated)
-                          setShowBenchmarkForm(false)
-                          setBenchmarkForm({ distance: 100, stroke: 'free', effort: 'max', time_seconds: '', date: new Date().toISOString().split('T')[0], notes: '' })
-                        } catch(e) { alert(e.message) }
-                        setSavingBenchmark(false)
-                      }}
-                      className="flex-1 bg-indigo-700 rounded-lg py-2 text-sm font-semibold disabled:opacity-40"
-                    >{savingBenchmark ? 'Saving…' : 'Save'}</button>
-                  </div>
-                </div>
-              )}
-
-              {/* Benchmarks list */}
-              {benchmarks.length === 0 ? (
-                <p className="text-pool-400 text-xs">No benchmarks logged yet. Use AI Chat to log times, or tap "+ log time" above.</p>
-              ) : (
-                <div className="space-y-2">
-                  {benchmarks.length > 0 && (
-                    <div className="space-y-1.5">
-                      <p className="text-xs text-pool-500 uppercase tracking-wide">Current benchmarks</p>
-                      {benchmarks.map(b => {
-                        const mins = Math.floor(b.time_seconds / 60)
-                        const secs = (b.time_seconds % 60).toFixed(2).padStart(5, '0')
-                        const display = mins > 0 ? `${mins}:${secs}` : `${Number(b.time_seconds).toFixed(2)}s`
-                        return (
-                          <div key={b.id} className="flex items-center justify-between bg-pool-700/40 rounded-lg px-3 py-2">
-                            <div>
-                              <span className="text-sm font-medium">{b.distance}m {b.stroke}</span>
-                              <span className="text-xs text-pool-400 ml-2">{energy(b.effort).label}</span>
-                            </div>
-                            <div className="text-right">
-                              <span className="text-sm font-mono text-indigo-300">{display}</span>
-                              <p className="text-xs text-pool-500">{b.date}</p>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-
-                </div>
-              )}
-            </section>
-
-          </div>
-        )}
-
-        {show('TargetTimes') && targetTimes && (
-          <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-            <div className="flex justify-between items-center gap-2">
-              <h3 className="font-semibold text-sm text-accent-400">Target times</h3>
-              <Link to="/swimmers?view=targets" className="text-xs text-pool-400 hover:text-pool-200">
-                {targetTimes.length ? 'Target sets ›' : '+ target set'}
-              </Link>
-            </div>
-            {targetTimes.length === 0 ? (
-              <p className="text-xs text-pool-500">
-                No target sets yet. Make one on the Squad page's Targets tab, e.g. 100 PB ÷ 4 for each 25, then +0.5 and +1.0.
-              </p>
-            ) : targetTimes.map(ts => (
-              <div key={ts.set_id} className="space-y-1">
-                <p className="text-sm font-medium text-pool-100">{ts.name}</p>
-                <p className="text-[11px] text-pool-500">{ts.summary}</p>
-                {ts.note
-                  ? <p className="text-xs text-pool-500 italic">{ts.note}. Add them on the Racing tab.</p>
-                  : <TargetTable columns={ts.columns} swimmers={[{ id: Number(id), name: '', rows: ts.rows }]} single />}
-              </div>
-            ))}
-          </section>
-        )}
-
-        {show('Events') && (
-          <div className="space-y-4">
-
-            {/* Target events + course bias */}
-            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-sm text-accent-400">Target Events</h3>
-                {!editingEvents ? (
-                  <button
-                    onClick={() => { setEventsForm((swimmer.target_events || []).map(e => typeof e === 'string' ? { event: e, course: 'SCM' } : e)); setEditingEvents(true) }}
-                    className="text-xs text-accent-400 font-medium"
-                  >
-                    Edit
-                  </button>
-                ) : (
-                  <button onClick={() => setEditingEvents(false)} className="text-xs text-pool-400">Cancel</button>
-                )}
-              </div>
-
-              {!editingEvents ? (
-                <>
-                  {swimmer.target_events?.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {swimmer.target_events.map((e, i) => (
-                        <div key={i} className="flex justify-between items-center text-sm">
-                          <span>{e.event || e}</span>
-                          {e.course && (
-                            <span className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300">{e.course}</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-pool-400 text-sm">No target events set.</p>
-                  )}
-                  {swimmer.course_bias && (
-                    <div className="pt-2 border-t border-pool-700">
-                      <span className="text-xs text-pool-400">Course bias: </span>
-                      <span className="text-sm capitalize">{swimmer.course_bias.replace('_', ' ')}</span>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="space-y-3">
-                  {/* Current events */}
-                  {eventsForm.length > 0 && (
-                    <div className="space-y-1.5">
-                      {eventsForm.map((e, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <span className="flex-1 text-sm">{e.event}</span>
-                          <span className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-300 shrink-0">{e.course}</span>
-                          <button
-                            onClick={() => setEventsForm(prev => prev.filter((_, idx) => idx !== i))}
-                            className="text-red-400 text-sm shrink-0"
-                          >✕</button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Add new event row */}
-                  <div className="flex gap-2 items-center">
-                    <input
-                      list="target-event-list"
-                      value={newEvent.event}
-                      onChange={e => setNewEvent(prev => ({ ...prev, event: e.target.value }))}
-                      placeholder="Event name"
-                      className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                    />
-                    <select
-                      value={newEvent.course}
-                      onChange={e => setNewEvent(prev => ({ ...prev, course: e.target.value }))}
-                      className="bg-pool-700 rounded-lg px-2 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                    >
-                      <option>SCM</option>
-                      <option>LCM</option>
-                      <option>Both</option>
-                    </select>
-                    <button
-                      onClick={() => {
-                        if (!newEvent.event.trim()) return
-                        setEventsForm(prev => [...prev, { event: newEvent.event.trim(), course: newEvent.course }])
-                        setNewEvent({ event: '', course: 'SCM' })
-                      }}
-                      className="bg-accent-600 text-on-accent rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
-                    >Add</button>
-                  </div>
-                  <datalist id="target-event-list">
-                    {SWIM_EVENTS.map(ev => <option key={ev} value={ev} />)}
-                  </datalist>
-
-                  {/* Course bias */}
-                  <div className="pt-2 border-t border-pool-700">
-                    <label className="block text-xs text-pool-400 mb-1.5">Course bias</label>
-                    <select
-                      value={swimmer.course_bias || ''}
-                      onChange={async e => {
-                        const updated = await api.updateSwimmer(id, { course_bias: e.target.value || null })
-                        setSwimmer(updated)
-                      }}
-                      className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                    >
-                      <option value="">Not set</option>
-                      <option value="scm">SCM</option>
-                      <option value="lcm">LCM</option>
-                    </select>
-                  </div>
-
-                  <button
-                    onClick={async () => {
-                      setSavingEvents(true)
-                      try {
-                        const updated = await api.updateSwimmer(id, { target_events: eventsForm })
-                        setSwimmer(updated)
-                        setEditingEvents(false)
-                      } catch (e) {
-                        alert(e.message)
-                      }
-                      setSavingEvents(false)
-                    }}
-                    disabled={savingEvents}
-                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
-                  >
-                    {savingEvents ? 'Saving…' : 'Save Target Events'}
-                  </button>
-                </div>
-              )}
-            </section>
-
-          </div>
-        )}
-
         {show('Profiles') && (
           <div className="space-y-4">
 
@@ -1837,452 +2179,6 @@ export default function SwimmerDetail() {
           </div>
         )}
 
-        {show('Racing') && (
-          <div className="space-y-5">
-            {/* Racing Story */}
-            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-              <div>
-                <h3 className="font-semibold text-sm text-accent-400">Racing Story</h3>
-                <p className="text-xs text-pool-500 mt-0.5">Your coaching observations up to now — read by Claude in every analysis, profile synthesis, and session plan for this swimmer.</p>
-              </div>
-              <textarea
-                value={racingNarrativeDraft}
-                onChange={e => {
-                  setRacingNarrativeDraft(e.target.value)
-                  e.target.style.height = 'auto'
-                  e.target.style.height = `${e.target.scrollHeight}px`
-                }}
-                className="w-full bg-pool-700 rounded-xl px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none min-h-[140px] max-h-[50vh] overflow-y-auto"
-                placeholder={`Describe this swimmer's racing patterns and history as you see them.\n\ne.g. "Tom tends to go out too hard in the 100 free and fade badly on the back 25. His 200 is more controlled — he paces it better instinctively. Has gone sub-60 twice but can't replicate it consistently. Best performances when well-rested. Technically weak coming off the turns."`}
-              />
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={async () => {
-                    setSavingNarrative(true)
-                    try {
-                      await api.saveRacingNarrative(id, racingNarrativeDraft)
-                      setRacingNarrative(racingNarrativeDraft)
-                    } catch (e) { alert(e.message) }
-                    setSavingNarrative(false)
-                  }}
-                  disabled={savingNarrative || racingNarrativeDraft === racingNarrative}
-                  className="flex-1 bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-2.5 text-sm font-semibold"
-                >
-                  {savingNarrative ? 'Saving…' : 'Save Racing Story'}
-                </button>
-                {racingNarrativeDraft !== racingNarrative && (
-                  <button onClick={() => setRacingNarrativeDraft(racingNarrative)} className="text-xs text-pool-400">
-                    Discard
-                  </button>
-                )}
-              </div>
-            </section>
-
-            {/* Meet Observations */}
-            <section className="bg-pool-800 rounded-xl p-4 space-y-3">
-              <div>
-                <h3 className="font-semibold text-sm text-accent-400">Meet Observations</h3>
-                <p className="text-xs text-pool-500 mt-0.5">Add an observation after each meet. These build the longitudinal racing picture over time.</p>
-              </div>
-
-              {/* Add form */}
-              <div className="space-y-2 pb-3 border-b border-pool-700">
-                <div className="flex gap-2">
-                  <input
-                    type="date"
-                    value={newMeetObs.date}
-                    onChange={e => setNewMeetObs(p => ({ ...p, date: e.target.value }))}
-                    className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                  />
-                  <input
-                    value={newMeetObs.event}
-                    onChange={e => setNewMeetObs(p => ({ ...p, event: e.target.value }))}
-                    placeholder="Event (optional)"
-                    list="racing-event-list"
-                    className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                  />
-                  <datalist id="racing-event-list">
-                    {SWIM_EVENTS.map(ev => <option key={ev} value={ev} />)}
-                  </datalist>
-                </div>
-                <textarea
-                  value={newMeetObs.content}
-                  onChange={e => {
-                    setNewMeetObs(p => ({ ...p, content: e.target.value }))
-                    e.target.style.height = 'auto'
-                    e.target.style.height = `${e.target.scrollHeight}px`
-                  }}
-                  placeholder="What did you observe? e.g. went out in 28.1, came back 33.4 — clear aerobic limiter. Good underwater off the start."
-                  className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none min-h-[80px] overflow-y-auto"
-                />
-                <button
-                  onClick={async () => {
-                    if (!newMeetObs.content.trim()) return
-                    setAddingMeetObs(true)
-                    try {
-                      const obs = await api.addObservation(id, {
-                        obs_type: 'race',
-                        date: newMeetObs.date || null,
-                        event: newMeetObs.event.trim() || null,
-                        content: newMeetObs.content.trim(),
-                      })
-                      setRaceObs(prev => [obs, ...prev])
-                      setNewMeetObs({ date: '', event: '', content: '' })
-                    } catch (e) { alert(e.message) }
-                    setAddingMeetObs(false)
-                  }}
-                  disabled={addingMeetObs || !newMeetObs.content.trim()}
-                  className="w-full bg-pool-700 border border-pool-600 rounded-xl py-2.5 text-sm font-semibold disabled:opacity-40"
-                >
-                  {addingMeetObs ? 'Adding…' : '+ Add Observation'}
-                </button>
-              </div>
-
-              {/* Observation list */}
-              {raceObs.length === 0 ? (
-                <p className="text-pool-400 text-sm">No meet observations yet.</p>
-              ) : (
-                <div className="space-y-2">
-                  {raceObs.map(o => (
-                    <div key={o.id} className="bg-pool-700/50 rounded-lg p-3 space-y-1">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {o.date && <span className="text-xs text-pool-400">{o.date}</span>}
-                          {o.event && <span className="text-xs text-accent-400 bg-accent-600/15 rounded px-2 py-0.5">{o.event}</span>}
-                        </div>
-                        <button
-                          onClick={async () => {
-                            await api.deleteObservation(id, o.id)
-                            setRaceObs(prev => prev.filter(x => x.id !== o.id))
-                          }}
-                          className="text-pool-600 hover:text-red-400 text-sm shrink-0"
-                        >✕</button>
-                      </div>
-                      <p className="text-sm text-pool-200 leading-relaxed">{o.content}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {show('Observations') && (
-          <ObservationsTab
-            swimmerId={id}
-            swimmer={swimmer}
-            observations={observations}
-            setObservations={setObservations}
-            obsFilter={obsFilter}
-            setObsFilter={setObsFilter}
-            onRaceProfileUpdated={(v) => setRaceProfiles((prev) => [v, ...prev])}
-            onTrainingProfileUpdated={(v) => setTrainingProfiles((prev) => [v, ...prev])}
-          />
-        )}
-
-        {show('Attendance') && (
-          <div className="space-y-5">
-            {/* Usual sessions: the same list as the Schedule page's "who comes to this slot" */}
-            <section className="space-y-3">
-              <div className="flex justify-between items-center gap-2">
-                <h3 className="font-semibold text-sm">Usual sessions</h3>
-                {savingSlots && <span className="text-xs text-pool-500">Saving…</span>}
-              </div>
-              <p className="text-pool-400 text-xs leading-relaxed">
-                Tap the sessions {swimmer.name.split(' ')[0]} normally comes to. It's the same list as on the Schedule page:
-                the register expects them there, and the season plan uses it to work out which version of a session they're on.
-                If the register keeps saying otherwise, the swimmer manager will ask you about it.
-              </p>
-              {allSlots.length === 0 ? (
-                <p className="text-pool-400 text-sm">No pool slots defined yet — add them in the Schedule tab first.</p>
-              ) : (
-                <div className="space-y-2">
-                  {allSlots.filter((slot) => !slot.squad || !swimmer.squad || slot.squad === swimmer.squad || attendingIds.has(slot.id)).map((slot) => (
-                    <button
-                      key={slot.id}
-                      onClick={() => toggleSlot(slot.id)}
-                      className={`w-full flex justify-between items-center rounded-xl p-3 text-sm transition-colors ${
-                        attendingIds.has(slot.id)
-                          ? 'bg-accent-600 text-on-accent'
-                          : 'bg-pool-700 text-pool-400'
-                      }`}
-                    >
-                      <span>{slot.label}</span>
-                      <span className="text-xs opacity-70">{slot.day_name} {slot.time}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* Load Events */}
-            <section className="space-y-3">
-              <div className="flex justify-between items-center">
-                <div>
-                  <h3 className="font-semibold text-sm">Load Events</h3>
-                  <p className="text-pool-400 text-xs mt-0.5">Competitions, illness, injury, camps — anything that affects fatigue or readiness.</p>
-                </div>
-                <button
-                  onClick={() => setShowLoadForm(!showLoadForm)}
-                  className="text-xs bg-pool-700 rounded px-3 py-1.5 font-semibold"
-                >
-                  {showLoadForm ? 'Cancel' : '+ Add'}
-                </button>
-              </div>
-
-              {loadEvents.length === 0 && !showLoadForm && (
-                <p className="text-pool-400 text-xs">No load events logged. Add competitions, illness, and other significant events to improve readiness assessments.</p>
-              )}
-
-              {loadEvents.map((e) => (
-                <div key={e.id} className="bg-pool-800 rounded-xl p-3">
-                  <div className="flex justify-between items-start">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className={`text-xs rounded px-2 py-0.5 capitalize ${
-                          e.event_type === 'competition' ? 'bg-purple-800 text-purple-200' :
-                          e.event_type === 'illness' ? 'bg-red-900 text-red-200' :
-                          e.event_type === 'injury' ? 'bg-orange-900 text-orange-200' :
-                          e.event_type === 'camp' ? 'bg-blue-900 text-blue-200' :
-                          'bg-pool-700 text-pool-300'
-                        }`}>{e.event_type.replace('_', ' ')}</span>
-                        <span className="text-xs text-pool-500">{'●'.repeat(e.severity)}</span>
-                        {!e.resolved && <span className="text-xs text-red-400 font-medium">ongoing</span>}
-                      </div>
-                      <p className="text-xs text-pool-400">{e.date_from}{e.date_to && e.date_to !== e.date_from ? ` → ${e.date_to}` : ''}</p>
-                      {e.description && <p className="text-sm">{e.description}</p>}
-                    </div>
-                    <div className="flex gap-2 ml-3">
-                      {!e.resolved && (
-                        <button
-                          onClick={async () => {
-                            const updated = await api.updateLoadEvent(id, e.id, { resolved: true })
-                            setLoadEvents((prev) => prev.map((x) => x.id === e.id ? updated : x))
-                          }}
-                          className="text-xs text-green-400"
-                        >Resolve</button>
-                      )}
-                      <button
-                        onClick={async () => {
-                          await api.deleteLoadEvent(id, e.id)
-                          setLoadEvents((prev) => prev.filter((x) => x.id !== e.id))
-                        }}
-                        className="text-xs text-pool-600 hover:text-red-400"
-                      >✕</button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              {showLoadForm && (
-                <div className="bg-pool-800 rounded-xl p-3 space-y-2">
-                  <select
-                    value={loadForm.event_type}
-                    onChange={(e) => setLoadForm({ ...loadForm, event_type: e.target.value })}
-                    className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                  >
-                    {['competition', 'illness', 'injury', 'travel', 'camp', 'extra_load', 'other'].map((t) => (
-                      <option key={t} value={t}>{t.replace('_', ' ')}</option>
-                    ))}
-                  </select>
-
-                  <div className="flex gap-2">
-                    <input type="date" value={loadForm.date_from}
-                      onChange={(e) => setLoadForm({ ...loadForm, date_from: e.target.value })}
-                      className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                    />
-                    <input type="date" value={loadForm.date_to}
-                      placeholder="End date (optional)"
-                      onChange={(e) => setLoadForm({ ...loadForm, date_to: e.target.value })}
-                      className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex gap-2 items-center">
-                    <span className="text-xs text-pool-400">Severity:</span>
-                    {[1, 2, 3].map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setLoadForm({ ...loadForm, severity: s })}
-                        className={`rounded px-3 py-1 text-xs font-medium ${
-                          loadForm.severity === s
-                            ? s === 1 ? 'bg-green-800 text-green-200'
-                              : s === 2 ? 'bg-yellow-800 text-yellow-200'
-                              : 'bg-red-800 text-red-200'
-                            : 'bg-pool-700 text-pool-400'
-                        }`}
-                      >
-                        {s === 1 ? 'Mild' : s === 2 ? 'Moderate' : 'Significant'}
-                      </button>
-                    ))}
-                  </div>
-
-                  <input
-                    placeholder="Description (optional)"
-                    value={loadForm.description}
-                    onChange={(e) => setLoadForm({ ...loadForm, description: e.target.value })}
-                    className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                  />
-
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={loadForm.resolved}
-                      onChange={(e) => setLoadForm({ ...loadForm, resolved: e.target.checked })}
-                      className="rounded"
-                    />
-                    <span className="text-pool-300">Resolved / completed</span>
-                  </label>
-
-                  <button
-                    onClick={async () => {
-                      const payload = { ...loadForm, date_to: loadForm.date_to || null }
-                      const ev = await api.addLoadEvent(id, payload)
-                      setLoadEvents((prev) => [ev, ...prev])
-                      setLoadForm({ event_type: 'competition', date_from: new Date().toISOString().split('T')[0], date_to: '', severity: 2, description: '', resolved: true })
-                      setShowLoadForm(false)
-                    }}
-                    disabled={!loadForm.date_from}
-                    className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
-                  >
-                    Add Load Event
-                  </button>
-                </div>
-              )}
-            </section>
-
-            {/* Exceptions */}
-            <section className="space-y-3">
-              <h3 className="font-semibold text-sm">Availability</h3>
-              <p className="text-pool-400 text-xs">Holiday, competition, taper rest or another planned period when this swimmer won't train.</p>
-
-              {exceptions.map((e) => (
-                <div key={e.id} className={`bg-pool-800 rounded-xl p-3 flex justify-between items-center border ${editingExceptionId === e.id ? 'border-accent-500' : 'border-transparent'}`}>
-                  <div>
-                    <p className="text-sm font-medium capitalize">{e.reason.replace('_', ' ')}</p>
-                    <p className="text-pool-400 text-xs">{e.date_from} → {e.date_to}</p>
-                    {e.notes && <p className="text-pool-400 text-xs">{e.notes}</p>}
-                  </div>
-                  <div className="flex items-center gap-3 ml-3">
-                    <button onClick={() => editException(e)} className="text-accent-400 text-xs">Edit</button>
-                    <button onClick={() => removeException(e.id)} className="text-red-400 text-xs">Remove</button>
-                  </div>
-                </div>
-              ))}
-
-              <div className={`bg-pool-800 rounded-xl p-3 space-y-2 border ${editingExceptionId ? 'border-accent-500' : 'border-transparent'}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-pool-300">
-                    {editingExceptionId ? 'Edit availability period' : 'Add availability period'}
-                  </p>
-                  {editingExceptionId && (
-                    <button onClick={cancelExceptionEdit} className="text-xs text-pool-400">Cancel edit</button>
-                  )}
-                </div>
-                <select
-                  value={excForm.reason}
-                  onChange={(e) => setExcForm({ ...excForm, reason: e.target.value })}
-                  className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                >
-                  {['holiday', 'competition', 'planned_rest', 'taper_rest', 'exams', 'work', 'injury', 'other'].map((r) => (
-                    <option key={r} value={r} className="capitalize">{r.replace('_', ' ')}</option>
-                  ))}
-                </select>
-                <div className="flex gap-2">
-                  <input type="date" value={excForm.date_from}
-                    onChange={(e) => setExcForm({ ...excForm, date_from: e.target.value })}
-                    className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                  />
-                  <input type="date" value={excForm.date_to}
-                    onChange={(e) => setExcForm({ ...excForm, date_to: e.target.value })}
-                    className="flex-1 bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                  />
-                </div>
-                <input placeholder="Notes (optional)" value={excForm.notes}
-                  onChange={(e) => setExcForm({ ...excForm, notes: e.target.value })}
-                  className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
-                />
-                <button
-                  onClick={addException}
-                  disabled={savingException || !excForm.date_from || !excForm.date_to}
-                  className="w-full bg-pool-600 disabled:opacity-40 rounded-lg py-2 text-sm font-semibold"
-                >
-                  {savingException ? 'Saving…' : editingExceptionId ? 'Save Changes' : 'Add Availability'}
-                </button>
-                {exceptionError && <p className="text-xs text-red-300">{exceptionError}</p>}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {show('Times') && (
-          <div className="space-y-2">
-            <TimesHistory times={times} targetEvents={swimmer.target_events} />
-            {relays.length > 0 && (
-              <div className="pt-2 space-y-2">
-                <div>
-                  <p className="text-xs font-semibold text-pool-300">Relay swims</p>
-                  <p className="text-[11px] text-pool-500">
-                    Not individual swims: they never count towards PBs, qualifying times or targets.
-                  </p>
-                </div>
-                {relays.map(r => (
-                  <div key={r.id} className="bg-pool-800/60 border border-pool-700/60 rounded-xl p-3 flex justify-between items-center">
-                    <div>
-                      <p className="text-sm font-medium">
-                        {r.event}{r.course ? ` ${r.course}` : ''}
-                        <span className="text-pool-400 text-xs font-normal">
-                          {' '}· {r.relay_event ? `${r.relay_event} relay` : 'relay'}{r.leg ? `, leg ${r.leg}` : ''}
-                          {r.flying_start ? ' (flying start)' : ''}
-                        </span>
-                      </p>
-                      <p className="text-pool-400 text-xs">{r.date} · {r.meet || 'Gala'}</p>
-                    </div>
-                    <p className="font-mono font-bold text-pool-300">
-                      {r.time_seconds >= 60
-                        ? `${Math.floor(r.time_seconds / 60)}:${(r.time_seconds % 60).toFixed(2).padStart(5, '0')}`
-                        : r.time_seconds.toFixed(2)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {show('Analysis') && (
-          <div className="space-y-3">
-            {analyses.length === 0 ? (
-              <p className="text-pool-400 text-sm">No analyses yet.</p>
-            ) : (
-              analyses.map((a) => (
-                <div key={a.id} className="bg-pool-800 rounded-xl p-4">
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-xs bg-pool-700 rounded px-2 py-0.5 text-pool-400 capitalize">
-                      {a.type}
-                    </span>
-                    <span className="text-pool-400 text-xs">{a.created_at?.split('T')[0]}</span>
-                  </div>
-                  <p className="text-sm leading-relaxed">{a.content}</p>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {show('Plan') && swimmer && (
-          <SwimmerPlanPanel swimmer={swimmer} />
-        )}
-
-        {show('Staff') && swimmer && (
-          <AskTheStaff
-            subject={{ swimmer_ids: [swimmer.id] }}
-            subjectLabel={swimmer.name}
-            trigger="swimmer_review"
-            placeholder={`e.g. Is ${swimmer.name.split(' ')[0]} ready for the step up in load?`}
-          />
-        )}
-
         {show('Context') && (
           <div className="space-y-4">
             {!swimmerContext ? (
@@ -2385,7 +2281,50 @@ export default function SwimmerDetail() {
             )}
           </div>
         )}
+
+        {show('Access') && (
+          <div className="space-y-4">
+            <SwimmerAccessCard swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />
+          </div>
+        )}
+
+        {show('Observations') && (
+          <ObservationsTab
+            swimmerId={id}
+            swimmer={swimmer}
+            observations={observations}
+            setObservations={setObservations}
+            obsFilter={obsFilter}
+            setObsFilter={setObsFilter}
+            onRaceProfileUpdated={(v) => setRaceProfiles((prev) => [v, ...prev])}
+            onTrainingProfileUpdated={(v) => setTrainingProfiles((prev) => [v, ...prev])}
+          />
+        )}
+
+        {show('Staff') && swimmer && (
+          <StaffNotesPanel swimmerId={swimmer.id} aboutOnly title={`What the staff have raised about ${swimmer.name.split(' ')[0]}`} />
+        )}
       </div>
+
+      {/* Talking to the staff about this swimmer, from anywhere on the page */}
+      {staffOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setStaffOpen(false)}>
+          <div className="bg-pool-900 w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3"
+            onClick={e => e.stopPropagation()} role="dialog" aria-label={`Ask the staff about ${swimmer.name}`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold text-pool-100">About {swimmer.name}</p>
+              <button type="button" onClick={() => setStaffOpen(false)} className="text-pool-400 text-xl leading-none px-2" aria-label="Close">×</button>
+            </div>
+            <AskTheStaff
+              subject={{ swimmer_ids: [swimmer.id] }}
+              subjectLabel={swimmer.name}
+              trigger="swimmer_review"
+              placeholder={`e.g. Is ${swimmer.name.split(' ')[0]} ready for the step up in load?`}
+              notesAboutOnly
+            />
+          </div>
+        </div>
+      )}
 
       {/* Edit Modal */}
       {showEditModal && editForm && (

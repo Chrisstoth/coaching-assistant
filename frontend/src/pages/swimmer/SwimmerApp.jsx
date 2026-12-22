@@ -9,6 +9,8 @@ import { Card, useMine } from './ui'
 import SwimmerHome from './SwimmerHome'
 import SwimmerSessions from './SwimmerSessions'
 import SwimmerLoadPage from './SwimmerLoadPage'
+import SwimmerTraining from './SwimmerTraining'
+import SwimmerRacing from './SwimmerRacing'
 import SwimmerTimes from './SwimmerTimes'
 import SwimmerPlan from './SwimmerPlan'
 import { GoalDetail, GoalsGuide, SwimmerGoals } from './SwimmerGoals'
@@ -148,7 +150,7 @@ export function Rules() {
         <h1 className="text-2xl font-extrabold text-pool-100">How this works</h1>
       </header>
       <Card title="What it's for">
-        <p className="text-sm text-pool-200 leading-relaxed">Your own training: your sessions, your load, your times, your season plan and your goals. Read-only, apart from goals you set yourself.</p>
+        <p className="text-sm text-pool-200 leading-relaxed">Your own training: your sessions, your load, your times, your season plan and your goals. Read-only, apart from your own goals and notes, and which sessions you usually come to.</p>
       </Card>
       <Card title="Talk face to face">
         <p className="text-sm text-pool-200 leading-relaxed">There are no messages here, either way. Your coach can&apos;t contact you through the app and you can&apos;t contact them. Anything you want to talk about, bring to a session.</p>
@@ -187,11 +189,10 @@ export function Rules() {
 
 const TABS = [
   ['/me', 'Home', true],
-  ['/me/sessions', 'Sessions'],
-  ['/me/load', 'Load'],
+  ['/me/training', 'Training'],
+  ['/me/racing', 'Racing'],
   ['/me/times', 'Times'],
   ['/me/plan', 'Plan'],
-  ['/me/goals', 'Goals'],
 ]
 
 function Shell() {
@@ -243,6 +244,8 @@ function Shell() {
       <main className="flex-1 px-4 pt-2 pb-28 space-y-4">
         <Routes>
           <Route index element={<SwimmerHome />} />
+          <Route path="training" element={<SwimmerTraining />} />
+          <Route path="racing" element={<SwimmerRacing />} />
           <Route path="sessions" element={<SwimmerSessions />} />
           <Route path="load" element={<SwimmerLoadPage />} />
           <Route path="times" element={<SwimmerTimes />} />
@@ -258,7 +261,7 @@ function Shell() {
       </main>
       {guide && <GuideOverlay needsParent={guide.needsParent} onDone={() => setGuide(null)} />}
       <nav aria-label="Swimmer sections" className="fixed bottom-0 inset-x-0 z-20 bg-pool-900 border-t border-pool-700">
-        <div className="max-w-lg mx-auto grid grid-cols-6 pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-lg mx-auto grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
           {TABS.map(([to, label, end]) => (
             <NavLink key={to} to={to} end={end}
               className={({ isActive }) => `py-3.5 text-center text-[11px] font-semibold border-t-[3px] ${isActive ? 'text-pool-100 border-accent-500' : 'text-pool-400 border-transparent'}`}>

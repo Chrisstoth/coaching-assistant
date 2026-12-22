@@ -36,6 +36,24 @@ def _migrate_season_blocks():
             conn.commit()
 
 
+def _migrate_swimmer_goals():
+    """A swimmer's own goals got a kind (training, racing, or a gala they're aiming at).
+    Here rather than in database.py: only the swimmer side and startup name its tables."""
+    from sqlalchemy import text, inspect as sa_inspect
+    from backend.database import engine
+
+    insp = sa_inspect(engine)
+    if "swimmer_own_goals" not in insp.get_table_names():
+        return
+    cols = {c["name"] for c in insp.get_columns("swimmer_own_goals")}
+    with engine.connect() as conn:
+        if "kind" not in cols:
+            conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN kind VARCHAR DEFAULT 'training'"))
+        if "meet_id" not in cols:
+            conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN meet_id INTEGER"))
+        conn.commit()
+
+
 def _migrate_sessions():
     """Add missing columns to sessions if they don't exist."""
     from sqlalchemy import text, inspect as sa_inspect
@@ -272,11 +290,23 @@ def _rezone_builder_sessions():
         logging.getLogger(__name__).exception("Re-counting Session Builder zones failed")
 
 
+def _fill_missing_courses():
+    """Swims at a gala with no pool length take the gala's (or one read from its name)."""
+    from backend.database import SessionLocal
+    from backend.services.target_times import fill_missing_courses
+    try:
+        with SessionLocal() as db:
+            fill_missing_courses(db)
+    except Exception:  # noqa: BLE001 - the app still starts; setting the gala's course fixes them
+        logging.getLogger(__name__).exception("Filling in pool lengths failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     _migrate_season_blocks()
     _migrate_sessions()
+    _migrate_swimmer_goals()
     _migrate_session_entries()
     _migrate_planning_cohorts()
     _migrate_threads()
@@ -289,6 +319,7 @@ async def lifespan(app: FastAPI):
     move_relays_out_on_startup()
     recanonicalise_events_on_startup()
     link_swims_to_meets_on_startup()
+    _fill_missing_courses()
     operation_worker = None
     if os.getenv("AI_OPERATION_WORKER_ENABLED", "true").lower() not in {"0", "false", "no"}:
         recover_interrupted_operations()
