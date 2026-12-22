@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import HelpLink from '../components/HelpLink'
 import { api } from '../api'
 import { mountBuilder } from '../notation/builderUi'
+import LaneWatchSetSheet from '../components/LaneWatchSetSheet'
 import VoiceInput from '../components/VoiceInput'
 import GroupSwimmers from '../components/GroupSwimmers'
 import RightNow from '../components/RightNow'
@@ -261,6 +262,7 @@ function Builder({ id }) {
   const [noteFor, setNoteFor] = useState(null)          // null, or { set_ref } while the note sheet is open
   const [noteGroups, setNoteGroups] = useState([])
   const [noteSwimmers, setNoteSwimmers] = useState(null)
+  const [exportFor, setExportFor] = useState(null)      // null, or { session, blockId, groupId } while sending a set to the stopwatch
   const noted = useRef(new Set())
   const flashTimer = useRef(null)
   const flash = text => { setNotice(text); clearTimeout(flashTimer.current); flashTimer.current = setTimeout(() => setNotice(''), 4000) }
@@ -398,6 +400,7 @@ function Builder({ id }) {
       onWho: gid => onWhoRef.current(gid),
       onView: v => setView(v),
       onPoolNote: ref => onPoolNoteRef.current(ref),
+      onExportSet: (blockId, groupId) => { const b = builderRef.current; if (b) setExportFor({ session: b.getSession(), blockId, groupId }) },
       copyNextWeek: async () => {
         try {
           const next = await api.copyBuilderSessionToNextWeek(payload.id)
@@ -462,6 +465,9 @@ function Builder({ id }) {
       {payload && noteFor && (
         <PoolNoteSheet sessionId={payload.id} swimmers={noteSwimmers || []} setGroups={noteGroups} presetSet={noteFor.set_ref}
           onSaved={noteSaved} onClose={() => setNoteFor(null)} />
+      )}
+      {payload && exportFor && (
+        <LaneWatchSetSheet session={exportFor.session} blockId={exportFor.blockId} groupId={exportFor.groupId} onClose={() => setExportFor(null)} />
       )}
       {payload && view !== 'pool' && payload.staff_notes?.length > 0 && (
         <details className="builder-gut py-2 bg-pool-900 border-b border-pool-800 text-xs">

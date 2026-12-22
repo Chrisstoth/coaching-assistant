@@ -88,6 +88,7 @@ let wakeLock = null;
 const S = () => cur.session;
 
 const ICON = {
+  watch: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="9.2" r="5.3"/><path d="M8 9.2V6.4M6.3 1.6h3.4M12.4 4.6l1.1-1.1"/></svg>',
   grip: '<svg viewBox="0 0 6 10" fill="currentColor"><circle cx="1.2" cy="1.2" r="1.1"/><circle cx="4.8" cy="1.2" r="1.1"/><circle cx="1.2" cy="5" r="1.1"/><circle cx="4.8" cy="5" r="1.1"/><circle cx="1.2" cy="8.8" r="1.1"/><circle cx="4.8" cy="8.8" r="1.1"/></svg>',
   mic: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.2 7.6a4.8 4.8 0 0 0 9.6 0M8 12.4v2.2"/></svg>',
   dots: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg>',
@@ -492,7 +493,7 @@ function renderPool(){
     `<div class="prun">` + s.blocks.map(b => {
       const st = statsOf(b.items), gn = s._group ? [] : blockGroupNames(all, b);
       if (b.kind === 'notes') return hasNoteText(b) ? `<section class="pblock pnotes"><div class="pbh"><h2>${esc(b.name || 'Notes')}</h2>${gn.length ? `<span class="pchips">${gn.map(x => `<span class="pchip">${esc(x)}</span>`).join('')}</span>` : ''}</div><div class="pnote">${esc(String(b.text).trim())}</div></section>` : '';
-      return `<section class="pblock${done[doneKey(b.id)] ? ' done' : ''}"><div class="pbh">${poolTick(b.id, b.name || 'Block')}<h2>${esc(b.name || 'Block')}</h2>${gn.length ? `<span class="pchips">${gn.map(n => `<span class="pchip">${esc(n)}</span>`).join('')}</span>` : ''}<span class="ptot">${fmtDist(st.dist)} m · ${timeText(st)}</span></div>${poolItems(b.items) || '<div class="pl"><span></span><span></span><span class="pd" style="color:var(--muted)">No sets yet</span></div>'}</section>`;
+      return `<section class="pblock${done[doneKey(b.id)] ? ' done' : ''}"><div class="pbh">${poolTick(b.id, b.name || 'Block')}<h2>${esc(b.name || 'Block')}</h2>${gn.length ? `<span class="pchips">${gn.map(n => `<span class="pchip">${esc(n)}</span>`).join('')}</span>` : ''}<span class="ptot">${fmtDist(st.dist)} m · ${timeText(st)}</span>${opts.onExportSet && (b.items || []).length ? `<button type="button" class="pwatch" data-watch="${esc(b.id)}" aria-label="Send ${esc(b.name || 'this block')} to the LaneWatch stopwatch" title="Send to LaneWatch stopwatch">${ICON.watch}</button>` : ''}</div>${poolItems(b.items) || '<div class="pl"><span></span><span></span><span class="pd" style="color:var(--muted)">No sets yet</span></div>'}</section>`;
     }).join('') + `</div>` +
     (Object.keys(done).some(k => k.startsWith(doneKey(''))) ? `<div class="pclear"><button type="button" class="btn quiet" data-done-clear>Clear ticks${s._group ? ' for ' + esc(s._group) : ''}</button></div>` : '');
   pinTabs();
@@ -721,7 +722,8 @@ function openMenu(btn, id){
       `<button data-op="up" ${vi <= 0 ? 'disabled' : ''}>Move ${what} up</button>` +
       `<button data-op="down" ${vi === vis.length - 1 ? 'disabled' : ''}>Move ${what} down</button>` +
       `<button data-op="bottom" ${vi === vis.length - 1 ? 'disabled' : ''}>Move ${what} to bottom</button>` +
-      `<button data-op="dup">Duplicate ${what}</button>` + (isN ? '' : `<button data-op="notes-after">Add notes below</button>`) + `<hr>` + fork + copies + `<button data-op="del" class="danger">Delete ${what}</button>`;
+      `<button data-op="dup">Duplicate ${what}</button>` + (isN ? '' : `<button data-op="notes-after">Add notes below</button>`) +
+      (!isN && opts.onExportSet ? `<button data-op="lanewatch">Send to LaneWatch stopwatch</button>` : '') + `<hr>` + fork + copies + `<button data-op="del" class="danger">Delete ${what}</button>`;
   } else {
     const prev = l.arr[l.index - 1];
     const canIn = prev && prev.t === 'round', canOut = l.parent && l.parent.t === 'round';
@@ -763,6 +765,7 @@ pop.addEventListener('click', e => {
   if (op === 'copyto') return opCopyTo(id, b.dataset.gid);
   if (op === 'notes-after') { pushUndo(); const nb = newNotes(curGroup ? [curGroup] : (l.node.groups || [])); l.arr.splice(l.index + 1, 0, nb); renderBlocks({ id: `f-${nb.id}-text` }); markDirty(); return; }
   if (op === 'fork') return opFork(id, curGroup);
+  if (op === 'lanewatch') { flushNow(); if (opts.onExportSet) opts.onExportSet(id, curGroup || null); return; }
 });
 // a talk goes in just before the set it explains, with its time picked ready to type over
 function addTalk(arr, index){
@@ -1321,6 +1324,12 @@ window.addEventListener('pagehide', flushNow);
     if (block) opts.onPoolNote({ block_id: block.id, line_id: id })
   }
   root.addEventListener('click', onPoolTap); listeners.push([root, 'click', onPoolTap, undefined])
+
+  const onWatchTap = e => {
+    const el = view === 'pool' && e.target.closest && e.target.closest('#pool [data-watch]'); if (!el || !root.contains(el) || !opts.onExportSet) return
+    flushNow(); opts.onExportSet(el.dataset.watch, curGroup || null)
+  }
+  root.addEventListener('click', onWatchTap); listeners.push([root, 'click', onWatchTap, undefined])
   if (opts.onPoolNote) root.classList.add('sb-notes')
 
   /* ---------- Jess's draft, added as new blocks ---------- */

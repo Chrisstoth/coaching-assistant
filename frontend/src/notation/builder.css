@@ -506,6 +506,9 @@
 .sb .ptick[aria-pressed="true"]{background:#0d9488;border-color:#14b8a6}
 .sb .ptick[aria-pressed="true"]::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
 .sb .pbh .ptick{align-self:center}
+.sb .pwatch{align-self:center;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);cursor:pointer}
+.sb .pwatch svg{width:100%;height:100%}
+.sb .pwatch:active{color:var(--ink)}
 .sb .prl .ptick{align-self:center}
 .sb .ppips{display:inline-flex;flex-wrap:wrap;gap:6px;align-self:center}
 .sb .ppip{min-width:36px;height:32px;padding:0 8px;border:2px solid var(--tick-line);border-radius:4px;background:transparent;color:var(--muted);font-family:var(--f-data);font-size:15px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
