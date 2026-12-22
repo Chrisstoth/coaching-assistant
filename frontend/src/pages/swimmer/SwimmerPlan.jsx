@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { me } from '../../swimmerApi'
 import { blockSpans, dateRange, km } from '../../swimmerView'
 import { Card, Loading, PageHead, useMine } from './ui'
+import { NoteButton, useNoteCounts } from './notes'
 
 const BLOCK_SHADES = ['#5b7fb5', '#2f6fde', '#b3261e', '#6b3fa0', '#0f766e', '#a16207']
 const PARTS = [['aer', 'Aerobic'], ['ana', 'Anaerobic · endurance'], ['spd', 'Anaerobic · speed']]
@@ -12,6 +13,8 @@ const pct = v => `${Math.round((v || 0) * 100)}%`
 export default function SwimmerPlan() {
   const { data, error } = useMine(() => me.plan())
   const [sel, setSel] = useState(null)
+  const [weekNotes, reloadWeeks] = useNoteCounts('week')
+  const [meetNotes, reloadMeets] = useNoteCounts('meet')
   useEffect(() => {
     if (!data?.available || sel !== null) return
     const today = new Date().toLocaleDateString('en-CA')
@@ -105,9 +108,16 @@ export default function SwimmerPlan() {
         <p className="text-sm text-pool-200">
           <b>You swam:</b> {w.swum_metres == null ? 'not yet' : w.swum_sessions ? `${w.swum_sessions} session${w.swum_sessions === 1 ? '' : 's'}, ${km(w.swum_metres)}` : 'nothing logged'}
         </p>
-        <p className="text-sm text-pool-400">
-          {meetsIn(w.i).length ? `Meet this week: ${meetsIn(w.i).map(m => `${m.name}, ${dateRange(m.date, m.date_to)}`).join('; ')}` : 'No meet this week'}
-        </p>
+        {meetsIn(w.i).length ? meetsIn(w.i).map(m => (
+          <div key={m.id} className="flex items-center justify-between gap-3">
+            <p className="text-sm text-pool-300">Meet this week: <b className="text-pool-100">{m.name}</b>, {dateRange(m.date, m.date_to)}</p>
+            <NoteButton kind="meet" refObj={{ meet_id: m.id }} count={meetNotes[`meet:${m.id}`]} onChange={reloadMeets} />
+          </div>
+        )) : <p className="text-sm text-pool-400">No meet this week</p>}
+        <div className="pt-1">
+          <NoteButton kind="week" refObj={{ date: w.week_start }} count={weekNotes[`week:${w.week_start}`]} onChange={reloadWeeks}
+            label="Note on this week" className="w-full" />
+        </div>
       </Card>
 
       {groups.map(([when, title, aside]) => {

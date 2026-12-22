@@ -1926,3 +1926,93 @@ class BorderLog(Base):
     text = Column(Text, nullable=False)
     reasons = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerGuideSeen(Base):
+    """A guide on the swimmer side that this sign-in has read and put away, so it
+    doesn't open again on another phone. `guide` carries a version: a rewritten
+    guide is shown once more."""
+    __tablename__ = "swimmer_guides_seen"
+
+    id = Column(Integer, primary_key=True, index=True)
+    access_id = Column(Integer, ForeignKey("swimmer_access.id", ondelete="CASCADE"), nullable=False, index=True)
+    guide = Column(String, nullable=False)
+    seen_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerSharing(Base):
+    """One sharing agreement: whether a kind of the swimmer's own writing (notes,
+    trackers) goes to their coach. It's on only when the swimmer, a parent (under
+    18s) and the coach have all agreed. Anyone stopping it clears every agreement."""
+    __tablename__ = "swimmer_sharing"
+    __table_args__ = (UniqueConstraint("swimmer_id", "kind", name="uq_swimmer_sharing_kind"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False)                         # notes / trackers
+    swimmer_at = Column(DateTime(timezone=True), nullable=True)
+    parent_at = Column(DateTime(timezone=True), nullable=True)
+    coach_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SwimmerSharingEvent(Base):
+    """Every turn on or off of a sharing agreement, for the welfare officer."""
+    __tablename__ = "swimmer_sharing_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False)
+    who = Column(String, nullable=False)                          # swimmer / parent / coach
+    action = Column(String, nullable=False)                       # on / off
+    at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerNote(Base):
+    """A swimmer's note on something in their view: a line of a session sheet, a
+    session, a race, a meet, a plan week or a day. The swimmer's own: it reaches the
+    coach only if a sharing agreement was on when it was written (shared_at)."""
+    __tablename__ = "swimmer_notes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    access_id = Column(Integer, nullable=True)
+    subject_kind = Column(String, nullable=False)                 # line / session / swim / meet / week / day
+    subject_key = Column(String, nullable=False, index=True)      # "swim:44", "line:12:<hash>", "week:2026-12-21"
+    subject_label = Column(String, nullable=False)                # what it's on, as the swimmer saw it
+    subject_context = Column(String, nullable=True)               # where that was: "Tue 15 Dec · 17:30 Aerobic"
+    subject_date = Column(Date, nullable=True)
+    match_key = Column(String, nullable=True, index=True)         # the same set or event elsewhere
+    text = Column(Text, nullable=True)
+    private = Column(Boolean, nullable=False, default=False)      # "just for me", even with sharing on
+    held = Column(Boolean, nullable=False, default=False)         # read like a message, so kept back
+    shared_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerTracker(Base):
+    """Something the swimmer chose to track: a time, a number, a 1-10 scale, yes/no or words."""
+    __tablename__ = "swimmer_trackers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False)                         # time / number / scale / yesno / words
+    unit = Column(String, nullable=True)
+    private = Column(Boolean, nullable=False, default=False)
+    archived = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerTrackerValue(Base):
+    """One value for a tracker, logged with a note (which says what it was on)."""
+    __tablename__ = "swimmer_tracker_values"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tracker_id = Column(Integer, ForeignKey("swimmer_trackers.id", ondelete="CASCADE"), nullable=False, index=True)
+    note_id = Column(Integer, ForeignKey("swimmer_notes.id", ondelete="CASCADE"), nullable=False, index=True)
+    swimmer_id = Column(Integer, nullable=False, index=True)
+    value_num = Column(Float, nullable=True)
+    value_text = Column(String, nullable=True)
+    shared_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

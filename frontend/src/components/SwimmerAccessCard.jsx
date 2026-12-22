@@ -89,6 +89,8 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
       {!state.pilot_on && <p className="text-xs text-pool-400">The swimmer side is switched off on the server.</p>}
       <button type="button" onClick={preview} className="desk-btn w-full">See what {firstName} sees</button>
 
+      <SharingPart swimmerId={swimmerId} firstName={firstName} state={state} onChange={load} onError={setError} />
+
       {state.own_goals.length > 0 && (
         <div className="space-y-2 pt-2 border-t border-pool-700">
           <p className="text-xs font-semibold uppercase tracking-wider text-pool-400">{firstName}&apos;s own goals · read only</p>
@@ -114,5 +116,68 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
         </div>
       )}
     </section>
+  )
+}
+
+const KIND_NAMES = { line: 'Set', session: 'Session', swim: 'Race', meet: 'Meet', week: 'Week', day: 'Day' }
+
+/** Sharing agreements: the swimmer turns one on, the coach accepts. Then what they
+ * shared, read-only. There's no reply: talk at a session. */
+function SharingPart({ swimmerId, firstName, state, onChange, onError }) {
+  const sharing = state.sharing || {}
+  const shared = state.shared || { notes: [], trackers: [] }
+  const anyAsked = Object.values(sharing).some(s => s.swimmer_at)
+  if (!anyAsked && !shared.notes.length && !shared.trackers.length) return null
+
+  const flip = async (kind, on) => {
+    const ask = on
+      ? `Accept ${firstName}'s ${kind}? You're agreeing to read what they share. You can't reply in the app: talk at a session.`
+      : `Stop ${firstName}'s ${kind} sharing? Nothing new comes through, and they'd have to turn it on again.`
+    if (!window.confirm(ask)) return
+    try {
+      await api.setSwimmerSharing(swimmerId, kind, on)
+      onChange()
+    } catch (err) { onError(err.message) }
+  }
+
+  return (
+    <div className="space-y-2 pt-2 border-t border-pool-700">
+      <p className="text-xs font-semibold uppercase tracking-wider text-pool-400">Shared with you</p>
+      {Object.entries(sharing).map(([kind, s]) => (s.swimmer_at || s.coach_at) && (
+        <div key={kind} className="flex items-center justify-between gap-3 text-sm">
+          <span className="text-pool-200">
+            {firstName}&apos;s {kind}: {s.active ? `on since ${when(s.coach_at)}` : s.needs_parent && !s.parent_at ? 'waiting for a parent' : 'asked you to accept'}
+          </span>
+          {s.active
+            ? <button type="button" onClick={() => flip(kind, false)} className="desk-btn desk-btn--sm px-3">Stop</button>
+            : !s.coach_at && <button type="button" onClick={() => flip(kind, true)} className="desk-btn desk-btn--sm desk-btn--primary px-3">Accept</button>}
+        </div>
+      ))}
+      {shared.notes.length > 0 && (
+        <ul className="space-y-2">
+          {shared.notes.map(n => (
+            <li key={n.id} className="text-sm">
+              <p className="text-xs text-pool-400">
+                {when(n.created_at)} · <b className="text-pool-300">{KIND_NAMES[n.kind] || 'Note'}</b> · {n.label}{n.context ? ` · ${n.context}` : ''}
+              </p>
+              {n.text && <p className="text-pool-100 whitespace-pre-line">{n.text}</p>}
+              {n.values.length > 0 && (
+                <p className="text-xs text-pool-300">{n.values.map(v => `${v.tracker} ${v.value}`).join(' · ')}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {shared.trackers.length > 0 && (
+        <div className="space-y-1">
+          {shared.trackers.map(t => (
+            <p key={t.id} className="text-sm text-pool-200">
+              <b>{t.name}</b>: {t.values.slice(-6).map(v => v.value).join(' → ')}
+            </p>
+          ))}
+        </div>
+      )}
+      <p className="text-[11px] text-pool-400">Read-only. You can&apos;t reply here: talk about it at a session.</p>
+    </div>
   )
 }

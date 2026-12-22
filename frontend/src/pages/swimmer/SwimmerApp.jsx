@@ -12,6 +12,7 @@ import SwimmerLoadPage from './SwimmerLoadPage'
 import SwimmerTimes from './SwimmerTimes'
 import SwimmerPlan from './SwimmerPlan'
 import { GoalDetail, GoalsGuide, SwimmerGoals } from './SwimmerGoals'
+import { GuideOverlay, SwimmerNotesPage, SwimmerSettings, SwimmerTrackersPage } from './notes'
 
 export default function SwimmerApp() {
   return (
@@ -202,6 +203,15 @@ function Shell() {
     if (status && !status.rules_accepted) navigate('/me/rules', { replace: true })
   }, [status, navigate])
 
+  // The notes and sharing guide, once, the first time they're in
+  const [guide, setGuide] = useState(null)
+  useEffect(() => {
+    if (!status?.rules_accepted || status.preview) return
+    me.settings().then(s => {
+      if (!s.guide_seen) setGuide({ needsParent: Object.values(s.sharing).some(x => x.needs_parent) })
+    }).catch(() => {})
+  }, [status])
+
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
 
   const preview = isPreview()
@@ -226,8 +236,8 @@ function Shell() {
       <header className="flex items-center justify-between px-4 pt-4 pb-2">
         <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">LaneWatch · Swimmer</span>
         <span className="flex shrink-0 items-center gap-3 text-xs whitespace-nowrap">
-          <NavLink to="/me/rules" className="inline-flex items-center justify-center text-pool-400 underline">Rules</NavLink>
-          {!preview && <button type="button" onClick={leave} className="inline-flex items-center justify-center text-pool-400 underline">Sign out</button>}
+          <NavLink to="/me/notes" className="inline-flex items-center justify-center text-pool-400 underline">Notes</NavLink>
+          <NavLink to="/me/settings" className="inline-flex items-center justify-center text-pool-400 underline">Settings</NavLink>
         </span>
       </header>
       <main className="flex-1 px-4 pt-2 pb-28 space-y-4">
@@ -240,9 +250,13 @@ function Shell() {
           <Route path="goals" element={<SwimmerGoals />} />
           <Route path="goals/guide" element={<GoalsGuide />} />
           <Route path="goals/:id" element={<GoalDetail />} />
+          <Route path="notes" element={<SwimmerNotesPage />} />
+          <Route path="trackers" element={<SwimmerTrackersPage />} />
+          <Route path="settings" element={<SwimmerSettings />} />
           <Route path="*" element={<Navigate to="/me" replace />} />
         </Routes>
       </main>
+      {guide && <GuideOverlay needsParent={guide.needsParent} onDone={() => setGuide(null)} />}
       <nav aria-label="Swimmer sections" className="fixed bottom-0 inset-x-0 z-20 bg-pool-900 border-t border-pool-700">
         <div className="max-w-lg mx-auto grid grid-cols-6 pb-[env(safe-area-inset-bottom)]">
           {TABS.map(([to, label, end]) => (

@@ -243,7 +243,7 @@ def load(weeks: int = 4, me: Me = Depends(ready), db: DBSession = Depends(get_db
 
 # ---------------------------------------------------------------- times and meets
 
-TIME_FIELDS = ("id", "event", "stroke", "course", "distance", "time_seconds", "date", "meet", "venue", "level", "round")
+TIME_FIELDS = ("id", "meet_id", "event", "stroke", "course", "distance", "time_seconds", "date", "meet", "venue", "level", "round")
 
 
 def _time_row(t: models.SwimTime) -> dict:

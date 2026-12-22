@@ -1,14 +1,17 @@
 """The coach's side of swimmer sign-ins: invite (18+ only in the pilot), revoke,
 and a read-only look at the goals the swimmer set for themselves."""
 from datetime import date, datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session as DBSession
 
 from backend import models
 from backend.auth_dep import preview_token
 from backend.database import get_db
 from backend.routers.me import own_goals
+from backend.services import swimmer_notes as notes
 from backend.services import swimmer_side as side
 
 router = APIRouter()
@@ -29,6 +32,63 @@ def _live(db: DBSession, swimmer_id: int) -> list:
 
 def _iso(value):
     return value.isoformat() if value else None
+
+
+def _status(a) -> str:
+    if a is None:
+        return "none"
+    if a.status == "locked":
+        return "locked"
+    return "signed_in" if a.pin_hash else "link"
+
+
+@router.get("")
+def squad(db: DBSession = Depends(get_db)):
+    """Every current swimmer who can have a sign-in, and where each one is up to,
+    plus those who would be old enough if their date of birth were filled in."""
+    today = date.today()
+    rows, no_dob = [], []
+    for sw in db.query(models.Swimmer).filter(models.Swimmer.active.is_(True)).order_by(models.Swimmer.name).all():
+        ok, _ = side.eligibility(sw, today)
+        live = _live(db, sw.id)
+        a = live[0] if live else None
+        if not ok and a is None:
+            if sw.dob is None and (sw.status or "active") in {"active", "injury", "sabbatical"}:
+                no_dob.append({"id": sw.id, "name": sw.name})
+            continue
+        sharing = notes.sharing_state(db, sw)
+        rows.append({
+            "id": sw.id, "name": sw.name, "age": side.age_on(sw.dob, today), "eligible": ok,
+            "status": _status(a), "created_at": _iso(a.created_at) if a else None,
+            "last_seen": _iso(a.last_seen) if a and a.pin_hash else None,
+            # Turned on by the swimmer, waiting for the coach to accept on their page
+            "sharing_waiting": [s["label"] for s in sharing.values() if s["swimmer_at"] and not s["coach_at"]],
+        })
+    return {"pilot_on": side.pilot_enabled(), "swimmers": rows, "no_dob": no_dob}
+
+
+class Many(BaseModel):
+    swimmer_ids: Optional[list[int]] = None
+
+
+@router.post("/invite-all")
+def invite_all(body: Many, db: DBSession = Depends(get_db)):
+    """Links for every eligible swimmer who hasn't got one (or only those picked).
+    Never replaces a link someone already has: that stays a one-at-a-time choice."""
+    if not side.pilot_enabled():
+        raise HTTPException(503, "The swimmer side is switched off on the server (SWIMMER_VIEW_PILOT).")
+    q = db.query(models.Swimmer).filter(models.Swimmer.active.is_(True))
+    if body.swimmer_ids is not None:
+        q = q.filter(models.Swimmer.id.in_(body.swimmer_ids))
+    made = []
+    for sw in q.order_by(models.Swimmer.name).all():
+        if not side.eligibility(sw)[0] or _live(db, sw.id):
+            continue
+        raw, hashed = side.new_invite()
+        db.add(models.SwimmerAccess(swimmer_id=sw.id, invite_hash=hashed))
+        made.append({"id": sw.id, "name": sw.name, "invite": raw})
+    db.commit()
+    return {"made": made}
 
 
 @router.get("/{swimmer_id}")
@@ -53,6 +113,9 @@ def access_state(swimmer_id: int, db: DBSession = Depends(get_db)):
         # What the swimmer set for themselves. Read-only here; anything held back as
         # reading like a message is left out.
         "own_goals": own_goals(db, swimmer_id, include_held=False),
+        # Sharing agreements, and what the swimmer chose to share while one was on.
+        "sharing": notes.sharing_state(db, sw),
+        "shared": notes.shared_with_coach(db, swimmer_id),
     }
 
 
@@ -80,6 +143,17 @@ def preview(swimmer_id: int, db: DBSession = Depends(get_db)):
     Lasts two hours; it can't change anything or see goal text held back."""
     _swimmer(db, swimmer_id)
     return {"token": preview_token(swimmer_id)}
+
+
+class Switch(BaseModel):
+    on: bool
+
+
+@router.post("/{swimmer_id}/sharing/{kind}")
+def sharing(swimmer_id: int, kind: str, body: Switch, db: DBSession = Depends(get_db)):
+    """The coach accepts what the swimmer turned on (and, for under-18s, a parent
+    agreed to), or stops it. Stopping needs everyone to agree again to restart."""
+    return {"sharing": notes.set_sharing(db, _swimmer(db, swimmer_id), kind, "coach", body.on)}
 
 
 @router.post("/{swimmer_id}/revoke")

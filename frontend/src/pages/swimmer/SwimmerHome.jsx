@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { me } from '../../swimmerApi'
 import { LOAD_ZONES, dateRange, dayLabel, formatTime, km } from '../../swimmerView'
 import { Card, Loading, TalkToYourCoach, useMine } from './ui'
+import { NoteButton } from './notes'
 
 export default function SwimmerHome() {
   const { data, error } = useMine(() => me.home())
@@ -60,8 +61,18 @@ export default function SwimmerHome() {
               ))}
             </div>
           ) : <p className="text-sm text-pool-400">No results yet.</p>}
+          {last && <p className="text-xs font-semibold text-accent-400">Notes on each race in Times →</p>}
         </Card>
       </Link>
+
+      <Card title="Notes and trackers">
+        <p className="text-sm text-pool-300">Write a note on any set, race, week or day, and track whatever you want to follow.</p>
+        <div className="flex gap-2">
+          <NoteButton kind="day" refObj={{ date: new Date().toLocaleDateString('en-CA') }} label="Note on today" className="flex-1" />
+          <Link to="/me/notes" className="desk-btn desk-btn--sm px-3 flex-1">My notes</Link>
+          <Link to="/me/trackers" className="desk-btn desk-btn--sm px-3 flex-1">Trackers</Link>
+        </div>
+      </Card>
 
       {ahead.map(m => (
         <Card key={m.id} title="Coming up" aside={dateRange(m.date, m.date_to)}>

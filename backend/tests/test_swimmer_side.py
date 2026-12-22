@@ -126,6 +126,29 @@ class SwimmerSideTests(unittest.TestCase):
         state = self.http.get(f"/swimmer-access/{self.young}", headers=self.coach).json()
         self.assertFalse(state["eligible"])
 
+    def test_links_for_the_whole_pilot_each_open_their_own_swimmer(self):
+        with SessionLocal() as db:
+            other = models.Swimmer(name="Jo Second", squad="Test Squad", active=True,
+                                   dob=TODAY.replace(year=TODAY.year - 25))
+            db.add(other)
+            db.commit()
+            other_id = other.id
+        squad = self.http.get("/swimmer-access", headers=self.coach).json()
+        self.assertEqual({r["id"] for r in squad["swimmers"]}, {self.adult, other_id})   # under-18s left out
+        self.assertEqual([s["id"] for s in squad["no_dob"]], [self.nodob])
+        made = self.http.post("/swimmer-access/invite-all", json={}, headers=self.coach).json()["made"]
+        self.assertEqual({m["id"] for m in made}, {self.adult, other_id})
+        # Nobody who has a link is changed by a second go
+        self.assertEqual(self.http.post("/swimmer-access/invite-all", json={}, headers=self.coach).json()["made"], [])
+        for m in made:
+            self.http.post("/me/sign-in", json={"invite": m["invite"], "pin": "4826"})
+            r = self.http.post("/me/sign-in", json={"invite": m["invite"], "pin": "4826", "confirm": "4826"})
+            h = {"Authorization": f"Bearer {r.json()['token']}"}
+            self.http.post("/me/rules/accept", json={"version": side.RULES_VERSION}, headers=h)
+            self.assertEqual(self.http.get("/me/home", headers=h).json()["first_name"], m["name"].split()[0])
+        squad = self.http.get("/swimmer-access", headers=self.coach).json()
+        self.assertEqual({r["status"] for r in squad["swimmers"]}, {"signed_in"})
+
     def test_switched_off_means_no_invites_and_no_sign_ins(self):
         invite, h = self.signed_in()
         with mock.patch.dict(os.environ, {"SWIMMER_VIEW_PILOT": ""}):
@@ -224,6 +247,140 @@ class SwimmerSideTests(unittest.TestCase):
             young = self.http.post(f"/swimmer-access/{self.young}/preview", headers=self.coach).json()["token"]
             self.assertEqual(self.http.get("/me/home", headers={"Authorization": f"Bearer {young}"}).status_code, 200)
 
+    def test_the_guide_shows_until_put_away(self):
+        _, h = self.signed_in()
+        self.assertFalse(self.http.get("/me/settings", headers=h).json()["guide_seen"])
+        token = self.http.post(f"/swimmer-access/{self.adult}/preview", headers=self.coach).json()["token"]
+        p = {"Authorization": f"Bearer {token}"}
+        self.http.post("/me/guide/seen", headers=p)                         # the coach looking doesn't count
+        self.assertFalse(self.http.get("/me/settings", headers=h).json()["guide_seen"])
+        self.http.post("/me/guide/seen", headers=h)
+        s = self.http.get("/me/settings", headers=h).json()
+        self.assertTrue(s["guide_seen"])
+        self.assertEqual({k: v["active"] for k, v in s["sharing"].items()}, {"notes": False, "trackers": False})   # off by default
+
+    def test_notes_go_on_anything_and_stay_private(self):
+        _, h = self.signed_in()
+        with SessionLocal() as db:
+            meet = models.Meet(name="Winter Open", date=TODAY + timedelta(days=20))
+            again = models.Session(date=TODAY - timedelta(days=1), squad="Test Squad", title="Aerobic again", status="completed")
+            db.add_all([meet, again])
+            db.commit()
+            meet_id, again_id = meet.id, again.id
+            swim = db.query(models.SwimTime).filter_by(swimmer_id=self.adult, time_seconds=59.4).one().id
+            other = db.query(models.SwimTime).filter_by(swimmer_id=self.adult, time_seconds=60.1).one().id
+        post = lambda body: self.http.post("/me/notes", json=body, headers=h)
+        for body in ({"kind": "line", "ref": {"session_id": self.past, "text": "8 × 100 @ 1:30"}, "text": "held 1:12s"},
+                     {"kind": "line", "ref": {"session_id": again_id, "text": "8  x  100 @ 1:30".replace("x", "×")}, "text": "held 1:10s"},
+                     {"kind": "session", "ref": {"session_id": self.past}, "text": "tired"},
+                     {"kind": "swim", "ref": {"swim_id": swim}, "text": "went out too fast"},
+                     {"kind": "swim", "ref": {"swim_id": other}, "text": "flat"},
+                     {"kind": "meet", "ref": {"meet_id": meet_id}, "text": "nervous"},
+                     {"kind": "week", "ref": {"date": str(TODAY)}, "text": "big week"},
+                     {"kind": "day", "ref": {"date": str(TODAY)}, "text": "slept badly"}):
+            r = post(body)
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertFalse(r.json()["note"]["shared"])
+        self.assertEqual(post({"kind": "session", "ref": {"session_id": self.ahead_draft}, "text": "x"}).status_code, 404)  # not Ready
+        self.assertEqual(post({"kind": "session", "ref": {"session_id": self.past}}).status_code, 422)                       # empty
+        on_session = self.http.get(f"/me/notes?session={self.past}", headers=h).json()["notes"]
+        self.assertEqual(sorted(n["kind"] for n in on_session), ["line", "session"])
+        line = next(n for n in on_session if n["kind"] == "line")
+        described = self.http.post("/me/notes/subject", json={"kind": "line", "ref": {"session_id": self.past, "text": "8 × 100 @ 1:30"}},
+                                   headers=h).json()
+        alike = self.http.get("/me/notes", params={"key": line["key"], "match": described["match"]}, headers=h).json()
+        self.assertEqual([n["text"] for n in alike["alike"]], ["held 1:10s"])       # the same set another day
+        race = self.http.get("/me/notes", params={"kind": "swim"}, headers=h).json()["notes"]
+        self.assertEqual(len(race), 2)
+        self.assertEqual(self.http.get(f"/swimmer-access/{self.adult}", headers=self.coach).json()["shared"]["notes"], [])
+
+    def test_sharing_needs_both_and_stops_new_notes_only(self):
+        _, h = self.signed_in()
+        note = lambda text, **kw: self.http.post("/me/notes", json={"kind": "session", "ref": {"session_id": self.past},
+                                                                    "text": text, **kw}, headers=h).json()
+        self.assertEqual(self.http.post(f"/swimmer-access/{self.adult}/sharing/notes", json={"on": True},
+                                        headers=self.coach).status_code, 409)             # the swimmer starts it
+        state = self.http.post("/me/sharing/notes", json={"on": True}, headers=h).json()["sharing"]["notes"]
+        self.assertFalse(state["active"])                                                # waiting for the coach
+        note("before the coach agreed")
+        state = self.http.post(f"/swimmer-access/{self.adult}/sharing/notes", json={"on": True}, headers=self.coach).json()
+        self.assertTrue(state["sharing"]["notes"]["active"])
+        shared = note("shoulder sore on fly")
+        self.assertTrue(shared["note"]["shared"])
+        self.assertFalse(note("just mine", private=True)["note"]["shared"])
+        held = note("text me on 07700 900123")
+        self.assertTrue(held["held_because"])
+        self.assertFalse(held["note"]["shared"])
+        self.http.post("/me/sharing/notes", json={"on": False}, headers=h)               # the swimmer stops it
+        note("after it stopped")
+        self.http.delete(f"/me/notes/{shared['note']['id']}", headers=h)
+        coach = self.http.get(f"/swimmer-access/{self.adult}", headers=self.coach).json()
+        self.assertEqual([n["text"] for n in coach["shared"]["notes"]], ["shoulder sore on fly"])   # kept, even deleted
+        self.assertFalse(coach["sharing"]["notes"]["active"])
+        self.assertIsNone(coach["sharing"]["notes"]["coach_at"])                          # everyone agrees again to restart
+        mine = [n["text"] for n in self.http.get("/me/notes", headers=h).json()["notes"]]
+        self.assertNotIn("shoulder sore on fly", mine)
+        with SessionLocal() as db:
+            self.assertEqual(db.query(models.SwimmerSharingEvent).count(), 3)
+            self.assertEqual(db.query(models.BorderLog).filter_by(where="note").count(), 1)
+
+    def test_trackers_and_what_the_coach_sees_of_them(self):
+        _, h = self.signed_in()
+        first = self.http.get("/me/trackers", headers=h).json()
+        self.assertEqual([p["name"] for p in first["presets"]], ["Times held", "Effort", "Strokes per length"])
+        made = {}
+        for name, kind in (("Times held", "time"), ("Effort", "scale"), ("Shoulder ok", "yesno"), ("Feel", "words")):
+            r = self.http.post("/me/trackers", json={"name": name, "kind": kind}, headers=h)
+            self.assertEqual(r.status_code, 200, r.text)
+            made[name] = r.json()["tracker"]["id"]
+        self.assertEqual(self.http.post("/me/trackers", json={"name": "effort", "kind": "scale"}, headers=h).status_code, 409)
+        self.assertEqual(self.http.post("/me/trackers", json={"name": "snap me", "kind": "words"}, headers=h).status_code, 422)
+        self.http.patch(f"/me/trackers/{made['Shoulder ok']}", json={"private": True}, headers=h)
+        log = lambda values, text=None: self.http.post("/me/notes", json={
+            "kind": "line", "ref": {"session_id": self.past, "text": "8 × 100 @ 1:30"}, "text": text,
+            "values": [{"tracker_id": made[k], "value": v} for k, v in values.items()]}, headers=h)
+        self.assertEqual(log({"Effort": 11}).status_code, 422)
+        self.assertEqual(log({"Times held": "soon"}).status_code, 422)
+        self.assertEqual(log({"Times held": "1:12.5", "Effort": 8}).status_code, 200)       # before sharing
+        self.http.post("/me/sharing/trackers", json={"on": True}, headers=h)
+        self.http.post(f"/swimmer-access/{self.adult}/sharing/trackers", json={"on": True}, headers=self.coach)
+        r = log({"Times held": "71.9", "Effort": "7", "Shoulder ok": "no", "Feel": "smooth"}, text="words stay mine")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual({v["tracker"]: v["value"] for v in r.json()["note"]["values"]},
+                         {"Times held": "1:11.90", "Effort": "7/10", "Shoulder ok": "no", "Feel": "smooth"})
+        mine = {t["name"]: [v["value"] for v in t["values"]] for t in self.http.get("/me/trackers", headers=h).json()["trackers"]}
+        self.assertEqual(mine["Times held"], ["1:12.50", "1:11.90"])
+        shared = self.http.get(f"/swimmer-access/{self.adult}", headers=self.coach).json()["shared"]
+        self.assertEqual({t["name"]: [v["value"] for v in t["values"]] for t in shared["trackers"]},
+                         {"Times held": ["1:11.90"], "Effort": ["7/10"], "Feel": ["smooth"]})    # not the private one
+        self.assertEqual([n["text"] for n in shared["notes"]], [None])                           # notes sharing is off
+        self.assertNotIn("words stay mine", str(shared))
+
+    def test_under_18s_need_a_parent_too(self):
+        from backend.services import swimmer_notes as notes
+        with SessionLocal() as db:
+            young = db.get(models.Swimmer, self.young)
+            notes.set_sharing(db, young, "notes", "swimmer", True)
+            state = notes.set_sharing(db, young, "notes", "coach", True)
+            self.assertTrue(state["notes"]["needs_parent"])
+            self.assertFalse(state["notes"]["active"])
+            self.assertTrue(notes.set_sharing(db, young, "notes", "parent", True)["notes"]["active"])
+
+    def test_the_preview_cannot_write_notes(self):
+        _, h = self.signed_in()
+        self.http.post("/me/notes", json={"kind": "day", "ref": {"date": str(TODAY)}, "text": "text me 07700 900123"}, headers=h)
+        token = self.http.post(f"/swimmer-access/{self.adult}/preview", headers=self.coach).json()["token"]
+        p = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.http.post("/me/notes", json={"kind": "day", "ref": {"date": str(TODAY)}, "text": "x"}, headers=p).status_code, 403)
+        self.assertEqual(self.http.post("/me/sharing/notes", json={"on": True}, headers=p).status_code, 403)
+        self.assertEqual(self.http.post("/me/trackers", json={"name": "x", "kind": "number"}, headers=p).status_code, 403)
+        self.assertEqual(self.http.get("/me/notes", headers=p).json()["notes"], [])     # private: not for the coach
+        self.http.post("/me/sharing/notes", json={"on": True}, headers=h)
+        self.http.post(f"/swimmer-access/{self.adult}/sharing/notes", json={"on": True}, headers=self.coach)
+        self.http.post("/me/notes", json={"kind": "day", "ref": {"date": str(TODAY)}, "text": "shared one"}, headers=h)
+        self.assertEqual([n["text"] for n in self.http.get("/me/notes", headers=p).json()["notes"]], ["shared one"])
+        self.assertEqual(self.http.get("/me/trackers", headers=p).json()["trackers"], [])
+
     def test_goals_two_lists_and_updates(self):
         _, h = self.signed_in()
         g = self.http.get("/me/goals", headers=h).json()
@@ -287,9 +444,12 @@ class SwimmerSideTests(unittest.TestCase):
 class NothingCoachSideReadsTheSwimmerSide(unittest.TestCase):
     """The coach's staff (the AI workers) never read what swimmers write."""
 
-    ALLOWED = {"models.py", "routers/me.py", "routers/swimmer_access.py", "services/swimmer_side.py"}
+    ALLOWED = {"models.py", "routers/me.py", "routers/me_notes.py", "routers/swimmer_access.py",
+               "services/swimmer_side.py", "services/swimmer_notes.py"}
     NAMES = re.compile(r"\b(SwimmerAccess|SwimmerRulesAcceptance|SwimmerOwnGoal|SwimmerGoalUpdate|BorderLog|"
-                       r"swimmer_own_goals|swimmer_goal_updates|border_log|swimmer_access)\b")
+                       r"SwimmerGuideSeen|SwimmerSharing|SwimmerSharingEvent|SwimmerNote|SwimmerTracker|SwimmerTrackerValue|"
+                       r"swimmer_own_goals|swimmer_goal_updates|border_log|swimmer_access|swimmer_guides_seen|"
+                       r"swimmer_sharing|swimmer_sharing_events|swimmer_notes|swimmer_trackers|swimmer_tracker_values)\b")
 
     def test_only_the_swimmer_side_touches_its_tables(self):
         root = Path(__file__).resolve().parents[1]

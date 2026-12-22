@@ -293,28 +293,65 @@ away, shows in that swimmer's view once it's marked Ready.
   for each group. The aims (the coach's intent) and notes blocks are left off.
   Block names come through as headings, so a name like "Pull 400" is never read
   as a set.
+- **Sign-ins for the whole pilot:** a Sign-ins tab on the Squad page lists
+  every current swimmer aged 18 or over and where they are up to. One button
+  makes a link for everyone who has none yet. Each link still belongs to its
+  own swimmer, and nobody who already has a link is changed. Current swimmers
+  with no date of birth are listed so it can be added. New links are shown
+  once, with the reminder never to post them to a group.
 - **Coach preview:** "See what {name} sees" on the coach's card opens that
   swimmer's side in a new tab, read-only, for two hours. It works for any
   swimmer, before the pilot switch is on, and with no rules step. It can't add
   or change goals, and held text stays hidden. The token is kept for that tab
   only, so it never replaces a swimmer's sign-in on a shared phone.
+- **Notes, trackers and sharing (built 2026-12-22):**
+  - **Where notes go:** on a sheet line (tap it on the sheet), a session, a
+    race and a meet (Times), a plan week and its meets, a load day, or today
+    (Home). Goal updates stay as they were.
+  - **When a note is shared:** a note is marked as shared at the moment it's
+    written. It's shared only if the agreement is on, it isn't "just for me",
+    and it passed the message check. Private notes aren't checked or logged.
+  - **Deleting:** removes the note for the swimmer. One that was already
+    shared stays on the coach's card.
+  - **Coach preview:** shows only what was shared, never private notes.
+  - **Tables:** `swimmer_notes`, `swimmer_trackers`, `swimmer_tracker_values`,
+    `swimmer_sharing` (plus `swimmer_sharing_events` for the welfare officer)
+    and `swimmer_guides_seen`.
+  - **Code:** backend/routers/me_notes.py, backend/services/swimmer_notes.py
+    and frontend/src/pages/swimmer/notes.jsx.
 - **Code:** backend/routers/me.py, backend/routers/swimmer_access.py,
   backend/services/swimmer_side.py; frontend/src/pages/swimmer/, swimmerApi.js,
   swimmerView.js, components/SwimmerAccessCard.jsx. A test fails if anything
   else in the backend reads the swimmer-side tables.
 
-## Notes on the sheet and trackers (agreed 2026-12-22)
+## Notes and trackers, across the whole swimmer view (agreed 2026-12-22)
 
-- **Notes on a line or block.** A swimmer taps a line or a block of their sheet
-  and adds a note. With no sharing agreement, notes are the swimmer's alone.
-  Shared notes show read-only on the coach's swimmer page, after the message
-  check, like goal updates. The coach can't reply.
+- **A note can go on anything the swimmer sees.** Examples:
+  - a line or block of a session sheet
+  - a whole session
+  - a race (one swim: "went out too fast, died on the last 15", splits, how
+    the start and turns felt)
+  - a meet
+  - a week of the season plan
+  - a day of their load
+  - one of their goals
+
+  Each note records what it's attached to, so it shows in that place and also
+  in one list of all their notes. Goal updates are this same kind of note,
+  attached to a goal.
+- **One sharing rule for every note** (see Sharing agreements below). With no
+  agreement, notes are the swimmer's alone. Shared notes show read-only on the
+  coach's swimmer page, next to the thing they're about (the race, the session,
+  the week), after the message check. The coach can't reply.
 - **Trackers are the swimmer's own.** Each swimmer tracks whatever they want.
   They make a tracker with a name and a kind: a time, a number, a 1–10 scale,
   yes/no, or words. Times held, effort (1–10) and strokes per length come ready
-  to use. A note on a line can log a value for any tracker, and each tracker
-  has its own chart. Notes on the same set in other weeks (matched by reps,
-  distance, send-off and zone) show side by side.
+  to use. Any note, wherever it is, can log a value for any tracker, and each
+  tracker has its own chart. Race trackers work the same way: underwater kicks
+  off the start, breaths on the last 25, or how a race felt (1–10) for a
+  particular event. Notes on the same set in other weeks (matched by reps,
+  distance, send-off and zone) show side by side, and so do notes on the same
+  event at different meets.
 - **AI comes later, and it's the swimmer's own.** The pilot has no AI, so it
   tracks the numbers the swimmer logs. From step 6, the swimmer's own worker
   (opt-in, paid from their credit) reads their notes, suggests trackers ("you've
@@ -341,6 +378,18 @@ what was agreed for any swimmer.
 - **Anyone can stop it, straight away:** the swimmer, the parent or the coach.
   Anything already shared stays with the coach, since they may have acted on
   it. Nothing new is shared.
+- **Off by default.** Nothing is shared until the swimmer turns it on (and, for
+  under-18s, the parent consents) and the coach accepts.
+- **A guide on first opening.** The first time a swimmer opens the app after
+  signing in, a short guide explains notes, trackers and sharing: what the
+  coach would see, that it's off unless they turn it on, and that they can stop
+  it at any time. Dismissing it is saved on the server against their sign-in,
+  so it doesn't come back on another phone or after clearing the browser. A
+  coach preview never marks it as seen. Parents get the same guide in their
+  own login.
+- **Settings.** The swimmer side gets a Settings page: the sharing switches and
+  who has agreed, the guide (always there to read again), the rules, and sign
+  out.
 - **A single note can stay private.** With sharing on, notes go to the coach by
   default. The swimmer can mark any one "just for me".
 - **Pilot:** 18+ only, so the swimmer and the coach agree. The parent part comes

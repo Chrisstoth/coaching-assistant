@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { me } from '../../swimmerApi'
 import { LOAD_ZONES, dayBars, dayLabel, km } from '../../swimmerView'
 import { Card, Chips, Loading, PageHead, useMine } from './ui'
+import { NoteButton, useNoteCounts } from './notes'
 
 const HEIGHT = 170
 
@@ -21,6 +22,7 @@ export default function SwimmerLoadPage() {
   const { data, error } = useMine(() => me.load(Number(weeks)), [weeks])
   const days = useMemo(() => dayBars(data?.weeks), [data])
   const [picked, setPicked] = useState(null)
+  const [dayNotes, reloadDays] = useNoteCounts('day')
 
   if (!data) return <Loading error={error} />
   const total = data.weeks.reduce((sum, w) => sum + (w.metres || 0), 0)
@@ -78,6 +80,10 @@ export default function SwimmerLoadPage() {
             </div>
           ))}
           {!day.metres && <p className="text-sm text-pool-400">Nothing swum this day.</p>}
+          <div className="pt-1">
+            <NoteButton kind="day" refObj={{ date: day.date }} count={dayNotes[`day:${day.date}`]} onChange={reloadDays}
+              label="Note on this day" className="w-full" />
+          </div>
         </Card>
       )}
     </>

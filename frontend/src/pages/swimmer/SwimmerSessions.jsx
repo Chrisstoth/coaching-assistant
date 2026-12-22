@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { me } from '../../swimmerApi'
+import { isPreview, me } from '../../swimmerApi'
 import { buildSessionPrintHtml, DEFAULT_PRESENTATION, normalisePresentation, openSessionPrint } from '../../sessionPresentation'
 import { dayLabel, sheetFor } from '../../swimmerView'
 import { Card, Chips, Loading, PageHead, useMine } from './ui'
+import { NoteButton, NoteItem, NoteSheet } from './notes'
+
+const norm = text => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** A sheet row's words, as one line: "3 × 75 as [10-16] @ 1:45". */
+const rowText = li => [...li.children].map(c => c.textContent.trim()).filter(Boolean).join(' ') || li.textContent.trim()
 
 const todayIso = () => new Date().toLocaleDateString('en-CA')
 
@@ -39,6 +45,9 @@ export default function SwimmerSessions() {
       {data.sessions.map(s => (
         <SessionSheet key={s.id} session={s} settings={settings} onlyGroup={which === 'mine' ? s.my_group : null} />
       ))}
+      {data.sessions.length > 0 && !isPreview() && (
+        <p className="px-1 text-xs text-pool-400">Tap any line on the sheet to write a note on it.</p>
+      )}
       <p className="px-1 text-xs text-pool-400">You see every group&apos;s session for the day, so everyone knows what&apos;s on. The coach&apos;s own notes and notes about other swimmers are left off.</p>
     </>
   )
@@ -47,13 +56,34 @@ export default function SwimmerSessions() {
 function SessionSheet({ session, settings, onlyGroup }) {
   const frame = useRef(null)
   const [height, setHeight] = useState(600)
+  const [notes, setNotes] = useState([])
+  const [line, setLine] = useState(null)
   const shown = useMemo(() => sheetFor(session, onlyGroup), [session, onlyGroup])
   const html = useMemo(
     () => buildSessionPrintHtml({ session: shown, settings, autoPrint: false })
-      .replace('</head>', '<style>.screen-actions{display:none}body{width:auto;min-height:0;margin:0;padding:12px}</style></head>'),
+      .replace('</head>', '<style>.screen-actions{display:none}body{width:auto;min-height:0;margin:0;padding:12px}'
+        + '.set-row.tap{cursor:pointer}.set-row.tap:active{background:#e8eefc}.set-row.has-note{background:#fff3e0}</style></head>'),
     [shown, settings],
   )
   useEffect(() => { setHeight(600) }, [html])
+
+  const loadNotes = useCallback(() => me.notes({ session: session.id }).then(r => setNotes(r.notes)).catch(() => {}), [session.id])
+  useEffect(() => { loadNotes() }, [loadNotes])
+
+  // Lines with notes are tinted; tapping a line opens its notes
+  const noted = useMemo(() => new Set(notes.filter(n => n.kind === 'line').map(n => norm(n.label))), [notes])
+  const wire = useCallback(() => {
+    const doc = frame.current?.contentDocument
+    if (!doc) return
+    doc.querySelectorAll('li.set-row:not(.is-columns)').forEach(li => {
+      const text = rowText(li)
+      if (!text || li.classList.contains('empty')) return
+      li.classList.add('tap')
+      li.classList.toggle('has-note', noted.has(norm(text)))
+      li.onclick = () => setLine(text)
+    })
+  }, [noted])
+  useEffect(() => { wire() }, [wire])
 
   const fit = () => {
     const measure = () => {
@@ -61,8 +91,10 @@ function SessionSheet({ session, settings, onlyGroup }) {
       if (doc?.body) setHeight(doc.body.scrollHeight + 8)
     }
     measure()
+    wire()
     setTimeout(measure, 400)   // again once the sheet's fonts are in
   }
+  const sessionNotes = notes.filter(n => n.kind === 'session')
 
   return (
     <section className="space-y-2">
@@ -77,9 +109,26 @@ function SessionSheet({ session, settings, onlyGroup }) {
       </div>
       <iframe ref={frame} title={`Session sheet ${session.title || ''}`} srcDoc={html} onLoad={fit}
         className="w-full bg-white border border-pool-700" style={{ height }} />
-      <button type="button" onClick={() => openSessionPrint({ session: shown, settings, autoPrint: true })} className="desk-btn w-full">
-        Open as PDF
-      </button>
+      {notes.length > 0 && (
+        <Card title="Your notes on this session" aside={`${notes.length}`}>
+          {notes.map(n => (
+            <div key={n.id}>
+              {n.kind === 'line' && <p className="pt-1 text-xs font-semibold text-pool-300">{n.label}</p>}
+              <NoteItem note={n} onDeleted={loadNotes} />
+            </div>
+          ))}
+        </Card>
+      )}
+      <div className="flex gap-2">
+        <NoteButton kind="session" refObj={{ session_id: session.id }} count={sessionNotes.length} onChange={loadNotes}
+          label="Note on the session" className="flex-1" />
+        <button type="button" onClick={() => openSessionPrint({ session: shown, settings, autoPrint: true })} className="desk-btn flex-1">
+          Open as PDF
+        </button>
+      </div>
+      {line && (
+        <NoteSheet kind="line" refObj={{ session_id: session.id, text: line }} onClose={() => setLine(null)} onChange={loadNotes} />
+      )}
     </section>
   )
 }

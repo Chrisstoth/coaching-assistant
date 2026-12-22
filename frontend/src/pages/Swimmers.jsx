@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import SquadGroups from '../components/SquadGroups'
 import SquadLoad from '../components/SquadLoad'
+import SquadSignIns from '../components/SquadSignIns'
 import TargetTimes from '../components/TargetTimes'
 
 function profileStatusFor(swimmer) {
@@ -25,7 +26,7 @@ export default function Swimmers() {
   const [showNoProfile, setShowNoProfile] = useState(false)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const view = ['groups', 'targets', 'distance'].includes(params.get('view')) ? params.get('view') : 'swimmers'
+  const view = ['groups', 'targets', 'distance', 'signins'].includes(params.get('view')) ? params.get('view') : 'swimmers'
   const setView = (next) => setParams(next === 'swimmers' ? {} : { view: next }, { replace: true })
 
   useEffect(() => {
@@ -89,7 +90,7 @@ export default function Swimmers() {
       </div>
 
       <div className="flex bg-pool-800 rounded-xl p-1 text-sm" role="tablist">
-        {[['swimmers', 'Swimmers'], ['groups', 'Groups'], ['targets', 'Targets'], ['distance', 'Distance']].map(([key, label]) => (
+        {[['swimmers', 'Swimmers'], ['groups', 'Groups'], ['targets', 'Targets'], ['distance', 'Distance'], ['signins', 'Sign-ins']].map(([key, label]) => (
           <button key={key} role="tab" aria-selected={view === key} onClick={() => { clearSelect(); setView(key) }}
             className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
               view === key ? 'bg-pool-600 text-pool-100' : 'text-pool-400'}`}>
@@ -98,7 +99,7 @@ export default function Swimmers() {
         ))}
       </div>
 
-      {view === 'distance' ? <SquadLoad /> : view === 'targets' ? <TargetTimes /> : view === 'groups' ? (<>
+      {view === 'signins' ? <SquadSignIns /> : view === 'distance' ? <SquadLoad /> : view === 'targets' ? <TargetTimes /> : view === 'groups' ? (<>
         <Link to="/season" className="block mb-3 rounded-xl border border-accent-600/40 bg-accent-600/10 px-4 py-3">
           <p className="text-sm font-semibold text-pool-100">Groups are set in the Season Planner ›</p>
           <p className="text-xs text-pool-400 mt-0.5">Add swimmers, change groups or move someone from a set week on its Squad tab. This list follows it, so changes made here are replaced the next time the plan is saved.</p>
