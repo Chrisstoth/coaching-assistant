@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import LinkQr from './LinkQr'
 
 const when = iso => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null)
 const linkFor = code => `${window.location.origin}/me/join#${code}`
@@ -14,6 +15,7 @@ const STATUS = {
 
 function NewLink({ row }) {
   const [copied, setCopied] = useState(false)
+  const [qr, setQr] = useState(false)
   const url = linkFor(row.invite)
   const copy = () => navigator.clipboard?.writeText(url).then(() => setCopied(true))
   return (
@@ -23,7 +25,9 @@ function NewLink({ row }) {
         <input readOnly value={url} onFocus={e => e.target.select()}
           className="flex-1 min-w-0 bg-pool-800 border border-pool-600 rounded-md px-2 py-2 text-xs text-pool-200" />
         <button type="button" onClick={copy} className="desk-btn desk-btn--sm px-3">{copied ? 'Copied' : 'Copy'}</button>
+        <button type="button" onClick={() => setQr(!qr)} aria-expanded={qr} className="desk-btn desk-btn--sm px-3">{qr ? 'Hide QR' : 'QR'}</button>
       </div>
+      {qr && <div className="py-2"><LinkQr url={url} label={`QR code for ${row.name}'s sign-in link`} /></div>}
     </li>
   )
 }

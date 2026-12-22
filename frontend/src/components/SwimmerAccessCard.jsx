@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import LinkQr from './LinkQr'
 
 const when = iso => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null)
 
@@ -70,11 +71,12 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
 
       {link && (
         <div className="space-y-2">
-          <p className="text-xs text-pool-300">Give this to {firstName} in person, at a session. Whoever opens it first chooses the PIN, so send it to no one else.</p>
+          <p className="text-xs text-pool-300">Give this to {firstName} in person, at a session: they can scan the code below. Whoever opens it first chooses the PIN, so send it to no one else.</p>
           <div className="flex gap-2">
             <input readOnly value={link} onFocus={e => e.target.select()} className="flex-1 min-w-0 bg-pool-800 border border-pool-600 rounded-md px-2 py-2 text-xs text-pool-200" />
             <button type="button" onClick={copy} className="desk-btn desk-btn--sm px-3">{copied ? 'Copied' : 'Copy'}</button>
           </div>
+          <LinkQr url={link} label={`QR code for ${firstName}'s sign-in link`} />
           <p className="text-[11px] text-pool-400">You won&apos;t see this link again. Lost it? Make a new one.</p>
         </div>
       )}
