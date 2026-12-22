@@ -1,19 +1,49 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { DISTANCE_BUCKETS } from '../loadZones'
-import { ZONE_GROUPS, addZones, bucketsFor, groupColour, metresIn, sessionKey, sessionLabels, weekMetres } from '../loadFilter'
+import Tick from './Tick'
+import { ZONE_GROUPS, addZones, bucketsFor, groupColour, metresIn, sessionKey, weekMetres } from '../loadFilter'
 
 const day = (iso, options) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', options)
 const km = m => (m ? `${(m / 1000).toFixed(1)} km` : '0 km')
 const metres = m => `${Math.round(m).toLocaleString('en-GB')} m`
 const BUCKET = Object.fromEntries(DISTANCE_BUCKETS.map(([key, label, hex]) => [key, { label, hex }]))
 
-function Toggle({ on, onClick, children, colour, title }) {
+/** Which kinds of work to add up, as a dropdown of tick boxes. None ticked = everything. */
+function ZonePicker({ groups, onChange }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const close = e => { if (!box.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [open])
+  const summary = groups.length ? ZONE_GROUPS.filter(([k]) => groups.includes(k)).map(([, label]) => label).join(', ') : 'Everything'
+  const flip = key => onChange(groups.includes(key) ? groups.filter(x => x !== key) : [...groups, key])
   return (
-    <button type="button" onClick={onClick} aria-pressed={on} title={title}
-      className={`desk-btn desk-btn--sm px-2.5 gap-1.5 ${on ? 'desk-btn--primary' : 'opacity-60'}`}>
-      {colour && <span className="w-2 h-2 shrink-0" style={{ background: colour }} />}
-      {children}
-    </button>
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="listbox"
+        className="w-full flex items-center gap-2 bg-pool-800 border border-pool-600 rounded-md px-3 py-2 text-sm text-left">
+        <span className="text-xs text-pool-400 shrink-0">Adding up</span>
+        <span className="flex-1 min-w-0 truncate text-pool-100">{summary}</span>
+        <span className="text-pool-400 text-xs" aria-hidden="true">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="absolute z-20 inset-x-0 mt-1 bg-pool-900 border border-pool-600 shadow-xl py-1 max-h-80 overflow-y-auto" role="listbox" aria-multiselectable="true">
+          <div className="flex items-center gap-3 px-3 py-2">
+            <Tick on={!groups.length} onClick={() => onChange([])} label="Everything" />
+            <span className="text-sm text-pool-100">Everything</span>
+          </div>
+          {ZONE_GROUPS.map(([key, label]) => (
+            <div key={key} className="flex items-center gap-3 px-3 py-2 border-t border-pool-800">
+              <Tick on={groups.includes(key)} onClick={() => flip(key)} label={label} />
+              <span className="w-2.5 h-2.5 shrink-0" style={{ background: groupColour(key) }} />
+              <span className="text-sm text-pool-100">{label}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -38,35 +68,23 @@ function ZoneBars({ zones, buckets, uw }) {
   )
 }
 
-function ZoneLine({ zones, buckets }) {
-  const used = buckets.filter(k => zones?.[k] > 0)
-  if (!used.length) return null
-  return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-pool-300">
-      {used.map(k => (
-        <span key={k} className="inline-flex items-center gap-1.5">
-          <span className="w-2 h-2" style={{ background: BUCKET[k]?.hex }} />{BUCKET[k]?.label} {metres(zones[k])}
-        </span>
-      ))}
-    </div>
-  )
-}
-
 /**
  * Distance week by week, then the picked week in full and each of its sessions.
- * Kinds of work can be switched on and off (all on to start), and so can each
- * session in the week. Shared by the coach's Training tab and the swimmer's Load.
+ * Kinds of work are picked from a dropdown (everything to start), and each session
+ * in the week can be ticked out of the total; tap a session for its breakdown.
+ * Shared by the coach's Training tab and the swimmer's Analysis.
  *
  * weeks: newest first, as /swimmers/:id/load and /me/load give them.
- * sessionHead(s): optional, what to show for a session's title (a link, say).
+ * sessionHead(s, text): optional, a link to the session, shown when it's opened.
  * sessionExtra(s), weekExtra(week): optional, shown under a session / the week.
  */
 export default function LoadExplorer({ weeks, sessionHead, sessionExtra, weekExtra }) {
   const [open, setOpen] = useState(() => (weeks.find(w => w.sessions) || weeks[0])?.week)
   const [groups, setGroups] = useState([])          // none picked = everything
   const [off, setOff] = useState(() => new Set())   // sessions switched off this week
+  const [expanded, setExpanded] = useState(() => new Set())   // sessions opened up
 
-  useEffect(() => { setOff(new Set()) }, [open])
+  useEffect(() => { setOff(new Set()); setExpanded(new Set()) }, [open])
   useEffect(() => {
     if (!weeks.some(w => w.week === open)) setOpen((weeks.find(w => w.sessions) || weeks[0])?.week)
   }, [weeks]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,7 +93,6 @@ export default function LoadExplorer({ weeks, sessionHead, sessionExtra, weekExt
   const buckets = useMemo(() => bucketsFor(groups), [groups])
   const week = weeks.find(w => w.week === open) || weeks[0]
   const list = week?.session_list || []
-  const labels = useMemo(() => sessionLabels(list), [list])
   const onList = list.filter((s, i) => !off.has(sessionKey(s, i)))
   const allOn = onList.length === list.length
   const zones = useMemo(() => addZones(onList, buckets), [onList, buckets])
@@ -85,7 +102,11 @@ export default function LoadExplorer({ weeks, sessionHead, sessionExtra, weekExt
   const heights = weeks.map(w => weekMetres(w, buckets, everything))
   const most = Math.max(1, ...heights)
 
-  const pickGroup = key => setGroups(g => (g.includes(key) ? g.filter(x => x !== key) : [...g, key]))
+  const expand = key => setExpanded(prev => {
+    const next = new Set(prev)
+    next.has(key) ? next.delete(key) : next.add(key)
+    return next
+  })
   const flip = key => setOff(prev => {
     const next = new Set(prev)
     next.has(key) ? next.delete(key) : next.add(key)
@@ -96,15 +117,7 @@ export default function LoadExplorer({ weeks, sessionHead, sessionExtra, weekExt
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-pool-400">What to add up</p>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kinds of work">
-          <Toggle on={everything} onClick={() => setGroups([])}>Everything</Toggle>
-          {ZONE_GROUPS.map(([key, label]) => (
-            <Toggle key={key} on={groups.includes(key)} onClick={() => pickGroup(key)} colour={groupColour(key)}>{label}</Toggle>
-          ))}
-        </div>
-      </div>
+      <ZonePicker groups={groups} onChange={setGroups} />
 
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-pool-400 mb-1">
@@ -143,15 +156,8 @@ export default function LoadExplorer({ weeks, sessionHead, sessionExtra, weekExt
             {allOn && everything && week.metres_per_hour ? ` · ${metres(week.metres_per_hour)} an hour` : ''}
           </p>
         </div>
-        {list.length > 1 && (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sessions in the week">
-            {list.map((s, i) => (
-              <Toggle key={sessionKey(s, i)} on={!off.has(sessionKey(s, i))} onClick={() => flip(sessionKey(s, i))} title={s.title}>
-                {labels[i]}
-              </Toggle>
-            ))}
-            {!allOn && <button type="button" onClick={() => setOff(new Set())} className="text-xs underline text-pool-400 px-1">All on</button>}
-          </div>
+        {!allOn && (
+          <button type="button" onClick={() => setOff(new Set())} className="text-xs underline text-pool-400">Put every session back in</button>
         )}
         <ZoneBars zones={zones} buckets={buckets} uw={everything || groups.includes('underwater') ? uw : 0} />
         {weekExtra?.(week)}
@@ -160,31 +166,40 @@ export default function LoadExplorer({ weeks, sessionHead, sessionExtra, weekExt
       {list.map((s, i) => {
         const key = sessionKey(s, i)
         const on = !off.has(key)
+        const opened = expanded.has(key)
         const m = everything ? (s.metres || 0) : metresIn(s.zones, buckets)
+        const when = `${day(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}${s.start_time ? ` · ${s.start_time}` : ''}`
         return (
-          <div key={key} className={`border-t border-pool-700 pt-2 space-y-1 ${on ? '' : 'opacity-50'}`}>
-            <div className="flex items-start justify-between gap-3 text-sm">
-              <button type="button" onClick={() => flip(key)} aria-pressed={on} title={on ? 'Leave out of the week' : 'Add back into the week'}
-                className={`mt-0.5 w-4 h-4 shrink-0 border ${on ? 'bg-accent-500 border-accent-500' : 'border-pool-500'}`} />
-              <span className="flex-1 min-w-0 text-pool-100 truncate">
-                {sessionHead ? sessionHead(s, `${day(s.date, { weekday: 'short' })} ${s.start_time || ''} · ${s.title || 'Session'}`)
-                  : `${day(s.date, { weekday: 'short' })} ${s.start_time || ''} · ${s.title || 'Session'}`}
-              </span>
-              <span className="text-pool-200 whitespace-nowrap">{s.metres ? metres(m) : 'no plan'}</span>
+          <div key={key} className="border-t border-pool-700 pt-2">
+            <div className="flex items-center gap-3">
+              <Tick on={on} onClick={() => flip(key)} label={on ? 'In the week: tap to leave it out' : 'Left out: tap to add it back'} />
+              <button type="button" onClick={() => expand(key)} aria-expanded={opened}
+                className={`flex-1 min-w-0 flex items-center gap-3 text-left ${on ? '' : 'opacity-50'}`}>
+                <span className="flex-1 min-w-0 leading-tight">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-pool-400">{when}</span>
+                  <span className="block text-sm text-pool-100 truncate">{s.title || 'Session'}</span>
+                </span>
+                <span className="text-sm text-pool-200 tabular-nums whitespace-nowrap">{s.metres ? metres(m) : 'no plan'}</span>
+                <span className="text-pool-400 w-3 text-center" aria-hidden="true">{opened ? '−' : '+'}</span>
+              </button>
             </div>
-            {(s.metres_per_hour || s.estimated) && (
-              <p className="text-xs text-pool-500 pl-7">
-                {s.metres_per_hour ? `${metres(s.metres_per_hour)} an hour` : ''}
-                {s.estimated ? `${s.metres_per_hour ? ' · ' : ''}group not on the register, so estimated` : ''}
-              </p>
+            {opened && (
+              <div className="pl-8 pt-3 pb-1 space-y-3">
+                <ZoneBars zones={s.zones || {}} buckets={buckets} uw={everything || groups.includes('underwater') ? (s.uw_focus || 0) : 0} />
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+                  <dt className="text-pool-400">Distance</dt>
+                  <dd className="text-pool-200 tabular-nums">{s.metres ? metres(s.metres) : 'no written plan'}</dd>
+                  {s.metres_per_hour ? (<><dt className="text-pool-400">Pace of work</dt><dd className="text-pool-200 tabular-nums">{metres(s.metres_per_hour)} an hour</dd></>) : null}
+                  {s.estimated ? (<><dt className="text-pool-400">Group</dt><dd className="text-pool-200">not on the register, so estimated</dd></>) : null}
+                </dl>
+                {(sessionHead || sessionExtra) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {sessionHead?.(s, 'Open the session →')}
+                    {sessionExtra?.(s)}
+                  </div>
+                )}
+              </div>
             )}
-            <div className="pl-7 space-y-1">
-              <ZoneLine zones={s.zones} buckets={buckets} />
-              {s.uw_focus > 0 && (everything || groups.includes('underwater')) && (
-                <p className="text-xs text-pool-400">with underwater work {metres(s.uw_focus)}</p>
-              )}
-              {sessionExtra?.(s)}
-            </div>
           </div>
         )
       })}

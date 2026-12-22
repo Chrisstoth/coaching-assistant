@@ -577,3 +577,19 @@ a.desk-card:active { transform: translateY(1px); }
 .desk-reveal > div { overflow: hidden; min-height: 0; }
 @keyframes desk-reveal { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(-12px); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .desk-reveal { animation: none; } }
+
+/* A rating out of 5 to one decimal: drag the arrow along the line. Grey until set. */
+.rate-range { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; background: transparent; touch-action: pan-y; }
+.rate-range:focus { outline: none; }
+.rate-range::-webkit-slider-runnable-track { height: 6px; background: rgb(var(--pool-700)); }
+.rate-range::-moz-range-track { height: 6px; background: rgb(var(--pool-700)); }
+.rate-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 24px; height: 22px; margin-top: -18px;
+  background: rgb(var(--accent-500)); clip-path: polygon(50% 100%, 0 0, 100% 0); cursor: grab;
+}
+.rate-range::-moz-range-thumb {
+  width: 24px; height: 22px; border: 0; border-radius: 0; transform: translateY(-9px);
+  background: rgb(var(--accent-500)); clip-path: polygon(50% 100%, 0 0, 100% 0); cursor: grab;
+}
+.rate-range.is-unset::-webkit-slider-thumb { background: rgb(var(--pool-500)); }
+.rate-range.is-unset::-moz-range-thumb { background: rgb(var(--pool-500)); }

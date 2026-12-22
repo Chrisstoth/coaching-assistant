@@ -247,12 +247,87 @@ class SwimmerSideTests(unittest.TestCase):
         pdf = self.http.get(f"/me/sessions/{self.ahead_ready}/pdf", headers=h)
         self.assertEqual(pdf.status_code, 200, pdf.text)
         body = pdf.json()
-        self.assertEqual(body["session"]["aims"], [])
-        self.assertEqual([b["name"] for b in body["session"]["blocks"]], ["Main"])
+        # The sheet the coach exports and prints, aims and notes and all ...
+        self.assertEqual(body["session"]["aims"], ["Push them hard, they've been coasting"])
+        self.assertEqual([b["name"] for b in body["session"]["blocks"]], ["Main", "Notes"])
+        # ... but not who is in which group
         self.assertEqual(body["session"]["groups"], [{"id": "g1", "name": "Group 1"}])
+        self.assertIsNone(body["my_group_id"])           # one group: the whole sheet
         self.assertNotIn("staff_notes", body)
-        self.assertNotIn("coasting", pdf.text)
-        self.assertNotIn("shoulder", pdf.text)
+
+    def test_rating_a_session_and_changing_it(self):
+        _, h = self.signed_in()
+        home = self.http.get("/me/home", headers=h).json()
+        self.assertIn(self.past, [s["id"] for s in home["to_assess"]])
+        self.assertNotIn(self.ahead_ready, [s["id"] for s in home["to_assess"]])     # not swum yet
+        review = {"kind": "session", "ref": {"session_id": self.past}, "review": True,
+                  "ratings": {"attitude": 4, "execution": 3.46, "energy_before": None}, "text": "Legs gone by the main set"}
+        first = self.http.post("/me/notes", json=review, headers=h)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()["note"]["ratings"], {"attitude": 4.0, "execution": 3.5})
+        again = self.http.post("/me/notes", json={**review, "ratings": {"attitude": 5}, "text": "Better than I thought"}, headers=h).json()
+        self.assertEqual(again["note"]["id"], first.json()["note"]["id"])          # the review is replaced, not doubled
+        mine = next(s for s in self.http.get("/me/home", headers=h).json()["to_assess"] if s["id"] == self.past)
+        self.assertEqual((mine["assessment"]["ratings"], mine["assessment"]["text"]), ({"attitude": 5.0}, "Better than I thought"))
+        bad = {**review, "ratings": {"feel": 3}}
+        self.assertEqual(self.http.post("/me/notes", json=bad, headers=h).status_code, 422)     # a race rating, not a session one
+        self.assertEqual(self.http.post("/me/notes", json={**review, "ratings": {"attitude": 6}}, headers=h).status_code, 422)
+        only = self.http.post("/me/notes", json={"kind": "session", "ref": {"session_id": self.past}, "ratings": {"discipline": 2}}, headers=h)
+        self.assertEqual(only.status_code, 200, only.text)                         # ratings alone are enough
+
+    def test_swimmers_put_themselves_down_for_a_gala(self):
+        with SessionLocal() as db:
+            meet = models.Meet(name="Spring Open", date=TODAY + timedelta(days=30), course="LCM")
+            db.add(meet)
+            db.flush()
+            session = models.MeetSession(meet_id=meet.id, name="Sat AM", date=meet.date)
+            db.add(session)
+            db.flush()
+            for name, gender in (("100 freestyle", None), ("200 backstroke", "Girls"), ("50 butterfly", "Boys")):
+                db.add(models.MeetEvent(meet_id=meet.id, meet_session_id=session.id, name=name, canonical_event=name, gender=gender))
+            db.commit()
+            meet_id = meet.id
+            gender = db.get(models.Swimmer, self.adult).gender
+        _, h = self.signed_in()
+        cal = {m["id"]: m for m in self.http.get("/me/meets", headers=h).json()["meets"]}
+        self.assertIsNone(cal[meet_id]["my_plan"])
+        self.assertIn("100 Freestyle", cal[meet_id]["programme"])
+        if gender == "M":
+            self.assertNotIn("200 Backstroke", cal[meet_id]["programme"])
+        r = self.http.put(f"/me/meets/{meet_id}/plan", json={"going": True, "priority": "b", "events": ["100 Freestyle", "100 Freestyle", " 50 Fly "]}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["plan"], {"going": True, "priority": "B", "events": ["100 Freestyle", "50 Fly"]})
+        cal = {m["id"]: m for m in self.http.get("/me/meets", headers=h).json()["meets"]}
+        self.assertTrue(cal[meet_id]["my_target"])
+        self.assertEqual(cal[meet_id]["my_plan"]["priority"], "B")
+        coach = {m["id"]: m for m in self.http.get(f"/swimmers/{self.adult}/overview", headers=self.coach).json()["meets"]}
+        self.assertFalse(coach[meet_id]["my_target"])            # the coach's overview (and staff) never reads it
+        seen = self.http.get(f"/swimmer-access/{self.adult}/meet-plans", headers=self.coach).json()["plans"]
+        self.assertEqual(seen, [{"meet_id": meet_id, "going": True, "priority": "B", "events": ["100 Freestyle", "50 Fly"]}])
+        self.assertEqual(self.http.put(f"/swimmer-access/{self.adult}/meet-plans", json={}, headers=self.coach).status_code, 405)
+        self.assertEqual(self.http.put(f"/me/meets/{meet_id}/plan", json={"priority": "D"}, headers=h).status_code, 422)
+        self.assertEqual(self.http.put(f"/me/meets/{meet_id}/plan", json={"going": False}, headers=h).json()["plan"], None)
+
+    def test_rating_a_gala_and_a_race(self):
+        _, h = self.signed_in()
+        with SessionLocal() as db:
+            meet = models.Meet(name="Winter Open", date=TODAY - timedelta(days=3), course="SCM")
+            db.add(meet)
+            db.flush()
+            swim = models.SwimTime(swimmer_id=self.adult, event="100 Freestyle SCM", time_seconds=60.1, date=meet.date,
+                                   meet=meet.name, meet_id=meet.id, course="SCM", source="meet_results")
+            db.add(swim)
+            db.commit()
+            meet_id, swim_id = meet.id, swim.id
+        gala = self.http.post("/me/notes", json={"kind": "meet", "ref": {"meet_id": meet_id}, "review": True,
+                                                 "ratings": {"overall": 3.7}}, headers=h)
+        self.assertEqual(gala.status_code, 200, gala.text)
+        race = self.http.post("/me/notes", json={"kind": "swim", "ref": {"swim_id": swim_id}, "review": True,
+                                                 "ratings": {"plan": 4.1, "nerves": 2, "feel": 3}, "text": "Went out too hard"}, headers=h)
+        self.assertEqual(race.status_code, 200, race.text)
+        self.assertEqual(race.json()["note"]["ratings"], {"plan": 4.1, "nerves": 2.0, "feel": 3.0})
+        self.assertEqual(self.http.post("/me/notes", json={"kind": "meet", "ref": {"meet_id": meet_id},
+                                                           "ratings": {"feel": 3}}, headers=h).status_code, 422)
 
     def test_attendance_and_load_as_the_coach_sees_them(self):
         _, h = self.signed_in()
@@ -621,9 +696,9 @@ class NothingCoachSideReadsTheSwimmerSide(unittest.TestCase):
     ALLOWED = {"models.py", "routers/me.py", "routers/me_notes.py", "routers/swimmer_access.py",
                "services/swimmer_side.py", "services/swimmer_notes.py"}
     NAMES = re.compile(r"\b(SwimmerAccess|SwimmerRulesAcceptance|SwimmerOwnGoal|SwimmerGoalUpdate|BorderLog|"
-                       r"SwimmerGuideSeen|SwimmerSharing|SwimmerSharingEvent|SwimmerNote|SwimmerTracker|SwimmerTrackerValue|"
+                       r"SwimmerGuideSeen|SwimmerSharing|SwimmerSharingEvent|SwimmerNote|SwimmerTracker|SwimmerTrackerValue|SwimmerMeetPlan|"
                        r"swimmer_own_goals|swimmer_goal_updates|border_log|swimmer_access|swimmer_guides_seen|"
-                       r"swimmer_sharing|swimmer_sharing_events|swimmer_notes|swimmer_trackers|swimmer_tracker_values)\b")
+                       r"swimmer_sharing|swimmer_sharing_events|swimmer_notes|swimmer_trackers|swimmer_tracker_values|swimmer_meet_plans)\b")
 
     def test_only_the_swimmer_side_touches_its_tables(self):
         root = Path(__file__).resolve().parents[1]

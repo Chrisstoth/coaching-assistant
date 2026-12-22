@@ -268,16 +268,23 @@ def one_session(session_id: int, me: Me = Depends(ready), db: DBSession = Depend
 
 @router.get("/sessions/{session_id}/pdf")
 def session_pdf(session_id: int, me: Me = Depends(ready), db: DBSession = Depends(get_db)):
-    """What the coach's PDF button is made from, without the coach's aims, notes
-    blocks or who is in each group, so the swimmer's PDF is the same sheet."""
+    """What the coach's PDF button is made from, so the swimmer gets the same sheet the
+    coach exports and prints (one per group): only who is in each group is left out.
+    my_group_id is their group's sheet; null means the whole session."""
     from backend.services import session_builder as B
+    from backend.services import session_notation as SN
     s = _visible_session(db, me, session_id)
     if not s.builder and not s.groups:
         raise HTTPException(404, "This session has no written plan yet.")
     full = B.payload(db, s)
+    sheet = side.pdf_builder(full["session"])
+    number = side.my_group(s, list(s.groups or []), _entries(db, me.swimmer.id, [s.id]).get(s.id), me.swimmer.id)
+    groups = SN.session_groups(sheet)
+    mine = groups[number - 1].get("id") if number and len(groups) >= number and len(groups) > 1 else None
     return {
         "id": s.id,
-        "session": side.pdf_builder(full["session"]),
+        "my_group_id": mine,
+        "session": sheet,
         "squad": full["squad"],
         "club": full["club"],
         "effort_scale": full["effort_scale"],
@@ -390,7 +397,7 @@ def _last_meet(db: DBSession, swimmer_id: int) -> Optional[dict]:
         out.append({**_time_row(t), "pb": best is None or t.time_seconds < best,
                     "vs_best": round(t.time_seconds - best, 2) if best is not None else None})
     first = min(t.date for t in same)
-    return {"name": latest.meet or "Meet", "date": str(first), "date_to": str(latest.date), "swims": out}
+    return {"id": latest.meet_id, "name": latest.meet or "Meet", "date": str(first), "date_to": str(latest.date), "swims": out}
 
 
 def _meet_entries(db: DBSession, swimmer_id: int, first: date, last: Optional[date] = None) -> list:
@@ -452,7 +459,31 @@ def home(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
         "meets_ahead": upcoming[:4],
         "week_key": ov.week_key(db, sw, today),
         "week_sessions": _week_sessions(db, me, start),
+        "to_assess": _to_assess(db, me, today, now),
     }
+
+
+def _to_assess(db: DBSession, me: Me, today: date, now: int) -> list:
+    """The last ten days' sessions, newest first, that have started, for "Assess a
+    session": whether they were in, and their own last assessment of it."""
+    rows = [s for s in _sessions_between(db, me, today - timedelta(days=10), today)
+            if s.status != "cancelled" and (s.date < today or not _still_to_come(s, today, now))]
+    entries = _entries(db, me.swimmer.id, [s.id for s in rows])
+    keys = [f"session:{s.id}" for s in rows]
+    done = {}
+    if keys:
+        q = db.query(models.SwimmerNote).filter(models.SwimmerNote.swimmer_id == me.swimmer.id,
+                                                models.SwimmerNote.deleted_at.is_(None),
+                                                models.SwimmerNote.subject_key.in_(keys))
+        for n in q.order_by(models.SwimmerNote.id):
+            if n.ratings:
+                done[n.subject_key] = {"id": n.id, "ratings": n.ratings, "text": n.text, "private": n.private}
+    out = []
+    for s in reversed(rows):
+        entry = entries.get(s.id)
+        out.append({"id": s.id, "date": str(s.date), "start_time": s.start_time, "title": s.title,
+                    "attended": entry.attended if entry else None, "assessment": done.get(f"session:{s.id}")})
+    return out
 
 
 def _week_sessions(db: DBSession, me: Me, monday: date) -> list:
@@ -470,14 +501,76 @@ def _week_sessions(db: DBSession, me: Me, monday: date) -> list:
     return out
 
 
+def meet_plans(db: DBSession, swimmer_id: int) -> dict:
+    """The galas the swimmer put themselves down for. Also read, read-only, by the
+    coach's swimmer page (swimmer_access), never by the staff."""
+    return {p.meet_id: {"going": bool(p.going), "priority": p.priority, "events": list(p.events or [])}
+            for p in db.query(models.SwimmerMeetPlan).filter(models.SwimmerMeetPlan.swimmer_id == swimmer_id)}
+
+
+def _programme(db: DBSession, meet_ids: list, gender: Optional[str]) -> dict:
+    """Each gala's events from its timetable, where there is one: "100 Freestyle"."""
+    out: dict = {}
+    if not meet_ids:
+        return out
+    for e in db.query(models.MeetEvent).filter(models.MeetEvent.meet_id.in_(meet_ids)):
+        word = (e.gender or "").strip().lower()
+        g = "F" if word in ("f", "w", "g", "girls", "female", "females", "women", "ladies") else \
+            "M" if word in ("m", "b", "boys", "male", "males", "men") else None
+        if gender and g and g != gender.upper():
+            continue
+        name = " ".join(w.capitalize() if not w[:1].isdigit() else w for w in (e.canonical_event or "").split())
+        if name and name not in out.setdefault(e.meet_id, []):
+            out[e.meet_id].append(name)
+    return out
+
+
 @router.get("/meets")
 def meets(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
-    """Galas over the next six months, as the coach's Racing tab shows them, and the
-    ones the swimmer has picked as their own targets."""
+    """Galas over the next six months, as the coach's Racing tab shows them, with the
+    ones the swimmer says they're going to (their priority and events), and each
+    gala's events where its timetable is in."""
     mine = {g.meet_id for g in db.query(models.SwimmerOwnGoal).filter(
         models.SwimmerOwnGoal.swimmer_id == me.swimmer.id, models.SwimmerOwnGoal.kind == "meet",
         models.SwimmerOwnGoal.status == "active", models.SwimmerOwnGoal.meet_id.isnot(None))}
-    return {"meets": ov.racing_calendar(db, me.swimmer.id, own_targets=mine)}
+    cal = ov.racing_calendar(db, me.swimmer.id, own_targets=mine, own_plans=meet_plans(db, me.swimmer.id))
+    programme = _programme(db, [m["id"] for m in cal], me.swimmer.gender)
+    for m in cal:
+        m["programme"] = programme.get(m["id"], [])
+    return {"meets": cal}
+
+
+class MeetPlan(BaseModel):
+    going: bool = True
+    priority: Optional[str] = None
+    events: list[str] = []
+
+
+@router.put("/meets/{meet_id}/plan")
+def set_meet_plan(meet_id: int, body: MeetPlan, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
+    """Tick a gala they'll be at, how much it matters to them, and what they'll swim."""
+    if not db.get(models.Meet, meet_id):
+        raise HTTPException(404, "Gala not found")
+    priority = (body.priority or "").strip().upper() or None
+    if priority not in (None, "A", "B", "C"):
+        raise HTTPException(422, "Priority is A, B or C.")
+    events = []
+    for e in body.events[:20]:
+        e = " ".join(str(e or "").split())[:40]
+        if e and e not in events:
+            events.append(e)
+    plan = db.query(models.SwimmerMeetPlan).filter(models.SwimmerMeetPlan.swimmer_id == me.swimmer.id,
+                                                   models.SwimmerMeetPlan.meet_id == meet_id).first()
+    if not body.going and not priority and not events:
+        if plan:
+            db.delete(plan)
+    else:
+        if not plan:
+            plan = models.SwimmerMeetPlan(swimmer_id=me.swimmer.id, meet_id=meet_id)
+            db.add(plan)
+        plan.going, plan.priority, plan.events = body.going, priority, events
+    db.commit()
+    return {"plan": meet_plans(db, me.swimmer.id).get(meet_id)}
 
 
 @router.get("/slots")

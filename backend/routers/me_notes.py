@@ -68,6 +68,8 @@ class NewNote(BaseModel):
     text: Optional[str] = None
     private: bool = False
     values: List[Value] = []
+    ratings: Optional[dict] = None   # out of 5, to one decimal: see swimmer_notes.RATINGS
+    review: bool = False             # a review (ratings and words) replaces their last one on the same thing
 
 
 def _mine(db: DBSession, me: Me):
@@ -124,8 +126,9 @@ def add_note(body: NewNote, me: Me = Depends(writer), db: DBSession = Depends(ge
             continue
         trackers[t.id] = t
         parsed.append((t, *N.parse_value(t, v.value)))
-    if not text and not parsed:
-        raise HTTPException(422, "Write a note or log a value first.")
+    ratings = N.parse_ratings(body.kind, body.ratings)
+    if not text and not parsed and not ratings:
+        raise HTTPException(422, "Write a note, rate it or log a value first.")
 
     notes_on = N.sharing_active(db, me.swimmer, "notes") and not body.private
     trackers_on = N.sharing_active(db, me.swimmer, "trackers") and not body.private
@@ -134,11 +137,21 @@ def add_note(body: NewNote, me: Me = Depends(writer), db: DBSession = Depends(ge
     # Only words that would reach the coach are checked: a private note is the swimmer's alone.
     held = bool(going) and bool(side.hold_if_needed(db, going, "note", me.swimmer.id, me.access.id))
     stamp = N.now()
-    note = models.SwimmerNote(
-        swimmer_id=me.swimmer.id, access_id=me.access.id, subject_kind=body.kind, subject_key=s["key"],
-        subject_label=s["label"], subject_context=s["context"], subject_date=s["date"], match_key=s["match"],
-        text=text, private=body.private, held=held, shared_at=stamp if notes_on and text and not held else None)
-    db.add(note)
+    shared = stamp if notes_on and (text or ratings) and not held else None
+    note = None
+    if body.review:
+        earlier = _mine(db, me).filter(models.SwimmerNote.subject_key == s["key"]).order_by(models.SwimmerNote.id.desc()).all()
+        note = next((n for n in earlier if n.ratings), None)
+    if note:
+        note.text, note.ratings, note.private, note.held = text, ratings, body.private, held
+        note.subject_label, note.subject_context = s["label"], s["context"]
+        note.shared_at = shared
+    else:
+        note = models.SwimmerNote(
+            swimmer_id=me.swimmer.id, access_id=me.access.id, subject_kind=body.kind, subject_key=s["key"],
+            subject_label=s["label"], subject_context=s["context"], subject_date=s["date"], match_key=s["match"],
+            text=text, ratings=ratings, private=body.private, held=held, shared_at=shared)
+        db.add(note)
     db.flush()
     for t, number, words in parsed:
         db.add(models.SwimmerTrackerValue(

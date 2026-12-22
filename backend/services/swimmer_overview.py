@@ -67,11 +67,12 @@ def _entries(db: DBSession, swimmer_id: int, meet_ids: list) -> dict:
 
 
 def racing_calendar(db: DBSession, swimmer_id: int, today: Optional[date] = None, months: int = 6,
-                    own_targets: Optional[set] = None) -> list:
+                    own_targets: Optional[set] = None, own_plans: Optional[dict] = None) -> list:
     """Every gala from today to ``months`` ahead, and how it stands for this swimmer:
     entered (and in what, on which day), targeted by the coach, picked by the swimmer,
     and its priority. The priority is the coach's (A / B / C) on the meet target,
-    else the highest on any of their entries."""
+    else the highest on any of their entries. own_plans (the swimmer's side only)
+    adds what the swimmer said: going, their own priority and events."""
     today = today or date.today()
     last = today + timedelta(days=int(months * 30.5))
     meets = (db.query(models.Meet)
@@ -91,7 +92,9 @@ def racing_calendar(db: DBSession, swimmer_id: int, today: Optional[date] = None
         out.append({
             "id": m.id, "name": m.name, "date": str(m.date), "date_to": str(m.date_to) if m.date_to else None,
             "location": m.location, "course": m.course, "level": m.level,
-            "entered": bool(rows), "targeted": bool(t), "my_target": bool(own_targets and m.id in own_targets),
+            "entered": bool(rows), "targeted": bool(t),
+            "my_target": bool(own_targets and m.id in own_targets) or bool((own_plans or {}).get(m.id, {}).get("going")),
+            "my_plan": (own_plans or {}).get(m.id),
             "priority": (priority or "").upper() or None,
             "target_events": list(t.events or []) if t else [],
             "entries": rows,

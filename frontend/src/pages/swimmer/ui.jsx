@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 
 export function Card({ title, aside, tone, children, className = '' }) {
   return (
@@ -68,6 +68,47 @@ export function Chips({ options, value, onChange, label }) {
           {text}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** A row of sub-pages under one bottom tab: Sessions · Analysis · Goals. */
+export function SubTabs({ tabs }) {
+  return (
+    <nav className="flex gap-1 border-b border-pool-700" aria-label="Pages">
+      {tabs.map(([to, label, end]) => (
+        <NavLink key={to} to={to} end={end}
+          className={({ isActive }) => `flex-1 py-2.5 text-center text-sm font-semibold border-b-[3px] -mb-px ${isActive ? 'text-pool-100 border-accent-500' : 'text-pool-400 border-transparent'}`}>
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+/** A rating out of 5 to one decimal: drag the arrow. Nothing is set until they touch it
+ * (value null), so a rating left alone isn't saved as a 3. */
+export function RatingSlider({ label, hint, value, onChange, disabled = false }) {
+  const set = value != null
+  return (
+    <div className={disabled ? 'opacity-60' : ''}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-sm font-semibold text-pool-100">{label}</span>
+        <span className="flex items-baseline gap-2">
+          <span className={`text-base font-extrabold tabular-nums ${set ? 'text-accent-400' : 'text-pool-500'}`}>{set ? value.toFixed(1) : '–'}</span>
+          {set && !disabled && (
+            <button type="button" onClick={() => onChange(null)} className="text-xs text-pool-400 underline" aria-label={`Clear ${label}`}>clear</button>
+          )}
+        </span>
+      </div>
+      <input type="range" min="1" max="5" step="0.1" value={set ? value : 3} disabled={disabled} aria-label={label}
+        className={`rate-range ${set ? '' : 'is-unset'}`}
+        onPointerDown={() => { if (!set) onChange(3) }}
+        onChange={e => onChange(Math.round(Number(e.target.value) * 10) / 10)} />
+      <div className="flex justify-between text-[10px] text-pool-500 -mt-1">
+        {[1, 2, 3, 4, 5].map(n => <span key={n} className="w-3 text-center">{n}</span>)}
+      </div>
+      {hint && <p className="text-[11px] text-pool-500">{hint}</p>}
     </div>
   )
 }

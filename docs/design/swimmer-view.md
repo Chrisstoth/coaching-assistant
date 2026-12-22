@@ -477,6 +477,39 @@ welfare parts left out. Everything from step 4 on comes after the pilot.**
    debriefs with the swimmer worker.** Only once the welfare officer has agreed
    the safeguarding route.
 
+## Swimmer side, second pass (2026-12-22)
+
+- **Home.** "This week" shows each session's day, time, group, metres and where it
+  stands (swum, missed, plan up, plan not up yet). New **Assess a session** card:
+  pick one of the last ten days' sessions, drag a rating (1 to 5, one decimal) for
+  attitude, execution, energy before, energy after and discipline, add a few
+  words, and optionally update one training goal. Saving again replaces the
+  earlier assessment.
+- **Training** has three pages: Sessions, Analysis, Goals. A session card shows the
+  Session Builder PDF exactly as the coach exports and prints it (aims and notes
+  included, one sheet per group, theirs first), drawn in the page with pdf.js.
+  Group membership is still never sent.
+- **Analysis** (the shared distance chart, the coach's too): the kinds of work are
+  a dropdown of tick boxes, the session buttons above the bars are gone, each
+  session has an orange tick box, and tapping a session opens its breakdown.
+- **Racing** has Galas, Goals and Reviews. On Galas the swimmer ticks the galas
+  they'll be at, sets their own priority (A/B/C) and picks events from the
+  timetable, or the standard list if no timetable is in. This is their own
+  list (`swimmer_meet_plans`). The coach's entries are separate. The coach sees
+  it read-only on the swimmer page's gala calendar, through
+  `GET /swimmer-access/{id}/meet-plans`. That view is not gated by sharing,
+  because it is about the gala, not their writing, and the swimmer is told the
+  coach can see it. The staff and the coach's overview never read it. On the
+  chart the coach's priority wins, and the swimmer's own shows beside it when
+  both are set. **Reviews**: pick a gala and rate it, then tick
+  the races to rate (plan execution, feel, energy before and after, attitude,
+  pre-race nerves), with words. Ratings start blank and only the ones set are
+  saved. Stored as notes with `ratings`, so the sharing agreement covers them.
+- **Times** (shared with the coach): Time / WA points and the time frame are
+  dropdowns. The help text is gone from the chart, and the swim table is ten
+  rows high and scrolls. Split bias has distance, stroke and pool dropdowns on
+  one line.
+
 ## Open questions
 
 - **Safeguarding route.** The proposal above needs the club welfare officer (and

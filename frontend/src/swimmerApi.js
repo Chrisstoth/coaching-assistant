@@ -54,6 +54,7 @@ export const me = {
   sessionPdf: id => request('GET', `/sessions/${id}/pdf`),
   attendance: () => request('GET', '/attendance'),
   meets: () => request('GET', '/meets'),
+  setMeetPlan: (meetId, plan) => request('PUT', `/meets/${meetId}/plan`, plan),
   slots: () => request('GET', '/slots'),
   setSlots: ids => request('PUT', '/slots', { slot_ids: ids }),
   sheetStyle: () => request('GET', '/sheet-style'),

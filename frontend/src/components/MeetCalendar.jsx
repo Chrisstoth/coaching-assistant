@@ -23,11 +23,14 @@ export function isTheirs(m) {
   return m.entered || m.targeted || m.my_target
 }
 
-function Badge({ priority }) {
+/** The coach's priority for the gala, else the swimmer's own. */
+export const priorityOf = m => m.priority || m.my_plan?.priority || ''
+
+function Badge({ priority, small, title }) {
   const p = PRIORITY[priority || '']
   return (
-    <span className="inline-flex items-center justify-center w-6 h-6 text-[11px] font-extrabold text-white shrink-0"
-      style={{ background: p.hex }} title={p.words}>{p.label}</span>
+    <span className={`inline-flex items-center justify-center font-extrabold text-white shrink-0 ${small ? 'w-4 h-4 text-[9px]' : 'w-6 h-6 text-[11px]'}`}
+      style={{ background: p.hex }} title={title || p.words}>{p.label}</span>
   )
 }
 
@@ -62,7 +65,7 @@ export function EntriesByDay({ entries }) {
   )
 }
 
-export default function MeetCalendar({ meets, months = 6, onPick, picked, actions }) {
+export default function MeetCalendar({ meets, months = 6, onPick, picked, actions, listless = false }) {
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState(null)
   const today = useMemo(() => noon(new Date().toLocaleDateString('en-CA')), [])
@@ -99,7 +102,7 @@ export default function MeetCalendar({ meets, months = 6, onPick, picked, action
         <div className="relative h-14 border-b border-pool-600">
           {monthStarts.map(t => <span key={t} className="absolute top-0 bottom-0 border-l border-pool-700" style={{ left: x(t) }} />)}
           {(meets || []).filter(m => all || isTheirs(m)).map(m => {
-            const p = PRIORITY[m.priority || '']
+            const p = PRIORITY[priorityOf(m)]
             const from = noon(m.date)
             const to = noon(m.date_to || m.date)
             const solid = isTheirs(m)
@@ -135,15 +138,20 @@ export default function MeetCalendar({ meets, months = 6, onPick, picked, action
         </div>
       </div>
 
-      {!list.length && <p className="text-sm text-pool-400">{all ? 'No galas on the calendar.' : 'Not entered in or aiming at any gala yet.'}</p>}
-      <div className="space-y-2">
+      {!listless && !list.length && <p className="text-sm text-pool-400">{all ? 'No galas on the calendar.' : 'Not entered in or aiming at any gala yet.'}</p>}
+      {!listless && <div className="space-y-2">
         {list.map(m => {
           const isOpen = open === m.id
           return (
             <div key={m.id} className={`bg-pool-800 rounded-xl ${isTheirs(m) ? '' : 'opacity-70'}`}>
               <button type="button" onClick={() => setOpen(isOpen ? null : m.id)} aria-expanded={isOpen}
                 className="w-full flex items-start gap-3 p-3 text-left">
-                <Badge priority={m.priority} />
+                <span className="flex flex-col items-center gap-1 shrink-0">
+                  <Badge priority={priorityOf(m)} title={m.priority ? `Coach: ${PRIORITY[m.priority].words}` : undefined} />
+                  {m.priority && m.my_plan?.priority && (
+                    <Badge small priority={m.my_plan.priority} title={`The swimmer's own: ${PRIORITY[m.my_plan.priority].words}`} />
+                  )}
+                </span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-semibold text-pool-100 truncate">{m.name}</span>
                   <span className="block text-xs text-pool-400">
@@ -152,7 +160,8 @@ export default function MeetCalendar({ meets, months = 6, onPick, picked, action
                   <span className="block text-xs text-pool-300">
                     {[m.days_away > 0 ? `in ${m.days_away} day${m.days_away === 1 ? '' : 's'}` : 'on now',
                       m.entered && `${m.entries.length} event${m.entries.length === 1 ? '' : 's'}`,
-                      m.targeted && 'coach target', m.my_target && 'their target'].filter(Boolean).join(' · ')}
+                      m.targeted && 'coach target', m.my_plan?.going ? 'they say they\'re going' : m.my_target && 'their target',
+                      m.my_plan?.priority && `their priority ${m.my_plan.priority}`].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 <span className="text-pool-400 text-lg leading-none" aria-hidden="true">{isOpen ? '−' : '+'}</span>
@@ -160,6 +169,15 @@ export default function MeetCalendar({ meets, months = 6, onPick, picked, action
               {isOpen && (
                 <div className="px-3 pb-3 space-y-2">
                   {m.target_events?.length > 0 && <p className="text-xs text-pool-300">Target events: {m.target_events.join(', ')}</p>}
+                  {m.my_plan && (
+                    <div className="bg-pool-700/40 rounded-lg px-3 py-2 text-xs text-pool-300 space-y-0.5">
+                      <p className="font-semibold text-pool-200">What the swimmer said</p>
+                      <p>{[m.my_plan.going ? 'Going' : 'Not said they\'re going',
+                        m.my_plan.priority ? PRIORITY[m.my_plan.priority].words : 'no priority picked'].join(' · ')}</p>
+                      {m.my_plan.events?.length > 0 && <p>Events they mean to swim: {m.my_plan.events.join(', ')}</p>}
+                      <p className="text-pool-500">From their side of the app. Only they can change it.</p>
+                    </div>
+                  )}
                   <EntriesByDay entries={m.entries} />
                   {actions?.(m)}
                   {onPick && (
@@ -172,7 +190,7 @@ export default function MeetCalendar({ meets, months = 6, onPick, picked, action
             </div>
           )
         })}
-      </div>
+      </div>}
     </section>
   )
 }

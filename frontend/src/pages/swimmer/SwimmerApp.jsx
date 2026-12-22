@@ -9,8 +9,8 @@ import { Card, useMine } from './ui'
 import SwimmerHome from './SwimmerHome'
 import SwimmerSessions from './SwimmerSessions'
 import SwimmerLoadPage from './SwimmerLoadPage'
-import SwimmerTraining from './SwimmerTraining'
-import SwimmerRacing from './SwimmerRacing'
+import TrainingSessions, { TrainingAnalysis, TrainingGoals } from './SwimmerTraining'
+import SwimmerRacing, { RacingGoals, RacingReviews } from './SwimmerRacing'
 import SwimmerTimes from './SwimmerTimes'
 import SwimmerPlan from './SwimmerPlan'
 import { GoalDetail, GoalsGuide, SwimmerGoals } from './SwimmerGoals'
@@ -244,8 +244,12 @@ function Shell() {
       <main className="flex-1 px-4 pt-2 pb-28 space-y-4">
         <Routes>
           <Route index element={<SwimmerHome />} />
-          <Route path="training" element={<SwimmerTraining />} />
+          <Route path="training" element={<TrainingSessions />} />
+          <Route path="training/analysis" element={<TrainingAnalysis />} />
+          <Route path="training/goals" element={<TrainingGoals />} />
           <Route path="racing" element={<SwimmerRacing />} />
+          <Route path="racing/goals" element={<RacingGoals />} />
+          <Route path="racing/reviews" element={<RacingReviews />} />
           <Route path="sessions" element={<SwimmerSessions />} />
           <Route path="load" element={<SwimmerLoadPage />} />
           <Route path="times" element={<SwimmerTimes />} />

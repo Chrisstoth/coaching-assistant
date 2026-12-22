@@ -4,9 +4,10 @@ import {
   clampWindow, eventOptions, formatSeconds, halves, lapSplits, openingWindow, raceParts, sortSwims, swimsFor, timeRange,
 } from '../swimmerTimes'
 
-// A swimmer's times, one event at a time: the trend chart (two years to start
-// with, then drag to move and pinch, scroll or +/- to zoom) and every swim in a
-// table that sorts by date or by time. The target events come first.
+// A swimmer's times, one event at a time: the trend chart (time or WA points, two
+// years to start with; drag to move, pinch, scroll or +/- to zoom) and every swim
+// in a table that sorts by date or by time, ten rows high and scrolling for the
+// rest. The target events come first.
 
 const W = 340
 const H = 210
@@ -31,11 +32,12 @@ function Chart({ rows }) {
   const [win, setWin] = useState(() => openingWindow(rows))
   const [pick, setPick] = useState(null)
   const [metric, setMetric] = useState('time')
+  const [range, setRangeKey] = useState('2 years')
   const svg = useRef(null)
   const pointers = useRef(new Map())
   const drag = useRef(null)
 
-  useEffect(() => { setWin(openingWindow(rows)); setPick(null) }, [rows])
+  useEffect(() => { setWin(openingWindow(rows)); setPick(null); setRangeKey('2 years') }, [rows])
 
   const span = win.to - win.from
   // Some swims carry no points, so the points view plots only those that do.
@@ -131,27 +133,20 @@ function Chart({ rows }) {
 
   return (
     <div className="space-y-2">
-      <div className="flex gap-1.5" role="group" aria-label="Chart shows">
-        {[['time', 'Time'], ['points', 'WA points']].map(([name, text]) => (
-          <button key={name} type="button" aria-pressed={metric === name} onClick={() => setMetric(name)}
-            className={`text-[11px] px-2.5 py-1 rounded-md border ${metric === name ? 'border-accent-500 text-pool-100' : 'border-pool-700 text-pool-400'}`}>
-            {text}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center gap-1.5 flex-wrap">
-        {RANGES.map(([label, days]) => (
-          <button key={label} type="button" onClick={() => setRange(days)}
-            className="text-[11px] px-2.5 py-1 rounded-md border border-pool-700 text-pool-300 hover:border-accent-500">
-            {label}
-          </button>
-        ))}
-        <span className="ml-auto flex gap-1">
-          <button type="button" onClick={() => zoom(1.4)} aria-label="Zoom out"
-            className="w-7 h-7 rounded-md border border-pool-700 text-pool-300">−</button>
-          <button type="button" onClick={() => zoom(1 / 1.4)} aria-label="Zoom in"
-            className="w-7 h-7 rounded-md border border-pool-700 text-pool-300">+</button>
-        </span>
+      <div className="flex items-center gap-1.5">
+        <select value={metric} onChange={e => setMetric(e.target.value)} aria-label="Chart shows"
+          className="flex-1 min-w-0 bg-pool-800 border border-pool-700 rounded-md px-2 py-1.5 text-xs text-pool-100">
+          <option value="time">Time</option>
+          <option value="points">WA points</option>
+        </select>
+        <select value={range} onChange={e => { setRangeKey(e.target.value); setRange(RANGES.find(([l]) => l === e.target.value)?.[1] ?? null) }}
+          aria-label="Time frame" className="flex-1 min-w-0 bg-pool-800 border border-pool-700 rounded-md px-2 py-1.5 text-xs text-pool-100">
+          {RANGES.map(([label]) => <option key={label} value={label}>{label === 'All' ? 'All time' : `Last ${label}`}</option>)}
+        </select>
+        <button type="button" onClick={() => zoom(1.4)} aria-label="Zoom out"
+          className="w-8 h-8 shrink-0 rounded-md border border-pool-700 text-pool-300">−</button>
+        <button type="button" onClick={() => zoom(1 / 1.4)} aria-label="Zoom in"
+          className="w-8 h-8 shrink-0 rounded-md border border-pool-700 text-pool-300">+</button>
       </div>
 
       <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="w-full select-none bg-pool-900 rounded-lg"
@@ -182,24 +177,17 @@ function Chart({ rows }) {
               onClick={() => !drag.current?.moved && setPick(pick === r.id ? null : r.id)} style={{ cursor: 'pointer' }} />
           ))}
         </g>
-        <text x={PAD.l} y={8} fontSize="7.5" fill="rgb(var(--pool-500))">{points ? 'more points ↑' : 'faster ↓'}</text>
       </svg>
 
-      <div className="min-h-[2.25rem] text-xs text-pool-300">
-        {pick ? (() => {
-          const r = rows.find(row => row.id === pick)
-          return r ? (
-            <p><b className="font-mono text-pool-100">{r.time_display || formatSeconds(r.time_seconds)}</b>
-              {' · '}{new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-              {r.wa_points > 0 ? ` · ${Math.round(r.wa_points)} WA points` : ''}
-              {r.meet ? ` · ${r.meet}` : ''}{r.pb ? ' · a PB at the time' : ''}</p>
-          ) : null
-        })() : (
-          <p className="text-pool-500">
-            Drag to move along, pinch or scroll to zoom, tap a dot for the swim. The larger coloured dots were a PB when swum.
-          </p>
-        )}
-      </div>
+      {pick && (() => {
+        const r = rows.find(row => row.id === pick)
+        return r ? (
+          <p className="text-xs text-pool-300"><b className="font-mono text-pool-100">{r.time_display || formatSeconds(r.time_seconds)}</b>
+            {' · '}{new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+            {r.wa_points > 0 ? ` · ${Math.round(r.wa_points)} WA points` : ''}
+            {r.meet ? ` · ${r.meet}` : ''}{r.pb ? ' · a PB at the time' : ''}</p>
+        ) : null
+      })()}
     </div>
   )
 }
@@ -320,9 +308,9 @@ export default function TimesHistory({ times, targetEvents, rowAction }) {
             <Chart rows={rows} />
           </div>
 
-          <div className="bg-pool-800 rounded-xl px-3 py-1">
+          <div className="bg-pool-800 rounded-xl px-3 pb-1 max-h-[25rem] overflow-y-auto overscroll-contain">
             <table className="w-full text-sm">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-pool-800">
                 <tr className="text-xs border-b border-pool-700">
                   <SortHead label="Date" column="date" sort={sort} onSort={onSort} />
                   <SortHead label="Time" column="time" sort={sort} onSort={onSort} />

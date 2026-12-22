@@ -1904,6 +1904,21 @@ class SwimmerOwnGoal(Base):
     closed_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class SwimmerMeetPlan(Base):
+    """A gala the swimmer says they're going to: how much it matters to them (A / B / C)
+    and the events they mean to swim. Theirs alone: the coach's entries are separate."""
+    __tablename__ = "swimmer_meet_plans"
+    __table_args__ = (UniqueConstraint("swimmer_id", "meet_id", name="uq_swimmer_meet_plan"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    meet_id = Column(Integer, ForeignKey("meets.id", ondelete="CASCADE"), nullable=False, index=True)
+    going = Column(Boolean, nullable=False, default=True)
+    priority = Column(String(1), nullable=True)                   # A / B / C
+    events = Column(JSON, nullable=True)                          # ["100 Freestyle", ...]
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class SwimmerGoalUpdate(Base):
     """A dated note on progress towards one of the swimmer's own goals, with a 1-5
     rating. A rating with no words is fine."""
@@ -1986,6 +2001,9 @@ class SwimmerNote(Base):
     subject_date = Column(Date, nullable=True)
     match_key = Column(String, nullable=True, index=True)         # the same set or event elsewhere
     text = Column(Text, nullable=True)
+    # How it went, each out of 5 to one decimal: {"attitude": 4, "feel": 3.5}. Which
+    # ones depend on what the note is on (swimmer_notes.RATINGS).
+    ratings = Column(JSON, nullable=True)
     private = Column(Boolean, nullable=False, default=False)      # "just for me", even with sharing on
     held = Column(Boolean, nullable=False, default=False)         # read like a message, so kept back
     shared_at = Column(DateTime(timezone=True), nullable=True)

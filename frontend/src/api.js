@@ -803,6 +803,7 @@ export const api = {
   inviteSwimmer: (id) => request('POST', `/swimmer-access/${id}/invite`),
   revokeSwimmerAccess: (id) => request('POST', `/swimmer-access/${id}/revoke`),
   previewSwimmer: (id) => request('POST', `/swimmer-access/${id}/preview`),
+  getSwimmerMeetPlans: (id) => request('GET', `/swimmer-access/${id}/meet-plans`),
   setSwimmerSharing: (id, kind, on) => request('POST', `/swimmer-access/${id}/sharing/${kind}`, { on }),
   getSessionsAwaitingDebrief: () => request('GET', '/dashboard/sessions-awaiting-debrief'),
   skipSessionDebrief: (sessionId) => request('POST', `/dashboard/sessions-awaiting-debrief/${sessionId}/skip`),

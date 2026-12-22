@@ -26,6 +26,12 @@ NOTE_LIMIT = 500
 SUBJECT_KINDS = ("line", "session", "swim", "meet", "week", "day")
 SHARING_KINDS = {"notes": "Your notes", "trackers": "Your trackers"}
 TRACKER_KINDS = ("time", "number", "scale", "yesno", "words")
+# What a swimmer can rate, out of 5 to one decimal, on a session, a meet or a race.
+RATINGS = {
+    "session": ("attitude", "execution", "energy_before", "energy_after", "discipline"),
+    "meet": ("overall",),
+    "swim": ("plan", "feel", "energy_before", "energy_after", "attitude", "nerves"),
+}
 PRESETS = [
     {"name": "Times held", "kind": "time", "unit": None, "hint": "The time you held on a set, e.g. 1:12"},
     {"name": "Effort", "kind": "scale", "unit": None, "hint": "How hard it felt, 1 to 10"},
@@ -169,6 +175,29 @@ def subject(db: DBSession, swimmer: models.Swimmer, kind: str, ref: dict) -> dic
 
 # ---------------------------------------------------------------- tracker values
 
+def parse_ratings(kind: str, ratings) -> Optional[dict]:
+    """Only the ratings that were set, each 1 to 5 to one decimal; None when none were."""
+    if not ratings:
+        return None
+    if not isinstance(ratings, dict):
+        raise HTTPException(422, "Ratings go as a list of what and how much.")
+    allowed = RATINGS.get(kind, ())
+    out = {}
+    for key, value in ratings.items():
+        if value is None:
+            continue
+        if key not in allowed:
+            raise HTTPException(422, f"Can't rate {key} on this.")
+        try:
+            number = round(float(value), 1)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Ratings are numbers from 1 to 5.")
+        if not 1 <= number <= 5:
+            raise HTTPException(422, "Ratings are from 1 to 5.")
+        out[key] = number
+    return out or None
+
+
 def parse_value(tracker: models.SwimmerTracker, value) -> tuple:
     """(number, words) for a tracker's kind, or a 422 saying what's wanted."""
     if tracker.kind == "words":
@@ -214,7 +243,7 @@ def note_out(n: models.SwimmerNote, values: list, trackers: dict, for_coach: boo
     out = {
         "id": n.id, "kind": n.subject_kind, "key": n.subject_key, "label": n.subject_label,
         "context": n.subject_context, "date": n.subject_date.isoformat() if n.subject_date else None,
-        "text": n.text, "created_at": iso(n.created_at),
+        "text": n.text, "ratings": n.ratings or {}, "created_at": iso(n.created_at),
         "values": [
             {"tracker_id": v.tracker_id, "tracker": trackers[v.tracker_id].name, "value": value_text(trackers[v.tracker_id], v)}
             for v in values if v.tracker_id in trackers and (not for_coach or v.shared_at)
@@ -223,6 +252,7 @@ def note_out(n: models.SwimmerNote, values: list, trackers: dict, for_coach: boo
     if for_coach:
         if not n.shared_at:
             out["text"] = None          # a value shared through the trackers agreement, without the words
+            out["ratings"] = {}
         return out
     out.update({"private": n.private, "held": n.held, "shared": bool(n.shared_at)})
     return out

@@ -6,6 +6,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { isPreview, me, signOut } from '../../swimmerApi'
 import { dayLabel } from '../../swimmerView'
 import { Card, Chips, Loading, PageHead, useMine } from './ui'
+import { MEET_RATINGS, SESSION_RATINGS, SWIM_RATINGS, ratingsText } from './ratings'
+
+const RATINGS_FOR = { session: SESSION_RATINGS, meet: MEET_RATINGS, swim: SWIM_RATINGS }
 
 export const KIND_NAMES = { line: 'Set', session: 'Session', swim: 'Race', meet: 'Meet', week: 'Week', day: 'Day' }
 const TRACKER_KINDS = [['time', 'A time'], ['number', 'A number'], ['scale', '1 to 10'], ['yesno', 'Yes / no'], ['words', 'A few words']]
@@ -79,6 +82,9 @@ export function NoteItem({ note, onDeleted, showWhat = false }) {
         <p className="text-xs text-pool-400">
           <b className="text-pool-200">{KIND_NAMES[note.kind] || 'Note'}</b> · {note.label}{note.context ? ` · ${note.context}` : ''}
         </p>
+      )}
+      {Object.keys(note.ratings || {}).length > 0 && (
+        <p className="text-xs text-pool-200">{ratingsText(note.ratings, RATINGS_FOR[note.kind] || [])}</p>
       )}
       {note.text && <p className="text-sm text-pool-100 whitespace-pre-line">{note.text}</p>}
       {note.values.length > 0 && (

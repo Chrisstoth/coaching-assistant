@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session as DBSession
 from backend import models
 from backend.auth_dep import preview_token
 from backend.database import get_db
-from backend.routers.me import own_goals
+from backend.routers.me import meet_plans, own_goals
 from backend.services import swimmer_notes as notes
 from backend.services import swimmer_side as side
 
@@ -117,6 +117,14 @@ def access_state(swimmer_id: int, db: DBSession = Depends(get_db)):
         "sharing": notes.sharing_state(db, sw),
         "shared": notes.shared_with_coach(db, swimmer_id),
     }
+
+
+@router.get("/{swimmer_id}/meet-plans")
+def their_meet_plans(swimmer_id: int, db: DBSession = Depends(get_db)):
+    """The galas the swimmer put themselves down for (going, their own A / B / C,
+    the events they mean to swim). For the coach to see, not change."""
+    _swimmer(db, swimmer_id)
+    return {"plans": [{"meet_id": k, **v} for k, v in meet_plans(db, swimmer_id).items()]}
 
 
 @router.post("/{swimmer_id}/invite")

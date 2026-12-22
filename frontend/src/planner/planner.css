@@ -427,6 +427,8 @@
 .sp .wv-key{margin:2px 0 0;font-size:11px}
 .sp .wv-cols{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 @media (min-width:1000px){.sp .wv-cols.both{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:start}}
+/* stacked (phones, narrow screens): the plan for this week first, what happened last week under it */
+@media (max-width:999.98px){.sp .wv-cols>.wv-main{order:-1}}
 .sp .wv-main{display:grid;gap:14px;min-width:0}
 .sp .wv-ph{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .sp .wv-ph h2{margin:2px 0 1px;font-family:var(--f-display);font-size:18px;line-height:1.2}

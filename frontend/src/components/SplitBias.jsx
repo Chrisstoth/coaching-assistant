@@ -6,6 +6,7 @@ import { formatSeconds, splitBias, splitChoices } from '../swimmerTimes'
 // what share of the time each length takes. Coach's Times tab and the swimmer's.
 
 const signed = s => `${s > 0 ? '+' : ''}${s.toFixed(2)}s`
+const PICK = 'w-full min-w-0 bg-pool-700 border border-pool-600 rounded-md px-2 py-2 text-xs text-pool-100'
 
 export default function SplitBias({ times }) {
   const choices = useMemo(() => splitChoices(times), [times])
@@ -33,22 +34,17 @@ export default function SplitBias({ times }) {
   return (
     <section className="bg-pool-800 rounded-xl p-3 space-y-3">
       <p className="text-xs font-semibold uppercase tracking-wider text-pool-400">How they split</p>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Distance">
-        {distances.map(d => (
-          <button key={d} type="button" onClick={() => setDistance(d)} aria-pressed={distance === d}
-            className={`desk-btn desk-btn--sm px-3 ${distance === d ? 'desk-btn--primary' : ''}`}>{d}</button>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Stroke">
-        {strokes.map(s => (
-          <button key={s} type="button" onClick={() => setStroke(s)} aria-pressed={stroke === s}
-            className={`desk-btn desk-btn--sm px-3 ${stroke === s ? 'desk-btn--primary' : ''}`}>{s}</button>
-        ))}
-        <select value={course} onChange={e => setCourse(e.target.value)} aria-label="Pool"
-          className="bg-pool-700 rounded px-2 text-xs border border-pool-600">
+      <div className="grid grid-cols-3 gap-1.5">
+        <select value={distance ?? ''} onChange={e => setDistance(Number(e.target.value))} aria-label="Distance" className={PICK}>
+          {distances.map(d => <option key={d} value={d}>{d} m</option>)}
+        </select>
+        <select value={stroke ?? ''} onChange={e => setStroke(e.target.value)} aria-label="Stroke" className={PICK}>
+          {strokes.map(x => <option key={x} value={x}>{x}</option>)}
+        </select>
+        <select value={course} onChange={e => setCourse(e.target.value)} aria-label="Pool" className={PICK}>
           <option value="">Both pools</option>
-          <option value="SCM">SCM</option>
-          <option value="LCM">LCM</option>
+          <option value="SCM">Short course</option>
+          <option value="LCM">Long course</option>
         </select>
       </div>
 

@@ -3,7 +3,7 @@ import AttendanceStats from '../../components/AttendanceStats'
 import LoadExplorer from '../../components/LoadExplorer'
 import { me } from '../../swimmerApi'
 import { km } from '../../swimmerView'
-import { Card, Chips, Loading, PageHead, useMine } from './ui'
+import { Card, Loading, PageHead, useMine } from './ui'
 import { NoteButton, useNoteCounts } from './notes'
 
 /** Their own distance, the same chart the coach has on their page: the week in full,
@@ -21,17 +21,22 @@ export default function SwimmerLoadPage({ embedded = false }) {
 
   return (
     <>
-      {embedded ? (
-        <p className="px-1 pt-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">
-          Load · {km(total)} over {weeks} weeks
-        </p>
-      ) : (
+      {!embedded && (
         <PageHead kicker="Load" title={km(total)}>
           {sessions} session{sessions === 1 ? '' : 's'} over {weeks} weeks
         </PageHead>
       )}
-      <Chips label="How far back" value={weeks} onChange={setWeeks}
-        options={[['4', '4 weeks'], ['8', '8 weeks'], ['12', '12 weeks'], ['26', '26 weeks']]} />
+      <div className="flex items-center justify-between gap-3 px-1">
+        <p className="text-sm text-pool-300">
+          <b className="text-pool-100">{km(total)}</b> · {sessions} session{sessions === 1 ? '' : 's'}
+        </p>
+        <select value={weeks} onChange={e => setWeeks(e.target.value)} aria-label="How far back"
+          className="bg-pool-800 border border-pool-600 rounded-md px-3 py-2 text-sm text-pool-100">
+          {[['4', 'Last 4 weeks'], ['8', 'Last 8 weeks'], ['12', 'Last 12 weeks'], ['26', 'Last 26 weeks']].map(([k, label]) => (
+            <option key={k} value={k}>{label}</option>
+          ))}
+        </select>
+      </div>
 
       <Card>
         <LoadExplorer weeks={data.weeks}

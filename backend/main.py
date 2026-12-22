@@ -52,6 +52,12 @@ def _migrate_swimmer_goals():
         if "meet_id" not in cols:
             conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN meet_id INTEGER"))
         conn.commit()
+    if "swimmer_notes" in insp.get_table_names():
+        note_cols = {c["name"] for c in insp.get_columns("swimmer_notes")}
+        if "ratings" not in note_cols:
+            with engine.connect() as conn:
+                conn.execute(text("ALTER TABLE swimmer_notes ADD COLUMN ratings JSON"))
+                conn.commit()
 
 
 def _migrate_sessions():

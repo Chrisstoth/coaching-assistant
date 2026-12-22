@@ -10,7 +10,7 @@ function heldText(reasons) {
   return reasons?.length ? `Held back because it has ${reasons.join(', ')}. It stays here and never reaches your coach.` : ''
 }
 
-export const goalHome = goal => (goal?.kind === 'racing' || goal?.kind === 'meet' ? '/me/racing' : '/me/training')
+export const goalHome = goal => (goal?.kind === 'racing' || goal?.kind === 'meet' ? '/me/racing/goals' : '/me/training/goals')
 
 /** The coach's goals for them, read-only. */
 export function CoachGoals({ goals }) {
@@ -54,7 +54,7 @@ export function GoalsBoard({ goals, kind, title, onChanged, placeholder }) {
 
 function GoalTile({ goal, onChanged }) {
   const [open, setOpen] = useState(false)
-  const [rating, setRating] = useState(goal.updates[0]?.rating || 3)
+  const [rating, setRating] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -88,7 +88,8 @@ function GoalTile({ goal, onChanged }) {
       {latest?.text && <p className="text-xs text-pool-300">&ldquo;{latest.text}&rdquo;</p>}
       {!isPreview() && (open ? (
         <div className="space-y-2 pt-1">
-          <div role="group" aria-label="How's it going, 1 to 5" className="flex gap-1.5">
+          <p className="text-xs text-pool-400">How close are you? 1 = not yet · 5 = there</p>
+          <div role="group" aria-label="How close are you, 1 to 5" className="flex gap-1.5">
             {[1, 2, 3, 4, 5].map(n => (
               <button key={n} type="button" onClick={() => setRating(n)} aria-pressed={rating === n}
                 className={`desk-btn desk-btn--sm flex-1 text-base ${rating === n ? 'desk-btn--primary' : ''}`}>{n}</button>
@@ -99,11 +100,11 @@ function GoalTile({ goal, onChanged }) {
             className="w-full bg-pool-800 border border-pool-600 rounded-md p-2.5 text-sm text-pool-100 resize-none" />
           <div className="flex gap-2">
             <button type="button" onClick={() => setOpen(false)} className="desk-btn desk-btn--sm flex-1">Cancel</button>
-            <button type="button" disabled={busy} onClick={save} className="desk-btn desk-btn--sm desk-btn--primary flex-1">Save update</button>
+            <button type="button" disabled={busy || !rating} onClick={save} className="desk-btn desk-btn--sm desk-btn--primary flex-1">Save update</button>
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} className="desk-btn desk-btn--sm w-full">Rate this week</button>
+        <button type="button" onClick={() => setOpen(true)} className="desk-btn desk-btn--sm w-full">Add an update</button>
       ))}
       {note && <p className="text-xs text-amber-400">{note}</p>}
     </div>

@@ -455,6 +455,7 @@ export default function SwimmerDetail() {
   const [savingBenchmark, setSavingBenchmark] = useState(false)
   const [groupHistory, setGroupHistory] = useState(null)
   const [overview, setOverview] = useState(null)
+  const [meetPlans, setMeetPlans] = useState({})        // the swimmer's own gala picks, read-only
   const [eventsOpen, setEventsOpen] = useState(false)
   const [showExcForm, setShowExcForm] = useState(false)
   const [staffOpen, setStaffOpen] = useState(false)
@@ -481,6 +482,7 @@ export default function SwimmerDetail() {
       api.getRaceObservations(id).then(setRaceObs)
     }
     if (tab === 'Overview' || tab === 'Racing') api.getSwimmerOverview(id).then(setOverview).catch(() => setOverview(null))
+    if (show('Calendar')) api.getSwimmerMeetPlans(id).then(r => setMeetPlans(Object.fromEntries((r.plans || []).map(p => [p.meet_id, p])))).catch(() => setMeetPlans({}))
     if (show('Times') || show('MeetNotes')) {
       api.getSwimmerTimes(id, { limit: 5000 }).then(setTimes)
       api.getSwimmerRelays(id).then(setRelays).catch(() => setRelays([]))
@@ -1407,7 +1409,10 @@ export default function SwimmerDetail() {
           </div>
         )}
 
-        {show('Calendar') && <MeetCalendar meets={overview?.meets || []} />}
+        {show('Calendar') && (
+          <MeetCalendar meets={(overview?.meets || []).map(m => meetPlans[m.id]
+            ? { ...m, my_plan: meetPlans[m.id], my_target: m.my_target || meetPlans[m.id].going } : m)} />
+        )}
 
         {show('MeetNotes') && <MeetRaceNotes swimmerId={Number(id)} times={times} notes={raceObs} setNotes={setRaceObs} />}
 
