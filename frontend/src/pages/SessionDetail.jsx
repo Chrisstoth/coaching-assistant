@@ -4,6 +4,7 @@ import { api } from '../api'
 import { DEFAULT_PRESENTATION, energyPresentation, openSessionPrint } from '../sessionPresentation'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 import SetRows from '../components/SetRows'
+import { LOAD_KEYS, loadZone } from '../loadZones'
 
 const VOL_KEYS = ['aerobic', 'threshold', 'vo2', 'race_pace', 'lact_tol', 'short_race_pace', 'kicking', 'sprint']
 const VOL_LABELS = { aerobic: 'Aerobic', threshold: 'Threshold', vo2: 'VO2', race_pace: 'Race Pace', lact_tol: 'Lact Tol', short_race_pace: 'Short Race', kicking: 'Kicking', sprint: 'Sprint' }
@@ -40,7 +41,8 @@ function VolumeEditor({ value = {}, onChange, presentation = DEFAULT_PRESENTATIO
 
 function VolumeDisplay({ breakdown, presentation = DEFAULT_PRESENTATION }) {
   if (!breakdown) return null
-  const entries = VOL_KEYS.map(k => [k, breakdown[k] || 0]).filter(([, v]) => v > 0)
+  const entries = [...LOAD_KEYS.map(([k]) => k), ...Object.keys(breakdown).filter(k => !LOAD_KEYS.some(([key]) => key === k) && k !== 'unspecified')]
+    .map(k => [k, Number(breakdown[k]) || 0]).filter(([, v]) => v > 0)
   if (!entries.length) return null
   const total = entries.reduce((s, [, v]) => s + v, 0)
   return (
@@ -48,8 +50,8 @@ function VolumeDisplay({ breakdown, presentation = DEFAULT_PRESENTATION }) {
       <p className="text-xs text-pool-500 mb-1.5">Volume breakdown</p>
       <div className="flex flex-wrap gap-1.5">
         {entries.map(([k, v]) => (
-          <span key={k} className="text-xs px-2 py-0.5 rounded font-medium" style={{ background: VOL_COLOURS[k] + '33', color: VOL_COLOURS[k], border: `1px solid ${VOL_COLOURS[k]}55` }}>
-            {energyPresentation(k, presentation).label || VOL_LABELS[k]} {(v / 1000).toFixed(2)}km
+          <span key={k} className="text-xs px-2 py-0.5 rounded font-medium" style={{ background: loadZone(k).hex + '33', color: loadZone(k).hex, border: `1px solid ${loadZone(k).hex}55` }}>
+            {(k !== 'aerobic' && VOL_KEYS.includes(k) && energyPresentation(k, presentation).label) || loadZone(k).label} {(v / 1000).toFixed(2)}km
           </span>
         ))}
       </div>

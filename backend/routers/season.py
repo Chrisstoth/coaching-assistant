@@ -25,7 +25,7 @@ PHASE_COLOURS = {
     'taper': 'yellow', 'competition': 'red', 'recovery': 'teal', 'transition': 'pool',
 }
 
-VOLUME_KEYS = ['aerobic', 'threshold', 'vo2', 'race_pace', 'lact_tol', 'short_race_pace', 'kicking', 'sprint']
+from backend.services.training_load import VOLUME_KEYS
 
 class BlockIn(BaseModel):
     macro_id: Optional[int] = None

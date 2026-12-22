@@ -6,16 +6,10 @@ import { aimLabels } from '../squadGroups'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 import SeasonTimeline from '../components/SeasonTimeline'
 import ClubPrintHeader from '../components/ClubPrintHeader'
+import { LOAD_KEYS } from '../loadZones'
 
-const VOLUME_LABELS = {
-  aerobic: 'Aer', threshold: 'Thr', vo2: 'VO2', race_pace: 'RP',
-  lact_tol: 'LT', short_race_pace: 'SRP', kicking: 'Kck', sprint: 'Spr',
-}
-const VOLUME_COLOURS = {
-  aerobic: 'bg-blue-500', threshold: 'bg-yellow-500', vo2: 'bg-orange-500',
-  race_pace: 'bg-purple-500', lact_tol: 'bg-red-500', short_race_pace: 'bg-pink-500',
-  kicking: 'bg-teal-500', sprint: 'bg-green-500',
-}
+const VOLUME_COLOURS = Object.fromEntries(LOAD_KEYS.map(([k, , , , bg]) => [k, bg]))
+const VOLUME_LABELS = Object.fromEntries(LOAD_KEYS.map(([k, , short]) => [k, short]))
 
 const PHASE_COLOURS = {
   base:        { bg: 'bg-blue-900/40',   border: 'border-blue-700/60',   text: 'text-blue-300',   bar: 'bg-blue-500'   },

@@ -28,14 +28,22 @@ from sqlalchemy.orm import Session as DBSession
 from backend import models
 from backend.services.availability import availability_ranges, counts_on_register, is_excused
 
-VOLUME_KEYS = ["aerobic", "threshold", "vo2", "race_pace", "lact_tol", "short_race_pace", "kicking", "sprint"]
-HIGH_INTENSITY = ("vo2", "race_pace", "lact_tol", "short_race_pace", "sprint")
-SPEED = ("short_race_pace", "sprint")          # fast, neural work
-AEROBIC = ("aerobic", "threshold")
+# Every zone a session's metres can be counted in (session_notation.ZONE_KEYS, plus
+# the older keys AI-written sessions use). "aerobic" alone is steady aerobic; the
+# aerobic_* kinds add up with it. Only "unspecified" is left out of the totals here.
+VOLUME_KEYS = ["recovery", "aerobic", "aerobic_build", "aerobic_fe", "aerobic_pace", "aerobic_drill", "threshold", "vo2",
+               "race_pace", "lact_tol", "short_race_pace", "hvo", "sprint", "underwater", "drill_prop",
+               "drill_tech", "kicking"]
+HIGH_INTENSITY = ("vo2", "race_pace", "lact_tol", "short_race_pace", "hvo", "sprint")
+SPEED = ("short_race_pace", "hvo", "sprint")          # fast, neural work
+AEROBIC = ("aerobic", "aerobic_build", "aerobic_fe", "aerobic_pace", "aerobic_drill", "threshold")
 
 ZONE_LABELS = {
-    "aerobic": "aerobic", "threshold": "threshold", "vo2": "VO2", "race_pace": "race pace",
-    "lact_tol": "lactate", "short_race_pace": "short race pace", "kicking": "kick", "sprint": "sprint",
+    "recovery": "recovery", "aerobic": "steady aerobic", "aerobic_build": "aerobic build/descend",
+    "aerobic_fe": "aerobic fast/easy", "aerobic_pace": "aerobic pace hold", "aerobic_drill": "aerobic drill/swim", "threshold": "threshold", "vo2": "VO2",
+    "race_pace": "race pace", "lact_tol": "lactate", "short_race_pace": "short race pace", "hvo": "HVO",
+    "sprint": "sprint", "underwater": "underwater", "drill_prop": "proprioception drill",
+    "drill_tech": "technique drill", "kicking": "kick",
 }
 
 WINDOW_WEEKS = 6

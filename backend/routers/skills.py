@@ -22,7 +22,7 @@ from backend.services.terminology import coach_terminology_context, coach_zone_l
 
 router = APIRouter()
 
-VOLUME_KEYS = ['aerobic', 'threshold', 'vo2', 'race_pace', 'lact_tol', 'short_race_pace', 'kicking', 'sprint']
+from backend.services.training_load import VOLUME_KEYS
 
 
 # ---------------------------------------------------------------------------

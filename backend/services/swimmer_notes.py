@@ -143,10 +143,15 @@ def subject(db: DBSession, swimmer: models.Swimmer, kind: str, ref: dict) -> dic
         t = db.get(models.SwimTime, int(ref.get("swim_id") or 0))
         if not t or t.swimmer_id != swimmer.id:
             raise HTTPException(404, "Swim not found")
-        label = " · ".join(x for x in (t.event, fmt_time(t.time_seconds)) if x)
+        # The event as the coach's side reads it, so '50 100 Freestyle L' and
+        # '100 Freestyle LCM' are the same race
+        from backend.services.target_times import course_of, race_event
+        distance, stroke = race_event(t)
+        event = " ".join(x for x in ((f"{distance} {stroke}" if distance and stroke else t.event), course_of(t)) if x)
+        label = " · ".join(x for x in (event, fmt_time(t.time_seconds)) if x)
         context = " · ".join(x for x in (t.meet, day_text(t.date), t.round) if x)
         return {"key": f"swim:{t.id}", "label": label, "context": context or None, "date": t.date,
-                "match": f"event:{norm(t.event)}" if t.event else None}
+                "match": f"event:{norm(event)}" if event else None}
     if kind == "meet":
         m = db.get(models.Meet, int(ref.get("meet_id") or 0))
         if not m:

@@ -12,14 +12,24 @@ from typing import Optional
 from sqlalchemy.orm import Session as DBSession
 
 from backend import models
+from backend.services import session_notation as N
 from backend.services.training_load import _group_volume, _monday
 
 # The zones a session is counted in, gathered into what a coach asks about.
 BUCKETS = {
-    "aerobic": ("recovery", "aerobic"),
+    "recovery": ("recovery",),
+    "aerobic": ("aerobic",),                 # steady aerobic
+    "aerobic_build": ("aerobic_build",),
+    "aerobic_fe": ("aerobic_fe",),
+    "aerobic_pace": ("aerobic_pace",),
+    "aerobic_drill": ("aerobic_drill",),
     "threshold": ("threshold",),
     "vo2": ("vo2",),
     "anaerobic": ("lact_tol", "race_pace", "short_race_pace", "sprint"),
+    "hvo": ("hvo",),
+    "underwater": ("underwater",),
+    "drill_prop": ("drill_prop",),
+    "drill_tech": ("drill_tech",),
     "kick": ("kicking",),
     "unmarked": ("unspecified",),
 }
@@ -48,6 +58,22 @@ def _buckets(volume: dict) -> dict:
     return {name: round(sum(float(volume.get(z) or 0) for z in zones)) for name, zones in BUCKETS.items()}
 
 
+def _uw_focus(session: models.Session, group_number: Optional[int], cache: dict) -> int:
+    """Metres of the swimmer's group's swims with underwater work in them (Session Builder only)."""
+    if not session.builder:
+        return 0
+    if session.id not in cache:
+        try:
+            cache[session.id] = [round(z.get("uw_focus") or 0) for z in N.session_zones(session.builder)]
+        except Exception:  # noqa: BLE001 - an odd old session just has no figure
+            cache[session.id] = []
+    per_group = cache[session.id]
+    if not per_group:
+        return 0
+    i = (group_number or 1) - 1
+    return per_group[i] if 0 <= i < len(per_group) else per_group[0]
+
+
 def _per_hour(metres: int, minutes: int) -> Optional[int]:
     return round(metres / minutes * 60) if metres and minutes else None
 
@@ -64,6 +90,8 @@ def _totals(rows: list) -> dict:
         "timed_metres": sum(r["metres"] for r in timed),
         "timed_minutes": sum(r["minutes"] for r in timed),
         "zones": {name: sum(r["zones"][name] for r in rows) for name in BUCKETS},
+        # swims with underwater work in them, on top of the zones (their metres are in those)
+        "uw_focus": sum(r.get("uw_focus") or 0 for r in rows),
         "without_distance": sum(1 for r in rows if not r["metres"]),
     }
 
@@ -98,6 +126,7 @@ def weekly_load(db: DBSession, swimmer_id: int, weeks: int = 8, today: Optional[
     usual = groups_done[0][0] if groups_done else None
 
     by_week = {}
+    uw_cache = {}
     for entry, session in rows:
         volume = recorded.get(session.id)
         estimated = False
@@ -116,6 +145,7 @@ def weekly_load(db: DBSession, swimmer_id: int, weeks: int = 8, today: Optional[
             "minutes": minutes,
             "metres_per_hour": _per_hour(metres, minutes),
             "zones": zones,
+            "uw_focus": _uw_focus(session, entry.group_done or entry.group_planned or usual, uw_cache),
             "estimated": estimated and bool(metres),
         })
 

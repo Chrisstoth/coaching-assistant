@@ -1327,7 +1327,7 @@ def get_block_status(swimmer_id: int, db: DBSession = Depends(get_db)):
     swimmer = _get_or_404(swimmer_id, db)
     today = date.today()
 
-    VOLUME_KEYS = ['aerobic', 'threshold', 'vo2', 'race_pace', 'lact_tol', 'short_race_pace', 'kicking', 'sprint']
+    from backend.services.training_load import VOLUME_KEYS
 
     def iso_week(d):
         yr, wk, _ = d.isocalendar()

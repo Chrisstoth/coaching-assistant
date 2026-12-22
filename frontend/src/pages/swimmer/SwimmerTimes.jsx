@@ -40,7 +40,7 @@ export default function SwimmerTimes() {
               {m.swims.map(t => (
                 <div key={t.id} className="flex items-center justify-between gap-3 py-1">
                   <span className="min-w-0 text-sm text-pool-200">
-                    <b className="text-pool-100">{t.event}</b>{t.round ? <span className="text-pool-400"> · {t.round}</span> : null}
+                    <b className="text-pool-100">{t.event_name || t.event}</b>{t.round ? <span className="text-pool-400"> · {t.round}</span> : null}
                     <span className="block tabular-nums text-pool-300">{formatTime(t.time_seconds)}</span>
                   </span>
                   <NoteButton kind="swim" refObj={{ swim_id: t.id }} count={swimNotes[`swim:${t.id}`]} onChange={reloadSwims} />

@@ -1,6 +1,7 @@
 import { setRows, rowsTotalMetres } from './sessionSets.js'
 import { paperColours } from './clubTheme.js'
 import { zoneOfValue } from './notation/zones.js'
+import { LOAD_KEYS } from './loadZones.js'
 
 export const CANONICAL_ZONES = [
   'recovery', 'aerobic', 'threshold', 'vo2', 'race_pace',
@@ -11,7 +12,12 @@ export const CANONICAL_LABELS = {
   recovery: 'Recovery', aerobic: 'Aerobic', threshold: 'Threshold', vo2: 'VO2',
   race_pace: 'Race pace', lact_tol: 'Lactate tolerance', short_race_pace: 'Short race pace',
   sprint: 'Sprint', kicking: 'Kicking', mixed: 'Mixed',
+  // the Session Builder's finer kinds of work (loadZones.js)
+  aerobic_build: 'Aerobic build/descend', aerobic_fe: 'Aerobic fast/easy', aerobic_pace: 'Aerobic pace hold', aerobic_drill: 'Aerobic drill/swim',
+  hvo: 'HVO', underwater: 'Underwater', drill_prop: 'Drill: proprioception', drill_tech: 'Drill: technique',
 }
+
+const LOAD_HEX = Object.fromEntries(LOAD_KEYS.map(([k, , , hex]) => [k, hex]))
 
 const ZONE_ALIASES = { speed: 'sprint', vo2max: 'vo2', lactate_tolerance: 'lact_tol' }
 
@@ -52,7 +58,9 @@ export function levelsFromScale(scale) {
   const ids = new Set()
   return scale.zones.filter(z => z && String(z.label || '').trim()).map((z, index) => {
     const label = String(z.label).trim()
-    const canonical = zoneOfValue(Number(z.c))
+    // the naming list has no HVO of its own: the top of a scale is its sprint level
+    const found = zoneOfValue(Number(z.c))
+    const canonical = found === 'hvo' ? 'sprint' : found
     let id = label.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || `level-${index + 1}`
     if (ids.has(id)) id = `${id}-${index + 1}`
     ids.add(id)
@@ -114,7 +122,7 @@ export function energyPresentation(zone, settings) {
     || presentation.terminology_levels.find(level => String(level.label).toLowerCase() === key)
   return {
     label: match?.label || CANONICAL_LABELS[key] || String(zone || ''),
-    colour: /^#[0-9a-f]{6}$/i.test(match?.colour || '') ? match.colour : '#2563eb',
+    colour: /^#[0-9a-f]{6}$/i.test(match?.colour || '') ? match.colour : (LOAD_HEX[key] || '#2563eb'),
     description: match?.description || '',
   }
 }

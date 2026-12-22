@@ -2725,7 +2725,7 @@ def build_block_status_context(swimmer: models.Swimmer, db: DBSession) -> str:
     from collections import defaultdict
 
     today = date_type.today()
-    VOLUME_KEYS = ['aerobic', 'threshold', 'vo2', 'race_pace', 'lact_tol', 'short_race_pace', 'kicking', 'sprint']
+    from backend.services.training_load import VOLUME_KEYS
 
     def iso_week(d):
         yr, wk, _ = d.isocalendar()

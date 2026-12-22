@@ -39,7 +39,8 @@ class SwimmerLoadTests(unittest.TestCase):
         self.assertEqual(week["sessions"], 2)
         self.assertEqual(week["metres"], 4000)
         self.assertEqual(week["metres_per_hour"], 1333)
-        self.assertEqual(week["zones"]["aerobic"], 3200)
+        self.assertEqual(week["zones"]["aerobic"], 3000)
+        self.assertEqual(week["zones"]["recovery"], 200)          # recovery is its own, not aerobic
         self.assertEqual(week["zones"]["kick"], 400)
         self.assertEqual(week["zones"]["anaerobic"], 100)
         self.assertEqual(week["zones"]["unmarked"], 300)

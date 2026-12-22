@@ -83,6 +83,7 @@ function Compare({ people, weekIndex, onRemove }) {
             {zones.map(([key, label]) => row(label, totals.map(t => t.zones[key]
               ? <>{number(t.zones[key])} <span className="text-pool-500">{Math.round(t.zones[key] / t.metres * 100)}%</span></>
               : '—')))}
+            {totals.some(t => t.uw_focus > 0) && row('Swims with underwater work', totals.map(t => number(t.uw_focus)))}
             {totals.some(t => t.without_distance > 0) && row('Sessions with no plan', totals.map(t => t.without_distance || '—'))}
           </tbody>
         </table>

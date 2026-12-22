@@ -302,6 +302,40 @@ def zone_volume(zones: dict) -> dict:
     return {k: N.js_round(v["dist"]) for k, v in zones.items() if v["dist"]}
 
 
+def rezone_builder_sessions(db: DBSession) -> int:
+    """Re-count every Session Builder session's metres by zone under the current rules
+    (session_notation's zones), and each swimmer's recorded share of it, so last month
+    reads the same way as next month. Only what comes out different is written."""
+    changed = 0
+    for session in db.query(models.Session).filter(models.Session.builder.isnot(None)).all():
+        b = session.builder
+        if not isinstance(b, dict) or not b.get("blocks"):
+            continue
+        try:
+            zones = N.session_zones(b)
+        except Exception:  # noqa: BLE001 - an odd old session keeps what it has
+            continue
+        fresh = {i: zone_volume(z["zones"]) or None for i, z in enumerate(zones, start=1)}
+        groups = {g.group_number: g for g in session.groups or []}
+        for number, group in groups.items():
+            if number in fresh and group.volume_breakdown != fresh[number]:
+                group.volume_breakdown = fresh[number]
+                changed += 1
+        for load in db.query(models.SwimmerSessionLoad).filter(models.SwimmerSessionLoad.session_id == session.id):
+            number = load.group_number or (next(iter(groups)) if len(groups) == 1 else None)
+            group = groups.get(number)
+            if group is None:
+                continue
+            sub = next((sg for sg in group.sub_groups or [] if sg.label == load.sub_group_label), None) \
+                if load.sub_group_label else None
+            volume = (sub.volume_breakdown if sub and sub.volume_breakdown else group.volume_breakdown) or None
+            if load.volume_breakdown != volume:
+                load.volume_breakdown = volume
+                changed += 1
+    db.commit()
+    return changed
+
+
 def swum_volume(groups: list, swimmer_id: int, group_done: Optional[int], sub_group_done: Optional[str] = None) -> tuple:
     """What a swimmer who swam a group did: (metres per zone, the sub group's label).
 

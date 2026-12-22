@@ -15,6 +15,7 @@ import TargetTable from '../components/TargetTable'
 import TimesHistory from '../components/TimesHistory'
 import { groupLine, todayIso } from '../squadGroups'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
+import { LOAD_KEYS } from '../loadZones'
 
 // Five tabs, each made of the page's sections (shown in page order).
 const TABS = [
@@ -27,15 +28,8 @@ const TABS = [
 ]
 const PROFILE_DATA_TABS = ['Overview', 'Training', 'Racing', 'Profile']
 
-const VOLUME_COLOURS = {
-  aerobic: 'bg-blue-500', threshold: 'bg-yellow-500', vo2: 'bg-orange-500',
-  race_pace: 'bg-purple-500', lact_tol: 'bg-red-500', short_race_pace: 'bg-pink-500',
-  kicking: 'bg-teal-500', sprint: 'bg-green-500',
-}
-const VOLUME_LABELS = {
-  aerobic: 'Aer', threshold: 'Thr', vo2: 'VO2', race_pace: 'RP',
-  lact_tol: 'LT', short_race_pace: 'SRP', kicking: 'Kck', sprint: 'Spr',
-}
+const VOLUME_COLOURS = Object.fromEntries(LOAD_KEYS.map(([k, , , , bg]) => [k, bg]))
+const VOLUME_LABELS = Object.fromEntries(LOAD_KEYS.map(([k, , short]) => [k, short]))
 const PHASE_COLOURS = {
   base: 'text-blue-300', build: 'text-green-300', peak: 'text-orange-300',
   taper: 'text-yellow-300', competition: 'text-red-300', recovery: 'text-teal-300',

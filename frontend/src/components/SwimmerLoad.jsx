@@ -1,23 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { DISTANCE_BUCKETS } from '../loadZones'
 
-export const ZONES = [
-  ['aerobic', 'Aerobic', 'bg-blue-500'],
-  ['threshold', 'Threshold', 'bg-yellow-500'],
-  ['vo2', 'VO2', 'bg-orange-500'],
-  ['anaerobic', 'Anaerobic', 'bg-red-500'],
-  ['kick', 'Kick', 'bg-teal-500'],
-  ['unmarked', 'No intensity set', 'bg-pool-500'],
-]
+export const ZONES = DISTANCE_BUCKETS.map(([key, label, , bg]) => [key, label, bg])
 
 const day = (iso, options) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', options)
 const km = m => (m ? `${(m / 1000).toFixed(1)} km` : '—')
 const metres = m => `${m.toLocaleString('en-GB')} m`
 
-function Zones({ zones }) {
+// uw is the metres of swims with underwater work in them: already in their zones, so shown apart
+function Zones({ zones, uw }) {
   const used = ZONES.filter(([key]) => zones[key] > 0)
-  if (!used.length) return null
+  if (!used.length && !uw) return null
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-pool-300">
       {used.map(([key, label, colour]) => (
@@ -25,6 +20,7 @@ function Zones({ zones }) {
           <span className={`w-2 h-2 ${colour}`} />{label} {metres(zones[key])}
         </span>
       ))}
+      {uw > 0 && <span className="text-pool-400">with underwater work {metres(uw)}</span>}
     </div>
   )
 }
@@ -70,7 +66,7 @@ export default function SwimmerLoad({ swimmerId }) {
           {km(week.metres)} · {week.sessions} session{week.sessions === 1 ? '' : 's'}
           {week.metres_per_hour ? ` · ${metres(week.metres_per_hour)} an hour` : ''}
         </p>
-        <Zones zones={week.zones} />
+        <Zones zones={week.zones} uw={week.uw_focus} />
       </div>
 
       {week.session_list.map(s => (
@@ -85,7 +81,7 @@ export default function SwimmerLoad({ swimmerId }) {
               {s.estimated ? ' · group not on the register, so estimated' : ''}
             </p>
           )}
-          <Zones zones={s.zones} />
+          <Zones zones={s.zones} uw={s.uw_focus} />
         </Link>
       ))}
       {week.without_distance > 0 && (

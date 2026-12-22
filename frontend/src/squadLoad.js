@@ -13,6 +13,7 @@ export function addUp(weeks) {
     metres: sum('metres'),
     sessions: sum('sessions'),
     without_distance: sum('without_distance'),
+    uw_focus: sum('uw_focus'),
     metres_per_hour: minutes ? Math.round(sum('timed_metres') / minutes * 60) : null,
     zones,
   }

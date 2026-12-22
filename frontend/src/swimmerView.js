@@ -1,13 +1,7 @@
 // Small workings for the swimmer side's screens (docs/design/swimmer-view.md).
+import { DISTANCE_BUCKETS } from './loadZones.js'
 
-export const LOAD_ZONES = [
-  ['aerobic', 'Aerobic', '#3b82f6'],
-  ['threshold', 'Threshold', '#eab308'],
-  ['vo2', 'VO2', '#f97316'],
-  ['anaerobic', 'Anaerobic', '#ef4444'],
-  ['kick', 'Kick', '#14b8a6'],
-  ['unmarked', 'No intensity set', '#8a8f98'],
-]
+export const LOAD_ZONES = DISTANCE_BUCKETS.map(([key, label, hex]) => [key, label, hex])
 
 const iso = d => d.toISOString().slice(0, 10)
 const noon = s => new Date(`${String(s).slice(0, 10)}T12:00:00Z`)

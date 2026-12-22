@@ -149,6 +149,24 @@ class SwimmerSideTests(unittest.TestCase):
         squad = self.http.get("/swimmer-access", headers=self.coach).json()
         self.assertEqual({r["status"] for r in squad["swimmers"]}, {"signed_in"})
 
+    def test_one_event_however_the_import_spelled_it(self):
+        with SessionLocal() as db:
+            db.add(models.SwimTime(swimmer_id=self.adult, event="100 Freestyle LCM", course="LCM", time_seconds=61.0,
+                                   date=TODAY - timedelta(days=40), meet="Summer LC"))
+            db.add(models.SwimTime(swimmer_id=self.adult, event="50 100 Freestyle L", stroke="100 Freestyle",
+                                   distance=50, course="L", time_seconds=60.5, date=TODAY - timedelta(days=1),
+                                   meet="Spring LC"))
+            db.commit()
+        _, h = self.signed_in()
+        lc = [t for t in self.http.get("/me/times", headers=h).json()["times"] if t["race_course"] == "LCM"]
+        self.assertEqual({(t["race"], t["event_name"]) for t in lc}, {("100 Freestyle", "100 Freestyle LCM")})
+        last = self.http.get("/me/home", headers=h).json()["last_meet"]
+        self.assertEqual(last["name"], "Spring LC")
+        self.assertEqual((last["swims"][0]["event_name"], last["swims"][0]["vs_best"]), ("100 Freestyle LCM", -0.5))
+        swim = lc[0]["id"]
+        about = self.http.post("/me/notes/subject", json={"kind": "swim", "ref": {"swim_id": swim}}, headers=h).json()
+        self.assertTrue(about["label"].startswith("100 Freestyle LCM"))
+
     def test_switched_off_means_no_invites_and_no_sign_ins(self):
         invite, h = self.signed_in()
         with mock.patch.dict(os.environ, {"SWIMMER_VIEW_PILOT": ""}):

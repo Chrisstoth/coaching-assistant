@@ -1296,23 +1296,38 @@ def normalize_dictation(raw, speech: bool = False, sys=DEFAULT_SYS) -> str:
 
 
 # ---------------------------------------------------------------- training zones
-# How much of a session falls in each kind of work (twin of frontend/src/notation/zones.js).
-# Default bands follow Sweetenham's zones on the common scale; a club can replace them.
-# One intensity puts the whole set in that zone; a mix or build shares it equally between
-# the values given; "kick" in the description counts as kicking; no intensity is
-# "unspecified", never guessed.
+# How much of a session falls in each kind of work (twin of frontend/src/notation/zones.js,
+# where the rules are written out). In order: HVO (21, or "HVO" / "max start" with one
+# intensity or none), an underwater set, drills (proprioception; drill/swim, which is
+# proprioception in a warm-up and aerobic at an aerobic level elsewhere; technique), kick,
+# no intensity ("unspecified", never guessed), then the intensity, 10 and under being
+# recovery. Aerobic metres are split into build/descend, fast/easy, drill/swim, pace hold, steady.
 
 DEFAULT_ZONE_BANDS = [
-    {"zone": "recovery", "below": 9.5},
+    {"zone": "recovery", "below": 10.5},
     {"zone": "aerobic", "below": 16.5},
     {"zone": "threshold", "below": 17.5},
     {"zone": "vo2", "below": 18.5},
     {"zone": "lact_tol", "below": 19.25},
     {"zone": "race_pace", "below": 20.5},
-    {"zone": "sprint", "below": math.inf},
+    {"zone": "hvo", "below": math.inf},
 ]
-ZONE_KEYS = ["recovery", "aerobic", "threshold", "vo2", "lact_tol", "race_pace", "sprint", "kicking", "unspecified"]
+ZONE_KEYS = ["recovery", "aerobic", "aerobic_build", "aerobic_fe", "aerobic_pace", "aerobic_drill", "threshold", "vo2", "lact_tol",
+             "race_pace", "hvo", "underwater", "drill_prop", "drill_tech", "kicking", "unspecified"]
 _KICK = re.compile(r"\bkick", I)
+_HVO = re.compile(r"\bhvo\b|\bmax\s*(?:start|turn|finish|stf)s?\b|\b(?:start|turn|finish|stf)s?\s*(?:hvo|max)\b", I)
+_UW = re.compile(r"\bu\s*[/.]\s*w|\buwk?s?\b|\bunder\s*-?\s*waters?\b", I)
+_NO_UW = re.compile(r"\bno\s+(?:u\s*[/.]\s*w\.?|uwk?s?|under\s*-?\s*waters?)", I)
+_UW_FOCUS = re.compile(r"\bevery\b|\beach\b|\bturns?\b|\bwalls?\b|\blong(?:er)?\b|\bmust\b|\besp\b", I)
+_DRILL_PROP = re.compile(r"\bdouble\s*arms?\b|\bfists?\b|\b(?:brst|brs|br|breast(?:stroke)?)\.?\s*pull\b|\bscull(?:s|ing)?\b", I)
+# drill and swim in one set ("Dr/Sw", "50 Dr 50 Sw", "25 Drill 25 Swim")
+_DRILL_SWIM = re.compile(r"\bdr(?:ill)?s?\b[^.]*?\bsw(?:im)?\b|\bsw(?:im)?\s*/\s*dr(?:ill)?\b|\bd\s*/\s*s\b", I)
+_WARM_UP = re.compile(r"warm", I)
+_DRILL_TECH = re.compile(r"\bdrills?\b|\bdr\b|\bd\s*/\s*s\b|\b\d+\s*dr\b|\b\d+\s*k\s*r\b|\b\d+\s*kick\s*[rl]\b"
+                         r"|\b\d+\s*k\s*\d+\s*p\b|\bcatch\s*-?\s*up\b", I)
+_BUILD = re.compile(r"\bbuil?d|\bbuid\b|\bdesc(?:end(?:ing)?)?\b|\bneg(?:ative)?\.?\s*spl|\bprogressive", I)
+_FAST_EASY = re.compile(r"\bf\s*/\s*e\b|\b\d+\s*f\s+\d+\s*e\b|\bfast\b[^.]*?\beasy\b|\beasy\b[^.]*?\bfast\b", I)
+_PACE = re.compile(r"\bhold\b|\bhba\b|\bpace\b|\bpb\s*\+\s*\d", I)
 
 
 def zone_of_value(v, bands=DEFAULT_ZONE_BANDS) -> str:
@@ -1322,11 +1337,43 @@ def zone_of_value(v, bands=DEFAULT_ZONE_BANDS) -> str:
     return bands[-1]["zone"]
 
 
+def _descending_list(text: str) -> bool:
+    """'PB + 18, 15, 12' or '+20/15': targets that come down rep by rep."""
+    for m in re.finditer(r"\+\s*(\d+(?:\s*[,/]\s*\d+)+)", text):
+        nums = [int(x) for x in re.split(r"[,/]", m.group(1))]
+        if all(i == 0 or v < nums[i - 1] for i, v in enumerate(nums)):
+            return True
+    return False
+
+
+def _uw_kind(text: str):
+    t = _NO_UW.sub(" ", text)
+    if not _UW.search(t):
+        return None
+    return "focus" if _UW_FOCUS.search(t) else "set"
+
+
+def aerobic_kind(text: str, eff) -> str:
+    """Which kind of aerobic work a set is: build/descend, fast/easy, a pace held, or steady."""
+    if re.search(r"->|→|>", str(eff or "")) or _BUILD.search(text) or _descending_list(text):
+        return "aerobic_build"
+    if _FAST_EASY.search(text):
+        return "aerobic_fe"
+    if _PACE.search(text):
+        return "aerobic_pace"
+    return "aerobic"
+
+
 def _empty_zones() -> dict:
     return {k: {"dist": 0, "time": 0} for k in ZONE_KEYS}
 
 
-def _add_zone_line(acc, n, k, bands):
+def _put(acc, z, dist, time):
+    acc[z]["dist"] += dist
+    acc[z]["time"] += time
+
+
+def _add_zone_line(acc, n, k, bands, context="", focus=None, warm=False):
     # the coach talking isn't training: it has no zone
     if n.get("talk") is not None:
         return
@@ -1334,28 +1381,51 @@ def _add_zone_line(acc, n, k, bands):
     dist, time = st["dist"] * k, st["time"] * k
     if not dist and not time:
         return
-    if _KICK.search(str(n.get("desc") or "")):
-        acc["kicking"]["dist"] += dist
-        acc["kicking"]["time"] += time
-        return
-    if not parse_effort(n.get("eff")):
-        acc["unspecified"]["dist"] += dist
-        acc["unspecified"]["time"] += time
-        return
-    nums = [_num(x) for x in re.findall(r"\d+(?:\.\d+)?", str(n["eff"]))]
+    text = " ".join(x for x in (context, str(n.get("desc") or "")) if x)
+    nums = [_num(x) for x in re.findall(r"\d+(?:\.\d+)?", str(n["eff"]))] if parse_effort(n.get("eff")) else []
+    top = bands[-1]["zone"]
+    all_hvo = bool(nums) and all(zone_of_value(v, bands) == top for v in nums)
+    if all_hvo or (_HVO.search(text) and len(nums) <= 1):
+        return _put(acc, "hvo", dist, time)
+    uw = _uw_kind(text)
+    if uw == "set":
+        return _put(acc, "underwater", dist, time)
+    if uw == "focus" and focus is not None:
+        focus["dist"] += dist
+    if _DRILL_PROP.search(text):
+        return _put(acc, "drill_prop", dist, time)
+    if _DRILL_SWIM.search(text):
+        # drill/swim in the warm-up is for feel; in a main set at an aerobic level it is aerobic work
+        if warm:
+            return _put(acc, "drill_prop", dist, time)
+        if any(zone_of_value(v, bands) == "aerobic" for v in nums):
+            share = 1 / len(nums)
+            for v in nums:
+                z = zone_of_value(v, bands)
+                _put(acc, "aerobic_drill" if z == "aerobic" else z, dist * share, time * share)
+            return
+        return _put(acc, "drill_tech", dist, time)
+    if _DRILL_TECH.search(text):
+        return _put(acc, "drill_tech", dist, time)
+    if _KICK.search(text):
+        return _put(acc, "kicking", dist, time)
+    if not nums:
+        return _put(acc, "unspecified", dist, time)
     share = 1 / len(nums)
     for v in nums:
         z = zone_of_value(v, bands)
-        acc[z]["dist"] += dist * share
-        acc[z]["time"] += time * share
+        if z == "aerobic":
+            z = aerobic_kind(text, n.get("eff"))
+        _put(acc, z, dist * share, time * share)
 
 
-def _walk_zones(acc, items, k, bands):
+def _walk_zones(acc, items, k, bands, context="", focus=None, warm=False):
     for n in items or []:
         if n.get("t") == "round":
-            _walk_zones(acc, n.get("items"), k * (n.get("times") or 0), bands)
+            note = " ".join(x for x in (context, n.get("note") or "") if x)
+            _walk_zones(acc, n.get("items"), k * (n.get("times") or 0), bands, note, focus, warm)
         else:
-            _add_zone_line(acc, n, k, bands)
+            _add_zone_line(acc, n, k, bands, context, focus, warm)
 
 
 def item_zones(items, bands=DEFAULT_ZONE_BANDS) -> dict:
@@ -1365,12 +1435,14 @@ def item_zones(items, bands=DEFAULT_ZONE_BANDS) -> dict:
 
 
 def session_zones(s: dict, bands=DEFAULT_ZONE_BANDS) -> list:
-    """Zones for each group in a session: the shared blocks plus the group's own."""
+    """Zones for each group in a session: the shared blocks plus the group's own.
+    uw_focus is the metres of swims with underwater work in them, counted on top."""
     res = []
     for g in session_groups(s):
         acc = _empty_zones()
+        focus = {"dist": 0}
         for b in s.get("blocks") or []:
             if b.get("kind") != "notes" and applies_to(b, g.get("id")):
-                _walk_zones(acc, b.get("items"), 1, bands)
-        res.append({"g": g.get("name"), "gid": g.get("id"), "zones": acc})
+                _walk_zones(acc, b.get("items"), 1, bands, "", focus, bool(_WARM_UP.search(str(b.get("name") or ""))))
+        res.append({"g": g.get("name"), "gid": g.get("id"), "zones": acc, "uw_focus": focus["dist"]})
     return res

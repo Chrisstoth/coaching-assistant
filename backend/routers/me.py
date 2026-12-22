@@ -246,9 +246,20 @@ def load(weeks: int = 4, me: Me = Depends(ready), db: DBSession = Depends(get_db
 TIME_FIELDS = ("id", "meet_id", "event", "stroke", "course", "distance", "time_seconds", "date", "meet", "venue", "level", "round")
 
 
+def _race(t: models.SwimTime) -> tuple:
+    """('100 Freestyle', 'LCM') however the import spelled it, as the coach's side
+    reads it, so one event isn't split across spellings ('50 100 Freestyle L')."""
+    from backend.services.target_times import course_of, race_event
+    distance, stroke = race_event(t)
+    return (f"{distance} {stroke}" if distance and stroke else None), course_of(t)
+
+
 def _time_row(t: models.SwimTime) -> dict:
     row = {k: getattr(t, k) for k in TIME_FIELDS}
     row["date"] = str(t.date) if t.date else None
+    race, course = _race(t)
+    row["race"], row["race_course"] = race, course
+    row["event_name"] = " ".join(x for x in (race or t.event, course) if x)
     return row
 
 
@@ -269,7 +280,7 @@ def _last_meet(db: DBSession, swimmer_id: int) -> Optional[dict]:
             or (not latest.meet_id and t.meet == latest.meet and abs((t.date - latest.date).days) <= 4)]
     out = []
     for t in sorted(same, key=lambda t: (t.date, t.id)):
-        before = [x.time_seconds for x in swims if x.event == t.event and x.date < t.date]
+        before = [x.time_seconds for x in swims if _race(x) == _race(t) and x.date < t.date]
         best = min(before) if before else None
         out.append({**_time_row(t), "pb": best is None or t.time_seconds < best,
                     "vs_best": round(t.time_seconds - best, 2) if best is not None else None})

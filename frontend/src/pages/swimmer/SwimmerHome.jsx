@@ -52,7 +52,7 @@ export default function SwimmerHome() {
             <div className="space-y-1.5">
               {last.swims.map(s => (
                 <div key={s.id} className="grid grid-cols-[minmax(0,1fr)_70px_44px] gap-2 items-center text-sm">
-                  <span className="text-pool-200 truncate">{s.event}{s.round ? ` · ${s.round}` : ''}</span>
+                  <span className="text-pool-200 truncate">{s.event_name || s.event}{s.round ? ` · ${s.round}` : ''}</span>
                   <strong className="text-right tabular-nums text-pool-100">{formatTime(s.time_seconds)}</strong>
                   {s.pb
                     ? <span className="text-[10px] font-extrabold text-center text-white bg-emerald-700 py-0.5">PB</span>

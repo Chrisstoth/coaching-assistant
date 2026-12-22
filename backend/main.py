@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import logging
 import os
 
 from fastapi import FastAPI, Depends
@@ -249,7 +250,6 @@ def _ensure_register_uniqueness():
         conn.commit()
 
 
-@asynccontextmanager
 def _load_club_scales():
     """The club's own intensity scales, so the staff's notes show sets in them."""
     from backend.database import SessionLocal
@@ -261,6 +261,18 @@ def _load_club_scales():
         pass
 
 
+def _rezone_builder_sessions():
+    """Past Session Builder sessions counted by zone under the current rules."""
+    from backend.database import SessionLocal
+    from backend.services.session_builder import rezone_builder_sessions
+    try:
+        with SessionLocal() as db:
+            rezone_builder_sessions(db)
+    except Exception:  # noqa: BLE001 - the app still starts; the next save re-counts a session
+        logging.getLogger(__name__).exception("Re-counting Session Builder zones failed")
+
+
+@asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
     _migrate_season_blocks()
@@ -273,6 +285,7 @@ async def lifespan(app: FastAPI):
     _seed_training_groups()
     _ensure_register_uniqueness()
     _load_club_scales()
+    _rezone_builder_sessions()
     move_relays_out_on_startup()
     recanonicalise_events_on_startup()
     link_swims_to_meets_on_startup()
