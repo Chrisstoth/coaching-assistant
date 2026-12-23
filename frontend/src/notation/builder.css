@@ -79,6 +79,7 @@
 .sb .meta-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 14px}
 .sb .meta-grid label{display:grid;gap:3px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .sb .meta-grid label.wide{grid-column:span 2}
+.sb .field.pdfnote{resize:vertical;min-height:52px;line-height:1.35;font-family:inherit}
 .sb .field{width:100%;min-width:0;border:1px solid var(--line);background:var(--surface-2);border-radius:7px;padding:6px 8px;font-size:15px;letter-spacing:normal;text-transform:none;font-weight:400;color:var(--ink)}
 .sb .field:focus{outline:none;border-color:var(--accent);background:var(--surface)}
 @media (max-width:520px){.sb .meta-grid label.wide{grid-column:auto}.sb .title-input{font-size:26px}}

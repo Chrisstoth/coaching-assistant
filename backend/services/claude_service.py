@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session as DBSession
 from backend import models
 from backend.services import groups as group_svc
 from backend.services import meet_days
+from backend.services import meet_entry_rule
 from backend.services.availability import availability_ranges, counts_on_register, is_excused
 from backend.services.event_normalizer import canonicalize_event, event_parts
 from backend.services import staff_tools
@@ -1589,6 +1590,8 @@ def execute_tool(tool_name: str, tool_input: dict, db: DBSession) -> str:
             {"id": m.id, "name": m.name, "date": m.date, "date_to": m.date_to,
              **({"race_days": meet_days.describe(m)} if meet_days.is_split(m) else {}),
              "course": m.course, "level": m.level, "location": m.location,
+             **({"who_can_enter": meet_entry_rule.rule_label(m) + (f" ({m.entry_note})" if m.entry_note else "")}
+                if m.entry_rule else {}),
              "target_count": len(m.targets), "entry_count": len(m.entries)}
             for m in rows
         ]})

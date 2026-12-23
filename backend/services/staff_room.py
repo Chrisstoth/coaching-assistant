@@ -44,6 +44,7 @@ from backend import models
 from backend.services import groups as group_svc
 from backend.services import pathways as pathway_svc
 from backend.services import meet_days
+from backend.services import meet_entry_rule
 from backend.services.claude_service import FAST_MODEL, get_client, response_text
 
 STAFF_MODEL = os.getenv("STAFF_MODEL", FAST_MODEL)
@@ -456,6 +457,19 @@ def _meet_detail(db: DBSession, meet_id: int) -> str:
     gala_parts = meet_days.parts(meet)
     lines = [f"MEET IN FOCUS: id {meet.id} {meet.name}, {meet_days.describe(meet)}"
              + (f" ({_meet_grade(meet)})" if _meet_grade(meet) else "")]
+    if meet.entry_rule:
+        # a meet not everyone can go to: say who, and who on the squad can
+        swimmers = db.query(models.Swimmer).filter(models.Swimmer.active == True).all()  # noqa: E712
+        can = meet_entry_rule.check(meet, swimmers, db)
+        who = [s.name for s in swimmers if can[s.id]["ok"] is True]
+        if meet.entry_rule == "selected":
+            squad = ". The coach picks who goes"
+        elif swimmers and all(can[s.id]["ok"] is None for s in swimmers):
+            squad = ". Its qualifying times aren't loaded, so the app can't check who has one"
+        else:
+            squad = f". On the squad: {', '.join(who)}" if who else ". Nobody on the squad shows as able to yet"
+        lines.append(f"  Who can enter: {meet_entry_rule.rule_label(meet)}"
+                     + (f" ({meet.entry_note})" if meet.entry_note else "") + squad)
     for session in db.query(models.MeetSession).filter(models.MeetSession.meet_id == meet.id).order_by(
             models.MeetSession.date, models.MeetSession.order_index).all():
         events = db.query(models.MeetEvent).filter(models.MeetEvent.meet_session_id == session.id).order_by(

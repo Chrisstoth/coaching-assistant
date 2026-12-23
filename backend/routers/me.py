@@ -637,13 +637,18 @@ FUTURE_AFTER_DAYS = 91     # "Future" means three months away or more
 
 
 def _season_meets(db: DBSession, swimmer_id: int, first: date, last: date, today: date) -> list:
-    """Every meet in the season, not just theirs: whether they're entered, whether
-    they swam it, and whether it's been, coming up, or further off."""
+    """Every meet in the season they could go to, not just theirs: whether they're
+    entered, whether they swam it, and whether it's been, coming up, or further off.
+    Para meets show only to para swimmers (or anyone already down for one)."""
     entered = {m["id"]: m["entries"] for m in _meet_entries(db, swimmer_id, first, last)}
     swam = {mid for (mid,) in db.query(models.SwimTime.meet_id).filter(
         models.SwimTime.swimmer_id == swimmer_id, models.SwimTime.meet_id.isnot(None)).distinct()}
     out = []
+    para = bool((db.get(models.Swimmer, swimmer_id).para_class or "").strip())
     for m in db.query(models.Meet).filter(models.Meet.date >= first, models.Meet.date <= last).order_by(models.Meet.date):
+        # a para meet isn't one a swimmer without a para class can go to
+        if m.entry_rule == "para" and not para and m.id not in entered and m.id not in swam:
+            continue
         end = m.date_to or m.date
         when = "past" if end < today else "future" if (m.date - today).days >= FUTURE_AFTER_DAYS else "soon"
         out.append({"id": m.id, "name": m.name, "date": str(m.date), "date_to": str(m.date_to) if m.date_to else None,

@@ -227,19 +227,84 @@ export function buildSessionPdf(JsPDF, s, logo, fonts, printedAt, label = {}){
   };
   s.blocks.filter(b => b.kind !== 'notes' || hasNoteText(b)).forEach(placeStacked);
 
-  /* notes space */
-  if (BOTTOM - y >= 20) {
+  /* the coach's typed notes, then space to write */
+  const typed = String(s.pdfNote || '').trim();
+  if (typed) {
+    font('normal', 10); const ls = typed.split('\n').flatMap(pa => (pa.trim() ? wrap(pa.trim(), CW - 7) : ['']));
+    const h = ls.length * LH(10) + 4.4;
+    if (y + 5 + h > BOTTOM) newPage();
     font('semibold', 7.5, MUTED); T('NOTES', M, y, { charSpace: 0.35 });
+    doc.setFillColor(243, 244, 246); doc.rect(M, y + 4.6, CW, h, 'F');
+    font('normal', 10, INK); ls.forEach((l, i) => T(l, M + 3.5, y + 6.8 + i * LH(10)));
+    y += 4.6 + h + 4;
+  }
+  if (BOTTOM - y >= 20) {
+    if (!typed) { font('semibold', 7.5, MUTED); T('NOTES', M, y, { charSpace: 0.35 }); }
     doc.setDrawColor(...LINE); doc.setLineWidth(0.2);
-    for (let ly = y + 9; ly <= BOTTOM - 1; ly += 7.5) doc.line(M, ly, PW - M, ly);
+    for (let ly = y + (typed ? 4 : 9); ly <= BOTTOM - 1; ly += 7.5) doc.line(M, ly, PW - M, ly);
   }
 
   /* footer */
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
-    doc.setPage(i); font('normal', 7, FAINT);
+    doc.setPage(i);
+    if (s.pdfTheme === 'christmas') { christmas(doc, PW, PH, M, TOP, BOTTOM, i === 1); font('italic', 7.5, XMAS_RED); T('Merry Christmas', PW / 2, PH - 9.2, { align: 'center' }); }
+    font('normal', 7, FAINT);
     T(`${FOOT}${printedAt ? '  ·  printed ' + printedAt : ''}`, M, PH - 9);
     if (pages > 1) T(`Page ${i} of ${pages}`, PW - M, PH - 9, { align: 'right' });
   }
   return doc;
+}
+
+/* The Christmas look: drawn only in the page margins, over a sheet laid out
+   exactly as usual. A garland of baubles across the top, holly at its ends on
+   the first page, and snowflakes down the sides. Thin and light, to print well. */
+const XMAS_RED = [200, 16, 46], XMAS_GREEN = [30, 123, 58], XMAS_GOLD = [212, 160, 23], XMAS_SNOW = [176, 196, 216];
+function christmas(doc, PW, PH, M, TOP, BOTTOM, first){
+  // the garland: a rope swagged between hooks, a bauble hanging at each dip
+  const swags = 6, span = (PW - 2 * M) / swags, top = 4.2, sag = 2.9;   // clear of a printer's unprintable edge
+  doc.setDrawColor(...XMAS_GREEN); doc.setLineWidth(0.5);
+  for (let k = 0; k < swags; k++) {
+    const x0 = M + k * span, steps = 18;
+    let px = x0, py = top;
+    for (let j = 1; j <= steps; j++) {
+      const t = j / steps, x = x0 + t * span, yy = top + sag * 4 * t * (1 - t);
+      doc.line(px, py, x, yy); px = x; py = yy;
+    }
+    const bx = x0 + span / 2, by = top + sag + 1.9, colour = [XMAS_RED, XMAS_GOLD, XMAS_GREEN][k % 3];
+    doc.setDrawColor(...XMAS_GOLD); doc.setLineWidth(0.25); doc.line(bx, top + sag, bx, by - 1.6);
+    doc.setFillColor(...XMAS_GOLD); doc.rect(bx - 0.55, by - 1.95, 1.1, 0.6, 'F');
+    doc.setFillColor(...colour); doc.circle(bx, by, 1.45, 'F');
+    doc.setFillColor(255, 255, 255); doc.circle(bx - 0.5, by - 0.5, 0.35, 'F');
+    doc.setDrawColor(...XMAS_GREEN); doc.setLineWidth(0.5);
+  }
+  // holly at each end of the garland on the first page
+  if (first) [M - 4.2, PW - M + 4.2].forEach(hx => holly(doc, hx, top + 1.2));
+  // snowflakes down both side margins, clear of the sheet
+  const flake = (cx, cy, r) => {
+    doc.setDrawColor(...XMAS_SNOW); doc.setLineWidth(0.22);
+    for (let a = 0; a < 3; a++) {
+      const ang = a * Math.PI / 3, dx = Math.cos(ang) * r, dy = Math.sin(ang) * r;
+      doc.line(cx - dx, cy - dy, cx + dx, cy + dy);
+      [-1, 1].forEach(sgn => {   // a little V on each arm
+        const ex = cx + sgn * dx * 0.6, ey = cy + sgn * dy * 0.6, b = r * 0.32;
+        [Math.PI / 4, -Math.PI / 4].forEach(o => doc.line(ex, ey, ex + sgn * Math.cos(ang + o) * b, ey + sgn * Math.sin(ang + o) * b));
+      });
+    }
+  };
+  for (let fy = TOP + 22, k = 0; fy < BOTTOM - 4; fy += 38, k++) {
+    flake(M / 2 + 0.6 - (k % 2 ? 0.6 : 0), fy, k % 3 === 1 ? 1.6 : 2.1);
+    flake(PW - M / 2 - 0.6 + (k % 2 ? 0.6 : 0), fy + 19, k % 3 === 2 ? 1.6 : 2.1);
+  }
+}
+function holly(doc, cx, cy){
+  doc.setFillColor(...XMAS_GREEN);
+  // two pointed leaves, spread either side of the berries
+  [-1, 1].forEach(sgn => {
+    const pts = [[0, 0], [sgn * 1.6, -1.3], [sgn * 2.6, -0.6], [sgn * 3.6, -1.4], [sgn * 4.2, 0.2], [sgn * 3.2, 0.9], [sgn * 2.2, 1.6], [sgn * 1.2, 1.0]];
+    const segs = pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]);
+    doc.lines(segs, cx + pts[0][0], cy + pts[0][1], [1, 1], 'F', true);
+  });
+  doc.setFillColor(...XMAS_RED);
+  [[0, -0.7], [-0.8, 0.5], [0.8, 0.5]].forEach(([dx, dy]) => doc.circle(cx + dx, cy + dy, 0.75, 'F'));
 }

@@ -5,6 +5,7 @@ import { SWIM_EVENTS } from '../swimEvents'
 import { slimPastedHtml } from '../pastedPage'
 import AskTheStaff from '../components/AskTheStaff'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
+import { EntryRuleChip, EntryRulePicker } from '../components/MeetEntryRule'
 
 const ROUND_LABELS = { H: 'heat', F: 'final', S: 'semi', A: 'A final', B: 'B final' }
 const LEVEL_LABELS = { club: 'Club', county: 'County', regional: 'Regional', national: 'National', international: 'International' }
@@ -819,7 +820,11 @@ export default function MeetDetail() {
   if (!meet) return <div className="p-4 text-pool-400">Loading…</div>
 
   const assignedIds = new Set(meet.targets.map(t => t.swimmer_id))
+  // who can enter: { ok: true | false | null (the coach decides), reason }
+  const canEnter = sid => (meet.eligibility || {})[String(sid)] || { ok: true, reason: '' }
   const unassigned = swimmers.filter(s => !assignedIds.has(s.id))
+  // swimmers who can enter first, then those the coach decides on, then those who can't
+  const pickOrder = [true, null, false].map(ok => unassigned.filter(s => canEnter(s.id).ok === ok))
 
   const toggleEvent = (ev) => {
     setAssignForm(f => ({
@@ -830,7 +835,7 @@ export default function MeetDetail() {
 
   const openAddSwimmer = () => {
     setEditingTarget(null)
-    setAssignForm({ swimmer_id: unassigned[0]?.id || '', events: [], priority: 'A', target_times: {}, notes: '' })
+    setAssignForm({ swimmer_id: (pickOrder[0][0] || pickOrder[1][0] || unassigned[0])?.id || '', events: [], priority: 'A', target_times: {}, notes: '' })
     setShowAddSwimmer(true)
   }
 
@@ -882,6 +887,8 @@ export default function MeetDetail() {
       licence_level: meet.licence_level ? String(meet.licence_level) : '',
       warm_up_time: meet.warm_up_time || '',
       notes: meet.notes || '',
+      entry_rule: meet.entry_rule || 'open',
+      entry_note: meet.entry_note || '',
     })
     setEditingDetails(true)
   }
@@ -900,6 +907,8 @@ export default function MeetDetail() {
         licence_level: detailsForm.licence_level ? Number(detailsForm.licence_level) : null,
         warm_up_time: detailsForm.warm_up_time || null,
         notes: detailsForm.notes.trim() || null,
+        entry_rule: detailsForm.entry_rule,
+        entry_note: detailsForm.entry_rule === 'open' ? null : (detailsForm.entry_note.trim() || null),
       })
       setMeet(updated)
       setEditingDetails(false)
@@ -1120,6 +1129,7 @@ export default function MeetDetail() {
                 Level {meet.licence_level} licence
               </span>
             )}
+            <EntryRuleChip meet={meet} />
             {meet.warm_up_time && (
               <span className="text-xs bg-pool-700 rounded px-2.5 py-0.5 text-pool-300">
                 Warm-up {meet.warm_up_time}
@@ -1135,6 +1145,19 @@ export default function MeetDetail() {
               Day sheet
             </Link>
           </div>
+          {meet.entry_rule && meet.entry_rule !== 'open' && (() => {
+            const can = swimmers.filter(sw => canEnter(sw.id).ok === true).length
+            return (
+              <p className="text-xs text-pool-300 mt-2">
+                {meet.entry_rule_label}{meet.entry_note ? ` · ${meet.entry_note}` : ''}
+                {meet.entry_rule !== 'selected' && swimmers.length > 0 && (
+                  <span className="text-pool-500"> · {swimmers.every(sw => canEnter(sw.id).ok === null)
+                    ? 'load the qualifying times below to check who has made one'
+                    : `${can} of ${swimmers.length} swimmers can enter`}</span>
+                )}
+              </p>
+            )
+          })()}
         </div>
       </div>
 
@@ -1199,6 +1222,8 @@ export default function MeetDetail() {
               className="w-32 bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none" />
             <span className="text-pool-400 text-sm">warm-up start</span>
           </div>
+          <EntryRulePicker rule={detailsForm.entry_rule} note={detailsForm.entry_note}
+            onChange={({ rule, note }) => setDetailsForm({ ...detailsForm, entry_rule: rule, entry_note: note })} />
           <textarea placeholder="Notes (optional)" value={detailsForm.notes} rows={2}
             onChange={e => setDetailsForm({ ...detailsForm, notes: e.target.value })}
             className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none" />
@@ -1583,6 +1608,9 @@ export default function MeetDetail() {
                         )}
                         {t.squad && <span className="text-xs text-pool-500">{t.squad}</span>}
                       </div>
+                      {canEnter(t.swimmer_id).ok === false && (
+                        <p className="text-xs text-amber-300 mt-1">Can&apos;t enter? {canEnter(t.swimmer_id).reason}</p>
+                      )}
                       {t.events.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-2">
                           {t.events.map(ev => {
@@ -1651,10 +1679,24 @@ export default function MeetDetail() {
                 className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
               >
                 <option value="">Select swimmer</option>
-                {unassigned.map(s => (
+                {meet.entry_rule && meet.entry_rule !== 'open' ? (
+                  [['Can enter', 0], ['You decide', 1], ['Can\u2019t enter', 2]].map(([label, i]) => pickOrder[i].length > 0 && (
+                    <optgroup key={label} label={label}>
+                      {pickOrder[i].map(s => {
+                        const why = canEnter(s.id).reason
+                        return <option key={s.id} value={s.id}>{s.name}{s.squad ? ` (${s.squad})` : ''}{why && i !== 1 ? ` · ${why}` : ''}</option>
+                      })}
+                    </optgroup>
+                  ))
+                ) : unassigned.map(s => (
                   <option key={s.id} value={s.id}>{s.name}{s.squad ? ` (${s.squad})` : ''}</option>
                 ))}
               </select>
+            )}
+            {!editingTarget && assignForm.swimmer_id && canEnter(assignForm.swimmer_id).ok === false && (
+              <p className="text-xs text-amber-300 -mt-2">
+                {meet.entry_rule_label}: {canEnter(assignForm.swimmer_id).reason}. You can still add them.
+              </p>
             )}
 
             {/* Priority */}

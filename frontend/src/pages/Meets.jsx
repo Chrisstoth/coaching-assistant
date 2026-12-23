@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { EntryRuleChip, EntryRulePicker } from '../components/MeetEntryRule'
 import { api } from '../api'
 
 const LEVEL_LABELS = { club: 'Club', county: 'County', regional: 'Regional', national: 'National', international: 'International' }
@@ -26,7 +27,7 @@ export default function Meets() {
   const [meets, setMeets] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [showImport, setShowImport] = useState(false)
-  const [form, setForm] = useState({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', licence_level: '', warm_up_time: '', notes: '' })
+  const [form, setForm] = useState({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', licence_level: '', warm_up_time: '', notes: '', entry_rule: 'open', entry_note: '' })
   const [saving, setSaving] = useState(false)
 
   const loadMeets = () => api.getMeets().then(setMeets)
@@ -42,9 +43,11 @@ export default function Meets() {
         warm_up_time: form.warm_up_time || null,
         level: form.level || null,
         licence_level: form.licence_level ? Number(form.licence_level) : null,
+        entry_rule: form.entry_rule,
+        entry_note: form.entry_rule === 'open' ? null : (form.entry_note.trim() || null),
       })
       setMeets((prev) => [...prev, m].sort((a, b) => (a.date || '').localeCompare(b.date || '')))
-      setForm({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', licence_level: '', warm_up_time: '', notes: '' })
+      setForm({ name: '', start_date: '', end_date: '', location: '', course: 'SCM', level: '', licence_level: '', warm_up_time: '', notes: '', entry_rule: 'open', entry_note: '' })
       setShowForm(false)
     } catch (e) { alert(typeof e === 'string' ? e : (e?.message || 'Error saving meet')) }
     setSaving(false)
@@ -128,6 +131,8 @@ export default function Meets() {
               className="w-32 bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none" />
             <span className="text-pool-400 text-sm">warm-up start</span>
           </div>
+          <EntryRulePicker rule={form.entry_rule} note={form.entry_note}
+            onChange={({ rule, note }) => setForm({ ...form, entry_rule: rule, entry_note: note })} />
           <textarea placeholder="Notes (optional)" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2}
             className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none" />
           <button onClick={save} disabled={saving || !form.name}
@@ -327,6 +332,7 @@ function MeetCard({ meet }) {
               Level {meet.licence_level}
             </span>
           )}
+          <EntryRuleChip meet={meet} small />
           <span className="text-pool-500 text-xs">›</span>
         </div>
       </div>

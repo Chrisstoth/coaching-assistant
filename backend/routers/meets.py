@@ -21,6 +21,7 @@ from backend.services.qualification_service import recalculate_standard_set
 from backend.services.meet_links import FAR_DAYS, SLACK_DAYS, tie_named_swims, untied_swims_near
 from backend.services import relays as relay_svc
 from backend.services import meet_days
+from backend.services import meet_entry_rule
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
 from backend.services.target_times import apply_meet_course, course_from_meet_name
 from backend.services.entries_page import (
@@ -51,6 +52,8 @@ class MeetCreate(BaseModel):
     licence_level: Optional[int] = None  # Swim England licence: 1-4
     warm_up_time: Optional[str] = None # "07:30"
     notes: Optional[str] = None
+    entry_rule: Optional[str] = None   # open / qualifying / para / selected
+    entry_note: Optional[str] = None
 
     class Config:
         populate_by_name = True
@@ -258,6 +261,11 @@ def create_meet(body: MeetCreate, db: DBSession = Depends(get_db)):
     if data.get('date_to'):
         data['date_to'] = datetime.fromisoformat(data['date_to']).date()
     data['licence_level'] = licence_level(data.get('licence_level'))
+    try:
+        data['entry_rule'] = meet_entry_rule.clean_rule(data.get('entry_rule'))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    data['entry_note'] = (data.get('entry_note') or '').strip() or None
     meet = models.Meet(**data)
     db.add(meet)
     db.commit()
@@ -337,12 +345,22 @@ def get_meet(meet_id: int, db: DBSession = Depends(get_db)):
 @router.put("/{meet_id}")
 def update_meet(meet_id: int, body: dict = Body(...), db: DBSession = Depends(get_db)):
     meet = _get_or_404(meet_id, db)
-    allowed = {"name", "date", "date_to", "location", "course", "level", "licence_level", "warm_up_time", "notes"}
+    allowed = {"name", "date", "date_to", "location", "course", "level", "licence_level", "warm_up_time", "notes",
+               "entry_rule", "entry_note"}
     for k, v in body.items():
         if k not in allowed:
             continue
         if k == "licence_level":
             meet.licence_level = licence_level(v)
+            continue
+        if k == "entry_rule":
+            try:
+                meet.entry_rule = meet_entry_rule.clean_rule(v)
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+            continue
+        if k == "entry_note":
+            meet.entry_note = (v or "").strip() or None
             continue
         if k == "course":
             v = (v or "").upper() or None
@@ -1398,6 +1416,9 @@ def _meet_summary(m: models.Meet, db: DBSession) -> dict:
         "course": m.course,
         "level": m.level,
         "licence_level": m.licence_level,
+        "entry_rule": m.entry_rule or "open",
+        "entry_rule_label": meet_entry_rule.rule_label(m),
+        "entry_note": m.entry_note,
         "swimmer_count": count,
         "timetable_session_count": db.query(models.MeetSession).filter(models.MeetSession.meet_id == m.id).count(),
         # A gala over separate weekends: each weekend, so pages can show
@@ -1408,10 +1429,16 @@ def _meet_summary(m: models.Meet, db: DBSession) -> dict:
 
 def _meet_detail(m: models.Meet, db: DBSession) -> dict:
     targets = db.query(models.MeetTarget).filter(models.MeetTarget.meet_id == m.id).all()
+    # who can enter, for every active swimmer and everyone already down for it
+    ids = {t.swimmer_id for t in targets}
+    people = db.query(models.Swimmer).filter(
+        (models.Swimmer.active == True) | (models.Swimmer.id.in_(ids))).all()  # noqa: E712
+    can_enter = meet_entry_rule.check(m, people, db)
     return {
         **_meet_summary(m, db),
         "warm_up_time": m.warm_up_time,
         "notes": m.notes,
+        "eligibility": {str(k): v for k, v in can_enter.items()},
         "targets": [_target_out(t, db) for t in targets],
         "timetable": [_session_out(s) for s in sorted(
             m.timetable_sessions, key=lambda s: (s.date or date_type.max, s.order_index or 0))],

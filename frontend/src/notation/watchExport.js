@@ -67,7 +67,7 @@ export function setRows(block){
    evenly each line covers reps ÷ lines, alternating if the set says "alt",
    otherwise in order; when they don't, one rep each and the rest follow line 1. */
 function lineReps(n, lane){
-  if (isTalkLine(n)) return [{ seconds: Math.round(+n.talk || 0), label: 'Talk' }]
+  if (isTalkLine(n)) { const note = short(plainDesc(n.desc)); return [{ seconds: Math.round(+n.talk || 0), label: 'Talk', ...(note ? { note } : {}) }] }
   const reps = n.reps || 1, hd = !!n.dist
   const secs = t => { const r = perRep(t, hd); return Math.round(lane === 2 ? r.per2 : r.per) }
   const approx = t => t.int == null && t.est != null
@@ -111,23 +111,22 @@ export function buildProgram(block, route = () => 1){
     }
   }
   walk(items)
-  // talk before the first swim or after the last isn't on the set's clock
-  while (reps.length && reps[0].label === 'Talk') reps.shift()
-  while (reps.length && reps[reps.length - 1].label === 'Talk') reps.pop()
+  // talk is on the clock wherever it falls: a talk before the first swim counts
+  // down to the first send-off, so the watch starts when the coach starts talking
 
   const steps = []
   for (const r of reps) {
     const last = steps[steps.length - 1]
-    if (last && last.seconds === r.seconds && last.label === r.label && !!last.approx === !!r.approx) last.reps++
-    else steps.push({ reps: 1, seconds: r.seconds, label: r.label, ...(r.approx ? { approx: true } : {}) })
+    if (last && r.label !== 'Talk' && last.seconds === r.seconds && last.label === r.label && !!last.approx === !!r.approx) last.reps++
+    else steps.push({ reps: 1, seconds: r.seconds, label: r.label, ...(r.note ? { note: r.note } : {}), ...(r.approx ? { approx: true } : {}) })
   }
   return { rounds, steps, skipped }
 }
 
-// a step as the watch's helper shows it: "4×100 Free @1:30", "Rest 1:00", "4×100 Pull @~1:40"
+// a step as the watch's helper shows it: "4×100 Free @1:30", "Rest 1:00", "Talk 2:00 · turns", "4×100 Pull @~1:40"
 export function stepText(s){
   const t = fmtTime(s.seconds)
-  if ((s.label === 'Rest' || s.label === 'Talk') && s.reps === 1) return `${s.label} ${t}`
+  if ((s.label === 'Rest' || s.label === 'Talk') && s.reps === 1) return `${s.label} ${t}${s.note ? ' · ' + s.note : ''}`
   return `${s.reps}×${s.label ? s.label + ' ' : ''}@${s.approx ? '~' : ''}${t}`
 }
 

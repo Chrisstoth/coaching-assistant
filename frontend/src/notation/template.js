@@ -46,6 +46,8 @@ export const BUILDER_TEMPLATE = `
           <label class="wide">Aim 1<input class="field" id="m-aim0" data-meta="aim0"></label>
           <label class="wide">Aim 2<input class="field" id="m-aim1" data-meta="aim1"></label>
           <label class="wide">Intensity scale for this session<select class="field" id="m-effsys" data-meta="effSys">${SCALE_OPTIONS}</select></label>
+          <label class="wide">Notes for the bottom of the PDF<textarea class="field pdfnote" id="m-pdfnote" data-meta="pdfNote" rows="2" placeholder="e.g. Bring fins and a pull buoy. Gala entries due Friday."></textarea></label>
+          <label>PDF look<select class="field" id="m-pdftheme" data-meta="pdfTheme" aria-label="PDF look"><option value="">Plain</option><option value="christmas">Christmas</option></select></label>
         </div>
       </section>
       <nav class="gtabs" id="gtabs" aria-label="Groups" hidden></nav>

@@ -13,6 +13,7 @@ from typing import Optional
 from sqlalchemy.orm import Session as DBSession
 
 from backend import models
+from backend.services import meet_entry_rule
 
 
 def match_swimmers(name: str, db: DBSession, limit: int = 8) -> list:
@@ -187,6 +188,7 @@ def meet_schedule(meet: "models.Meet", db: DBSession, swimmer_id: Optional[int] 
             "first_day": day_label(meet.date), "last_day": day_label(last_day),
             "when": meet_days.describe(meet),
             "warm_up_time": meet.warm_up_time,
+            "who_can_enter": meet_entry_rule.rule_label(meet) + (f" ({meet.entry_note})" if meet.entry_note else ""),
         },
         "sessions": [
             {"name": s.name, "day": day_label(s.date),

@@ -76,10 +76,15 @@ const brief = p => p.steps.map(s => `${s.reps}x${s.seconds}${s.label ? ' ' + s.l
   assert.deepEqual(p.skipped, ['Choice'])
 }
 
-// talk between sets stays on the clock; talk at the start doesn't
+// talk is on the clock wherever it falls, with what it's about; two talks never merge
 {
-  const p = buildProgram(block('Talk 2:00 explain\n4x50 @1:00\nTalk 1:00 turns\n4x50 @1:00'))
-  assert.deepEqual(brief(p), ['4x60 50', '1x60 Talk', '4x60 50'])
+  const p = buildProgram(block('Talk 2:00 explain\n4x50 @1:00\nTalk 1:00 turns\n4x50 @1:00\nTalk 1:00\nTalk 1:00'))
+  assert.deepEqual(brief(p), ['1x120 Talk', '4x60 50', '1x60 Talk', '4x60 50', '1x60 Talk', '1x60 Talk'])
+  assert.equal(p.steps[0].note, 'explain')
+  assert.equal(p.steps[4].note, undefined)
+  assert.equal(stepText(p.steps[0]), 'Talk 2:00 · explain')
+  assert.equal(stepText(p.steps[4]), 'Talk 1:00')
+  assert.equal(programSeconds(p), 120 + 240 + 60 + 240 + 120)
 }
 
 // default watches and the file

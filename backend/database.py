@@ -139,6 +139,8 @@ def _apply_migrations():
             add_col("meets", "warm_up_time", "VARCHAR")
             add_col("meets", "created_at", "DATETIME")
             add_col("meets", "results_prompt_dismissed_at", "DATETIME")
+            add_col("meets", "entry_rule", "VARCHAR")
+            add_col("meets", "entry_note", "TEXT")
 
         if "swim_times" in insp.get_table_names():
             add_col("swim_times", "meet_id", "INTEGER")

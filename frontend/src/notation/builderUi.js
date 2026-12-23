@@ -381,6 +381,7 @@ function renderMeta(){
   $('#m-start').value = s.start || ''; $('#m-end').value = s.end || '';
   $('#m-venue').value = s.venue || ''; $('#m-coach').value = s.coach || ''; $('#m-week').value = s.weekKey || '';
   $('#m-aim0').value = (s.aims || [])[0] || ''; $('#m-aim1').value = (s.aims || [])[1] || '';
+  $('#m-pdfnote').value = s.pdfNote || ''; $('#m-pdftheme').value = s.pdfTheme || '';
   renderGroupsEdit();
   $('#m-effsys').value = EFF_SYS; $('#scaleChart').innerHTML = scaleChartHTML();
   updateBarTitle();

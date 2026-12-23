@@ -19,7 +19,8 @@ PAGES = [
      "(a heading per block, groups in brackets), Plan shows it as rows. Jess can draft it from a brief; the staff pin comments on lines. "
      "Mark it Ready when it is done. Right-now notes show here. "
      "A block can be sent to the LaneWatch stopwatch (its menu, or the stopwatch button poolside) as a file: one watch per group, "
-     "each picking the 1st or 2nd time line by line; imported in LaneWatch with + held, Import Set."),
+     "each picking the 1st or 2nd time line by line, talks included; imported in LaneWatch with + held, Import Set. "
+     "Session details hold notes printed at the bottom of the PDF and a PDF look (Plain or Christmas)."),
     ("sessions", "/sessions", "Sessions (Session Log)",
      "Past and coming sessions. Open one to run it poolside, take its register, or debrief it."),
     ("season_planner", "/season", "Season Planner",
@@ -29,7 +30,8 @@ PAGES = [
     ("meets", "/meets", "Meets",
      "Upcoming and past galas. Import a gala calendar or add one. Open a gala for its page."),
     ("meet_page", "/meets/{id}", "A gala's page",
-     "Meet details (Edit), the competition timetable (add from a schedule PDF or image), entries and target "
+     "Meet details (Edit), including who can enter (open, qualifying times, para swimmers only, or selected "
+     "swimmers; the add-swimmer list shows who can), the competition timetable (add from a schedule PDF or image), entries and target "
      "times, qualification standards and the squad comparison, results and relays, race analysis, and the "
      "Day sheet button for the printable day-by-day sheet."),
     ("schedule", "/schedule", "Pool Schedule",

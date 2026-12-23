@@ -354,6 +354,11 @@ class Meet(Base):
     licence_level = Column(Integer, nullable=True)   # Swim England meet licence: 1-4, null = unlicensed/unknown
     warm_up_time = Column(String, nullable=True)     # "07:30"
     notes = Column(Text, nullable=True)
+    # Who can enter: null = open to everyone, "qualifying" (needs a qualifying
+    # time), "para" (para swimmers only) or "selected" (the coach picks).
+    # entry_note says more in the coach's words ("County QTs, 2026 list").
+    entry_rule = Column(String, nullable=True)
+    entry_note = Column(Text, nullable=True)
     results_prompt_dismissed_at = Column(DateTime(timezone=True), nullable=True)
     # What results files call this gala (e.g. "BUCS Short Course Championships
     # 2026-27"), learnt when the coach adds those swims to it, so later
