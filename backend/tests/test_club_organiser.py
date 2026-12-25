@@ -20,11 +20,15 @@ PASSWORD = "correct horse"
 TOKEN = "ab12" * 16
 
 
-def _row(user_id: int, name: str, ticked: bool = False) -> str:
+def _row(user_id: int, name: str, ticked: bool = False, as_browser_shows_it: bool = False) -> str:
     box = ' checked=""' if ticked else ""
+    # The raw page carries the label in title=; the page's own scripts later move it to
+    # data-original-title, which is what a browser-saved copy shows.
+    label = (f'title="" data-original-title="Information for {name} ({user_id})"' if as_browser_shows_it
+             else f'title="Information for {name} ({user_id})"')
     return (
         f'<tr><td><a href="https://example.test/sections/attendanceshow.php?page=2" '
-        f'data-content="&lt;p&gt;private&lt;/p&gt;" data-original-title="Information for {name} ({user_id})">{name}</a></td>'
+        f'data-content="&lt;p&gt;private&lt;/p&gt;" {label}>{name}</a></td>'
         f'<td>&nbsp;</td><td align="center">0</td>'
         f'<td><input type="checkbox" name="Check_Box[]" value="{user_id}" '
         f'onclick="attendance_click({user_id}, \'07\', 5805, \'2026-12-24\', \'05:30:00\')"{box}></td>'
@@ -118,6 +122,13 @@ class ClubOrganiserCheckTests(unittest.TestCase):
         self.assertTrue(sheet["has_token"])
         self.assertFalse(fake.posted_to_tick_endpoint)
         self.assertNotIn(("POST", "/sections/attendanceshow2.php"), fake.requests)
+
+    def test_the_sheet_reads_the_same_raw_or_as_the_browser_saved_it(self):
+        for as_saved in (False, True):
+            rows = [_row(10 + i, f"Test Swimmer {i}", ticked=(i < 2), as_browser_shows_it=as_saved) for i in range(5)]
+            page = co.parse_sheet(_sheet(rows, pager=True))
+            self.assertEqual(page["swimmer_ids"], ["10", "11", "12", "13", "14"])
+            self.assertEqual((page["ticked"], page["pages"], page["has_token"]), (2, [2], True))
 
     def test_hidden_login_fields_and_the_chosen_session_are_sent(self):
         fake = FakeClubOrganiser()

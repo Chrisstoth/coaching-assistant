@@ -141,8 +141,11 @@ def pick_session(sessions: list[dict], today: date) -> Optional[dict]:
     return upcoming[0] if upcoming else by_date[-1]
 
 
-_ROW = re.compile(r'<tr>\s*<td><a [^>]*data-original-title="Information for [^"]*?\((\d+)\)"[\s\S]*?</tr>')
-_ATTENDED_BOX = re.compile(r'<input[^>]*name="Check_Box\[\]"[^>]*>')
+# Each swimmer has one "Attended?" box. Its value is their Club Organiser number. This is read from
+# the box rather than the name label, because the label is rewritten by the page's own scripts after
+# it loads, so the raw page the server receives does not look like the one the browser shows.
+_ATTENDED_BOX = re.compile(r'<input\b[^>]*name=["\']Check_Box\[\]["\'][^>]*>', re.I)
+_BOX_VALUE = re.compile(r'\bvalue=["\']?(\d+)', re.I)
 _TOKEN = re.compile(r'attendanceCsrfToken\s*=\s*"([0-9a-fA-F]{16,})"')
 _TITLE = re.compile(r"Attendance Sheet for ([^<]+)")
 _PAGER = re.compile(r"attendanceshow\.php\?page=(\d+)")
@@ -152,10 +155,12 @@ def parse_sheet(html: str) -> dict:
     """What one page of the attendance sheet holds. IDs only: no names, no contact details."""
     ids: list[str] = []
     ticked = 0
-    for match in _ROW.finditer(html):
-        ids.append(match.group(1))
-        box = _ATTENDED_BOX.search(match.group(0))
-        if box and re.search(r"\bchecked\b", box.group(0)):
+    for box in _ATTENDED_BOX.finditer(html):
+        value = _BOX_VALUE.search(box.group(0))
+        if not value:
+            continue
+        ids.append(value.group(1))
+        if re.search(r"\bchecked\b", box.group(0), re.I):
             ticked += 1
     title = _TITLE.search(html)
     return {
@@ -330,7 +335,15 @@ def run_check(
             raise _blocked("attendance sheet", r)
         page = parse_sheet(r.text)
         if not page["swimmer_ids"]:
-            raise StepFailed("sheet had no swimmers", "The attendance sheet opened but no swimmers were found on it.")
+            title = re.search(r"<title>([^<]*)</title>", r.text, re.I)
+            raise StepFailed(
+                "sheet had no swimmers: answered %d at %s, %d characters, %d Check_Box mention(s), token %s, title '%s'" % (
+                    r.status_code, r.url.path, len(r.text), r.text.count("Check_Box"),
+                    "found" if page["has_token"] else "not found",
+                    " ".join(title.group(1).split())[:60] if title else "none"),
+                "The attendance sheet opened but no swimmers were found on it. The line under 'Open an attendance "
+                "sheet' says what came back.",
+            )
         ids = list(page["swimmer_ids"])
         ticked = page["ticked"]
         pages_read = 1
