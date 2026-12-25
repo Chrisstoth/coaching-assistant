@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Callable, Optional
 
@@ -268,6 +268,28 @@ def _what_the_site_said(signin: httpx.Response, home: httpx.Response, client: ht
     return "; ".join(parts)
 
 
+def describe_sheet(html: str, response: httpx.Response) -> str:
+    """What a sheet page held, for a failed read: counts, the title and any message. No names, no values."""
+    title = re.search(r"<title>([^<]*)</title>", html, re.I)
+    heading = _TITLE.search(html)
+    alert = re.search(r'class="[^"]*(?:alert|error|danger|warning|info)[^"]*"[^>]*>\s*([^<]{3,200})<', html, re.I)
+    parts = [
+        f"route {_route(response)}",
+        f"{len(html)} characters",
+        f"{len(set(n for _, n in _LABEL.findall(html)))} swimmer name(s)",
+        f"{len(_ATTENDED_BOX.findall(html))} attended box(es)",
+        f"{len(re.findall(r'type=.checkbox', html, re.I))} checkbox(es) of any kind",
+        "token " + ("found" if _TOKEN.search(html) else "not found"),
+    ]
+    if heading:
+        parts.append("heading '%s'" % " ".join(heading.group(1).split())[:70])
+    elif title:
+        parts.append("title '%s'" % " ".join(title.group(1).split())[:60])
+    if alert:
+        parts.append("site said '%s'" % " ".join(alert.group(1).split()))
+    return ", ".join(parts)
+
+
 def _blocked(where: str, response: httpx.Response) -> StepFailed:
     return StepFailed(
         f"{where}: HTTP {response.status_code}",
@@ -392,7 +414,9 @@ def run_check(
         state["sessions"] = sessions
         if sessions_out is not None:
             sessions_out.extend(sessions)
-        result["sessions"] = [s for s in sessions if s["date"] >= today.isoformat()][:30] or sessions[-10:]
+        # the last week as well as what is coming: a session that has happened can be tested on
+        earliest = (today - timedelta(days=7)).isoformat()
+        result["sessions"] = [s for s in sessions if s["date"] >= earliest][:40] or sessions[-10:]
         return f"{len(sessions)} sessions listed"
 
     def read_sheet():
@@ -411,12 +435,8 @@ def run_check(
                 "attendance sheet' shows the route it took.",
             )
         if not page["swimmer_ids"]:
-            title = re.search(r"<title>([^<]*)</title>", r.text, re.I)
             raise StepFailed(
-                "sheet had no swimmers: route %s, %d characters, %d Check_Box mention(s), token %s, title '%s'" % (
-                    _route(r), len(r.text), r.text.count("Check_Box"),
-                    "found" if page["has_token"] else "not found",
-                    " ".join(title.group(1).split())[:60] if title else "none"),
+                "sheet had no swimmers: " + describe_sheet(r.text, r),
                 "The attendance sheet opened but no swimmers were found on it. The line under 'Open an attendance "
                 "sheet' says what came back.",
             )

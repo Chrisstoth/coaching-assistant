@@ -98,8 +98,9 @@ class Site:
             headers={"Referer": self.base_url + co.SHEETS_PAGE_PATH, "Origin": self.base_url}))
         page = co.parse_sheet(reply.text)
         if not page["boxes"]:
-            raise StepFailed("the sheet had no swimmers (%s)" % co._route(reply),
-                             "The attendance sheet opened but no swimmers were found on it.")
+            raise StepFailed("the sheet had no swimmers: " + co.describe_sheet(reply.text, reply),
+                             "The attendance sheet opened but no tick boxes were found on it. The line under "
+                             "'Read the sheet' says what the page held.")
         boxes = dict(page["boxes"])
         pages = 1
         for n in [p for p in page["pages"] if p != 1][:co.MAX_SHEET_PAGES]:

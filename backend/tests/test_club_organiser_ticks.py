@@ -135,6 +135,35 @@ class ProveTickTests(unittest.TestCase):
             self.assertNotIn(secret, repr(result))
 
 
+class NoBoxesSite(TickingSite):
+    """Like a session that has not happened yet might be: swimmers listed, nothing to tick."""
+
+    def _rows(self, ids):
+        return [
+            f'<tr><td><a title="Information for Test Swimmer {i} ({i})">Test Swimmer {i}</a></td><td>&nbsp;</td></tr>'
+            for i in ids
+        ]
+
+
+class SheetWithoutBoxesTests(unittest.TestCase):
+    def test_a_sheet_with_names_but_no_tick_boxes_is_explained_and_nothing_is_touched(self):
+        fake = NoBoxesSite()
+        result = ticks.prove_tick(site_for(fake), SESSION, "105")
+        self.assertFalse(result["ok"])
+        detail = result["steps"][-1]["detail"]
+        self.assertIn("28 swimmer name(s)", detail)
+        self.assertIn("0 attended box(es)", detail)
+        self.assertEqual(fake.toggles, [])
+        self.assertNotIn("Test Swimmer", repr(result))  # counts only, never names
+
+    def test_the_check_offers_last_weeks_sessions_as_well_as_upcoming(self):
+        result = co.run_check("COACH", PASSWORD, today=__import__("datetime").date(2026, 12, 25),
+                              transport=httpx.MockTransport(TickingSite()), base_url="https://example.test")
+        dates = [s["date"] for s in result["sessions"]]
+        self.assertIn("2026-12-24", dates)   # yesterday: a session that has already happened
+        self.assertNotIn("2026-12-17", dates)
+
+
 class SendingTests(unittest.TestCase):
     def test_tick_reports_what_the_site_says_the_box_is_now(self):
         fake = TickingSite()
