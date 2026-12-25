@@ -887,6 +887,9 @@ export const api = {
   finaliseSwimmerPlan: (id) => request('POST', `/swimmer-plans/${id}/finalise`, {}),
   copySwimmerPlan: (id) => request('POST', `/swimmer-plans/${id}/copy`, {}),
   deleteSwimmerPlan: (id) => request('DELETE', `/swimmer-plans/${id}`),
+  // Read-only check that the server can sign in to Club Organiser. Goes direct to the API
+  // (several requests to another site can outlast the relay's wait).
+  checkClubOrganiser: (body) => slowRequest('POST', '/club-organiser/check', body),
   getLaneWatchStatus: () => request('GET', '/lanewatch/status'),
   startLaneWatchConnect: (redirectUri) => request('POST', '/lanewatch/connect/start', { redirect_uri: redirectUri }),
   finishLaneWatchConnect: (result) => request('POST', '/lanewatch-connect/finish', result),

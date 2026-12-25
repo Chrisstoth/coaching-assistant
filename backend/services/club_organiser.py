@@ -1,0 +1,346 @@
+"""A read-only check that this server can reach the coach's Club Organiser.
+
+It answers one question before anything is built on top of it: when the app's
+own server (not the coach's phone) logs in to Club Organiser, does the site let
+it in and show it the attendance sheet?  Nothing is ticked and nothing is
+stored: the username and password are used for this one run and dropped.
+
+What it does, in order (each is a step in the result):
+  1. open the login page and read its form
+  2. sign in
+  3. read the list of sessions for the section
+  4. open one attendance sheet (all its pages) and count the swimmers
+
+What comes back is counts and plain-English diagnosis only: never the password,
+the cookies, the page's CSRF token, or any swimmer's name or details.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from datetime import date, datetime
+from html.parser import HTMLParser
+from typing import Callable, Optional
+
+import httpx
+
+BASE_URL = "https://www.cluborganiser.co.uk"
+LOGIN_PATH = "/login.php"
+SESSION_LIST_PATH = "/sections/findsession.php"
+SHEET_PATH = "/sections/attendanceshow.php"
+
+# What the coach's own browser showed when the attendance page was captured.
+DEFAULT_CLUB_NO = "13"
+DEFAULT_SECTION_NO = "07"
+
+REQUEST_TIMEOUT = 8.0
+MAX_SHEET_PAGES = 8
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    ),
+    "Accept-Language": "en-GB,en;q=0.9",
+}
+
+
+class StepFailed(Exception):
+    """A step could not finish; `diagnosis` says why in words the coach can use."""
+
+    def __init__(self, detail: str, diagnosis: str):
+        super().__init__(detail)
+        self.detail = detail
+        self.diagnosis = diagnosis
+
+
+# ---------------------------------------------------------------------------
+# Reading the pages
+# ---------------------------------------------------------------------------
+
+class _FormParser(HTMLParser):
+    """The first form on a page that has a password box, with all its inputs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.forms: list[dict] = []
+        self._current: Optional[dict] = None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v if v is not None else "") for k, v in attrs}
+        if tag == "form":
+            self._current = {"action": a.get("action", ""), "method": a.get("method", "post").lower(), "inputs": []}
+            self.forms.append(self._current)
+        elif tag == "input" and self._current is not None:
+            self._current["inputs"].append(a)
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self._current = None
+
+
+def parse_login_form(html: str) -> dict:
+    """The login form: where it posts, and every field it sends.
+
+    Returns {"action", "fields": {name: value}, "username_field", "password_field"}.
+    Hidden fields (a login CSRF token, say) are carried through untouched.
+    """
+    parser = _FormParser()
+    parser.feed(html)
+    for form in parser.forms:
+        inputs = form["inputs"]
+        password = next((i for i in inputs if i.get("type", "").lower() == "password" and i.get("name")), None)
+        if not password:
+            continue
+        fields: dict[str, str] = {}
+        username_field = None
+        for i in inputs:
+            name = i.get("name")
+            kind = i.get("type", "text").lower()
+            if not name or kind in ("checkbox", "radio", "file", "image", "reset", "button"):
+                continue
+            fields[name] = i.get("value", "")
+            if kind in ("text", "email") and username_field is None:
+                username_field = name
+        if "username" in fields:
+            username_field = "username"
+        if not username_field:
+            continue
+        return {
+            "action": form["action"],
+            "fields": fields,
+            "username_field": username_field,
+            "password_field": password["name"],
+        }
+    raise StepFailed(
+        "no login form found",
+        "Club Organiser's login page did not have a username and password form. "
+        "It may have changed, or the page shown was a block page instead of the login.",
+    )
+
+
+def parse_sessions(html: str) -> list[dict]:
+    """The session drop-down: `<option value='5805,2026-12-24'>Thu 24th Dec 2026 5:30AM at …`."""
+    out = []
+    for value, label in re.findall(r"<option\s+value=['\"](\d+,\d{4}-\d{2}-\d{2})['\"][^>]*>([^<]*)<", html):
+        slot, day = value.split(",", 1)
+        out.append({"session_no": value, "slot": slot, "date": day, "label": " ".join(label.split())})
+    return out
+
+
+def pick_session(sessions: list[dict], today: date) -> Optional[dict]:
+    """Today's session if there is one, else the next one, else the latest."""
+    if not sessions:
+        return None
+    by_date = sorted(sessions, key=lambda s: (s["date"], s["slot"]))
+    todays = [s for s in by_date if s["date"] == today.isoformat()]
+    if todays:
+        return todays[0]
+    upcoming = [s for s in by_date if s["date"] > today.isoformat()]
+    return upcoming[0] if upcoming else by_date[-1]
+
+
+_ROW = re.compile(r'<tr>\s*<td><a [^>]*data-original-title="Information for [^"]*?\((\d+)\)"[\s\S]*?</tr>')
+_ATTENDED_BOX = re.compile(r'<input[^>]*name="Check_Box\[\]"[^>]*>')
+_TOKEN = re.compile(r'attendanceCsrfToken\s*=\s*"([0-9a-fA-F]{16,})"')
+_TITLE = re.compile(r"Attendance Sheet for ([^<]+)")
+_PAGER = re.compile(r"attendanceshow\.php\?page=(\d+)")
+
+
+def parse_sheet(html: str) -> dict:
+    """What one page of the attendance sheet holds. IDs only: no names, no contact details."""
+    ids: list[str] = []
+    ticked = 0
+    for match in _ROW.finditer(html):
+        ids.append(match.group(1))
+        box = _ATTENDED_BOX.search(match.group(0))
+        if box and re.search(r"\bchecked\b", box.group(0)):
+            ticked += 1
+    title = _TITLE.search(html)
+    return {
+        "swimmer_ids": ids,
+        "ticked": ticked,
+        "has_token": bool(_TOKEN.search(html)),
+        "title": " ".join(title.group(1).split()) if title else None,
+        "pages": sorted({int(p) for p in _PAGER.findall(html)}),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Working out what went wrong from the response
+# ---------------------------------------------------------------------------
+
+def _looks_blocked(response: httpx.Response) -> bool:
+    if response.status_code in (403, 429, 503):
+        return True
+    text = response.text[:6000].lower()
+    return any(word in text for word in ("captcha", "access denied", "cloudflare", "request blocked", "unusual traffic"))
+
+
+def _looks_like_verification(text: str) -> bool:
+    text = text.lower()
+    return any(word in text for word in (
+        "verification code", "verify your", "two-factor", "two factor", "2fa", "security code", "confirm it's you",
+    ))
+
+
+def _blocked(where: str, response: httpx.Response) -> StepFailed:
+    return StepFailed(
+        f"{where}: HTTP {response.status_code}",
+        "Club Organiser refused this server (blocked or rate-limited), which usually means it does not accept "
+        "logins from a hosting company's address. The app can still keep the register; sending it would need "
+        "another route.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# The check
+# ---------------------------------------------------------------------------
+
+def _timed(steps: list, name: str, fn: Callable):
+    started = time.monotonic()
+    try:
+        detail = fn()
+    except StepFailed as exc:
+        steps.append({"step": name, "ok": False, "detail": exc.detail, "ms": int((time.monotonic() - started) * 1000)})
+        raise
+    steps.append({"step": name, "ok": True, "detail": detail, "ms": int((time.monotonic() - started) * 1000)})
+
+
+def run_check(
+    username: str,
+    password: str,
+    club_no: str = DEFAULT_CLUB_NO,
+    section_no: str = DEFAULT_SECTION_NO,
+    session_no: Optional[str] = None,
+    *,
+    today: Optional[date] = None,
+    transport: Optional[httpx.BaseTransport] = None,
+    base_url: str = BASE_URL,
+) -> dict:
+    """Run the read-only check. Never raises for a site problem: the answer is in the result."""
+    steps: list[dict] = []
+    result: dict = {"ok": False, "steps": steps, "diagnosis": None, "sessions": [], "sheet": None}
+    today = today or _today()
+    state: dict = {}
+
+    client = httpx.Client(
+        base_url=base_url, headers=BROWSER_HEADERS, follow_redirects=True,
+        timeout=REQUEST_TIMEOUT, transport=transport,
+    )
+
+    def get(path: str, **kw) -> httpx.Response:
+        try:
+            return client.get(path, **kw)
+        except httpx.TimeoutException:
+            raise StepFailed("timed out", "Club Organiser did not answer in time. Try again in a minute.")
+        except httpx.HTTPError as exc:
+            raise StepFailed(type(exc).__name__, "This server could not reach Club Organiser at all.")
+
+    def post(path: str, fields: dict, **kw) -> httpx.Response:
+        files = {k: (None, v) for k, v in fields.items()}  # multipart, like the browser sends
+        try:
+            return client.post(path, files=files, **kw)
+        except httpx.TimeoutException:
+            raise StepFailed("timed out", "Club Organiser did not answer in time. Try again in a minute.")
+        except httpx.HTTPError as exc:
+            raise StepFailed(type(exc).__name__, "This server could not reach Club Organiser at all.")
+
+    def open_login():
+        r = get(LOGIN_PATH)
+        if _looks_blocked(r):
+            raise _blocked("login page", r)
+        state["form"] = parse_login_form(r.text)
+        return "login page read"
+
+    def sign_in():
+        form = state["form"]
+        fields = dict(form["fields"])
+        fields[form["username_field"]] = username
+        fields[form["password_field"]] = password
+        r = post(form["action"] or LOGIN_PATH, fields)
+        if _looks_blocked(r):
+            raise _blocked("sign-in", r)
+        if _looks_like_verification(r.text):
+            raise StepFailed(
+                "asked for more verification",
+                "Club Organiser wants an extra check (a code or an email confirmation) for this login. "
+                "A script can't answer that, so sending from the server would not work as it stands.",
+            )
+        if re.search(r'type=["\']?password', r.text, re.I) or r.url.path.endswith(LOGIN_PATH):
+            raise StepFailed(
+                "login form shown again",
+                "Club Organiser did not accept the username and password. Check them and try again.",
+            )
+        return "signed in"
+
+    def read_sessions():
+        r = get(SESSION_LIST_PATH, params={"club_no": club_no, "section_no": section_no},
+                headers={"X-Requested-With": "XMLHttpRequest"})
+        if _looks_blocked(r):
+            raise _blocked("session list", r)
+        sessions = parse_sessions(r.text)
+        if not sessions:
+            raise StepFailed(
+                "no sessions listed",
+                f"Signed in, but no sessions came back for club {club_no}, section {section_no}. "
+                "Those two numbers may be different for your squad.",
+            )
+        state["sessions"] = sessions
+        result["sessions"] = [s for s in sessions if s["date"] >= today.isoformat()][:30] or sessions[-10:]
+        return f"{len(sessions)} sessions listed"
+
+    def read_sheet():
+        sessions = state["sessions"]
+        chosen = next((s for s in sessions if s["session_no"] == session_no), None) if session_no else None
+        chosen = chosen or pick_session(sessions, today)
+        r = post(SHEET_PATH, {"section_no": section_no, "session_no": chosen["session_no"], "submit": "Show Attendance Sheet"})
+        if _looks_blocked(r):
+            raise _blocked("attendance sheet", r)
+        page = parse_sheet(r.text)
+        if not page["swimmer_ids"]:
+            raise StepFailed("sheet had no swimmers", "The attendance sheet opened but no swimmers were found on it.")
+        ids = list(page["swimmer_ids"])
+        ticked = page["ticked"]
+        pages_read = 1
+        for n in [p for p in page["pages"] if p != 1][:MAX_SHEET_PAGES]:
+            extra = parse_sheet(get(SHEET_PATH, params={"page": str(n)}).text)
+            ids += extra["swimmer_ids"]
+            ticked += extra["ticked"]
+            pages_read += 1
+        result["sheet"] = {
+            "session_no": chosen["session_no"],
+            "session_label": chosen["label"],
+            "title": page["title"],
+            "pages": pages_read,
+            "swimmers": len(ids),
+            "unique_swimmers": len(set(ids)),
+            "ticked": ticked,
+            "has_token": page["has_token"],
+        }
+        return f"{len(ids)} swimmers on {pages_read} page(s), {ticked} ticked"
+
+    try:
+        _timed(steps, "Open login page", open_login)
+        _timed(steps, "Sign in", sign_in)
+        _timed(steps, "Read the session list", read_sessions)
+        _timed(steps, "Open an attendance sheet", read_sheet)
+        result["ok"] = True
+        result["diagnosis"] = (
+            "This server can sign in to Club Organiser and read the attendance sheet. Nothing was ticked."
+        )
+        if not result["sheet"]["has_token"]:
+            result["diagnosis"] += " One thing to look at: the sheet did not show its security token, so ticking may need a change."
+    except StepFailed as exc:
+        result["diagnosis"] = exc.diagnosis
+    finally:
+        client.close()
+    return result
+
+
+def _today() -> date:
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Europe/London")).date()
+    except Exception:  # no timezone data on this machine
+        return date.today()

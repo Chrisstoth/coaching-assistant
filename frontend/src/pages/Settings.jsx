@@ -73,6 +73,16 @@ const SECTIONS = [
           </svg>
         ),
       },
+      {
+        to: '/settings/club-organiser',
+        label: 'Club Organiser check',
+        description: 'A read-only test that this app can sign in to Club Organiser and read an attendance sheet. It ticks nothing and keeps no password.',
+        icon: (
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+          </svg>
+        ),
+      },
     ],
   },
   {
