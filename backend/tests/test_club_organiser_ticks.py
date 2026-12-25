@@ -151,7 +151,7 @@ class SheetWithoutBoxesTests(unittest.TestCase):
         result = ticks.prove_tick(site_for(fake), SESSION, "105")
         self.assertFalse(result["ok"])
         detail = result["steps"][-1]["detail"]
-        self.assertIn("28 swimmer name(s)", detail)
+        self.assertIn("20 swimmer name(s)", detail)  # page 1 holds 20; it fails before page 2
         self.assertIn("0 attended box(es)", detail)
         self.assertEqual(fake.toggles, [])
         self.assertNotIn("Test Swimmer", repr(result))  # counts only, never names
