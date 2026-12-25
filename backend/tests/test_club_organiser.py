@@ -84,6 +84,8 @@ class FakeClubOrganiser:
             return httpx.Response(200, text="<html>Home</html>")
         if "PHPSESSID=abc" not in request.headers.get("cookie", ""):
             return httpx.Response(302, headers={"location": "/login.php"})
+        if path == "/sections/attendancesheets.php":
+            return httpx.Response(200, text="<html>Pick a session</html>")
         if path == "/sections/findsession.php":
             if self.flags.get("no_sessions"):
                 return httpx.Response(200, text="<select></select>")
@@ -95,6 +97,12 @@ class FakeClubOrganiser:
             ))
         if path == "/sections/attendanceshow.php":
             if request.method == "POST":
+                # Like the real site: a sheet request that did not come from the sheets page goes back to login.
+                if self.flags.get("needs_referer", True) and (
+                    "attendancesheets.php" not in request.headers.get("referer", "")
+                    or "origin" not in request.headers
+                ):
+                    return httpx.Response(302, headers={"location": "/login.php"})
                 self.last_sheet_body = request.content.decode("utf-8", "ignore")
                 rows = [_row(100 + i, f"Test Swimmer {i}", ticked=(i == 0)) for i in range(20)]
                 return httpx.Response(200, text=_sheet(rows, pager=True))
@@ -153,6 +161,24 @@ class ClubOrganiserCheckTests(unittest.TestCase):
         self.assertIn("sign-in answered 200", detail)
         self.assertIn("home page then showed /login.php", detail)
         self.assertNotIn("nope", repr(result))
+
+    def test_the_sheet_request_comes_from_the_sheets_page_like_a_browser(self):
+        fake = FakeClubOrganiser()
+        self.assertTrue(run(fake)["ok"])
+        paths = [p for _, p in fake.requests]
+        self.assertLess(paths.index("/sections/attendancesheets.php"), paths.index("/sections/findsession.php"))
+
+    def test_a_bounce_to_login_on_the_sheet_shows_the_route(self):
+        # a fake that always bounces the sheet request
+        class Bouncer(FakeClubOrganiser):
+            def __call__(self, request):
+                if request.url.path == "/sections/attendanceshow.php" and request.method == "POST":
+                    return httpx.Response(302, headers={"location": "/login.php"})
+                return super().__call__(request)
+        result = run(Bouncer())
+        self.assertFalse(result["ok"])
+        self.assertIn("302 /sections/attendanceshow.php", result["steps"][-1]["detail"])
+        self.assertIn("login.php", result["steps"][-1]["detail"])
 
     def test_wrong_password_says_so(self):
         result = run(FakeClubOrganiser(), password="nope")

@@ -28,6 +28,7 @@ import httpx
 BASE_URL = "https://www.cluborganiser.co.uk"
 LOGIN_PATH = "/login.php"
 HOME_PATH = "/index.php"
+SHEETS_PAGE_PATH = "/sections/attendancesheets.php"  # the page with the session drop-down
 SESSION_LIST_PATH = "/sections/findsession.php"
 SHEET_PATH = "/sections/attendanceshow.php"
 
@@ -194,6 +195,12 @@ def _is_login_page(response: httpx.Response) -> bool:
     return bool(re.search(r'type=["\']?password', response.text, re.I)) or response.url.path.endswith(LOGIN_PATH)
 
 
+def _route(response: httpx.Response) -> str:
+    """The redirects a reply went through, as paths and status codes only."""
+    hops = [f"{h.status_code} {h.url.path}" for h in response.history] + [f"{response.status_code} {response.url.path}"]
+    return " > ".join(hops)
+
+
 def _what_the_site_said(signin: httpx.Response, home: httpx.Response, client: httpx.Client) -> str:
     """Safe facts about a failed sign-in: status codes, a page title and any alert text. Never a body or a cookie value."""
     title = re.search(r"<title>([^<]*)</title>", signin.text, re.I)
@@ -311,8 +318,18 @@ def run_check(
         return "signed in"
 
     def read_sessions():
+        # Go the way the browser does: open the attendance sheets page, then ask it for the list.
+        page = get(SHEETS_PAGE_PATH)
+        if _looks_blocked(page):
+            raise _blocked("attendance sheets page", page)
+        if _is_login_page(page):
+            raise StepFailed(
+                "attendance sheets page sent us back to the login (%s)" % _route(page),
+                "Signed in, but Club Organiser sent the server back to the login when it opened the attendance "
+                "sheets page. The session may not carry across, so sending from the server would not work as it stands.",
+            )
         r = get(SESSION_LIST_PATH, params={"club_no": club_no, "section_no": section_no},
-                headers={"X-Requested-With": "XMLHttpRequest"})
+                headers={"X-Requested-With": "XMLHttpRequest", "Referer": base_url + SHEETS_PAGE_PATH})
         if _looks_blocked(r):
             raise _blocked("session list", r)
         sessions = parse_sessions(r.text)
@@ -330,15 +347,22 @@ def run_check(
         sessions = state["sessions"]
         chosen = next((s for s in sessions if s["session_no"] == session_no), None) if session_no else None
         chosen = chosen or pick_session(sessions, today)
-        r = post(SHEET_PATH, {"section_no": section_no, "session_no": chosen["session_no"], "submit": "Show Attendance Sheet"})
+        r = post(SHEET_PATH, {"section_no": section_no, "session_no": chosen["session_no"], "submit": "Show Attendance Sheet"},
+                 headers={"Referer": base_url + SHEETS_PAGE_PATH, "Origin": base_url})
         if _looks_blocked(r):
             raise _blocked("attendance sheet", r)
         page = parse_sheet(r.text)
+        if not page["swimmer_ids"] and _is_login_page(r):
+            raise StepFailed(
+                "the sheet request was sent back to the login (%s)" % _route(r),
+                "Signed in, but Club Organiser sent the sheet request back to the login. The line under 'Open an "
+                "attendance sheet' shows the route it took.",
+            )
         if not page["swimmer_ids"]:
             title = re.search(r"<title>([^<]*)</title>", r.text, re.I)
             raise StepFailed(
-                "sheet had no swimmers: answered %d at %s, %d characters, %d Check_Box mention(s), token %s, title '%s'" % (
-                    r.status_code, r.url.path, len(r.text), r.text.count("Check_Box"),
+                "sheet had no swimmers: route %s, %d characters, %d Check_Box mention(s), token %s, title '%s'" % (
+                    _route(r), len(r.text), r.text.count("Check_Box"),
                     "found" if page["has_token"] else "not found",
                     " ".join(title.group(1).split())[:60] if title else "none"),
                 "The attendance sheet opened but no swimmers were found on it. The line under 'Open an attendance "
@@ -348,7 +372,7 @@ def run_check(
         ticked = page["ticked"]
         pages_read = 1
         for n in [p for p in page["pages"] if p != 1][:MAX_SHEET_PAGES]:
-            extra = parse_sheet(get(SHEET_PATH, params={"page": str(n)}).text)
+            extra = parse_sheet(get(SHEET_PATH, params={"page": str(n)}, headers={"Referer": base_url + SHEET_PATH}).text)
             ids += extra["swimmer_ids"]
             ticked += extra["ticked"]
             pages_read += 1
