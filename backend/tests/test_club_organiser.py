@@ -69,8 +69,14 @@ class FakeClubOrganiser:
                 return httpx.Response(200, text="Please enter the verification code we emailed you.")
             if PASSWORD not in body or 'name="login_token"' not in body or "hid-123" not in body:
                 return httpx.Response(200, text='<form><input type="password" name="password"></form> Wrong password')
+            if self.flags.get("script_login"):
+                # Like the real site: 200 on the login address, then a script moves the browser on.
+                return httpx.Response(200, headers={"set-cookie": "PHPSESSID=abc; Path=/"},
+                                      text="<script>window.location.href='index.php';</script>")
             return httpx.Response(302, headers={"location": "/index.php", "set-cookie": "PHPSESSID=abc; Path=/"})
         if path == "/index.php":
+            if "PHPSESSID=abc" not in request.headers.get("cookie", ""):
+                return httpx.Response(302, headers={"location": "/login.php"})
             return httpx.Response(200, text="<html>Home</html>")
         if "PHPSESSID=abc" not in request.headers.get("cookie", ""):
             return httpx.Response(302, headers={"location": "/login.php"})
@@ -125,6 +131,17 @@ class ClubOrganiserCheckTests(unittest.TestCase):
         text = repr(result)
         for secret in (PASSWORD, TOKEN, "Test Swimmer", "Other Swimmer", "PHPSESSID"):
             self.assertNotIn(secret, text)
+
+    def test_a_script_style_login_reply_still_counts_as_signed_in(self):
+        result = run(FakeClubOrganiser(script_login=True))
+        self.assertTrue(result["ok"], result)
+
+    def test_a_failed_sign_in_says_what_the_site_answered_without_leaking(self):
+        result = run(FakeClubOrganiser(), password="nope")
+        detail = result["steps"][-1]["detail"]
+        self.assertIn("sign-in answered 200", detail)
+        self.assertIn("home page then showed /login.php", detail)
+        self.assertNotIn("nope", repr(result))
 
     def test_wrong_password_says_so(self):
         result = run(FakeClubOrganiser(), password="nope")

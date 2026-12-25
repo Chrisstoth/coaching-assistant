@@ -27,6 +27,7 @@ import httpx
 
 BASE_URL = "https://www.cluborganiser.co.uk"
 LOGIN_PATH = "/login.php"
+HOME_PATH = "/index.php"
 SESSION_LIST_PATH = "/sections/findsession.php"
 SHEET_PATH = "/sections/attendanceshow.php"
 
@@ -184,6 +185,29 @@ def _looks_like_verification(text: str) -> bool:
     ))
 
 
+def _is_login_page(response: httpx.Response) -> bool:
+    return bool(re.search(r'type=["\']?password', response.text, re.I)) or response.url.path.endswith(LOGIN_PATH)
+
+
+def _what_the_site_said(signin: httpx.Response, home: httpx.Response, client: httpx.Client) -> str:
+    """Safe facts about a failed sign-in: status codes, a page title and any alert text. Never a body or a cookie value."""
+    title = re.search(r"<title>([^<]*)</title>", signin.text, re.I)
+    alert = re.search(r'class="[^"]*(?:alert|error|danger)[^"]*"[^>]*>([^<]{3,160})<', signin.text, re.I)
+    scripted = bool(re.search(r"location\.(?:href|replace)|http-equiv=[\"']refresh", signin.text, re.I))
+    parts = [
+        f"sign-in answered {signin.status_code} at {signin.url.path}",
+        f"{len(client.cookies)} cookie(s) kept",
+        f"home page then showed {home.url.path}",
+    ]
+    if scripted:
+        parts.append("the reply carried a script/refresh move-on")
+    if title:
+        parts.append("title '%s'" % " ".join(title.group(1).split())[:60])
+    if alert:
+        parts.append("site said '%s'" % " ".join(alert.group(1).split()))
+    return "; ".join(parts)
+
+
 def _blocked(where: str, response: httpx.Response) -> StepFailed:
     return StepFailed(
         f"{where}: HTTP {response.status_code}",
@@ -267,10 +291,17 @@ def run_check(
                 "Club Organiser wants an extra check (a code or an email confirmation) for this login. "
                 "A script can't answer that, so sending from the server would not work as it stands.",
             )
-        if re.search(r'type=["\']?password', r.text, re.I) or r.url.path.endswith(LOGIN_PATH):
+        # The sign-in reply itself can't be trusted either way: the real site answers 200 on the
+        # login address and moves the browser on with a script. So prove it by asking for a page
+        # that needs a login.
+        home = get(HOME_PATH)
+        if _looks_blocked(home):
+            raise _blocked("home page", home)
+        if _is_login_page(home):
             raise StepFailed(
-                "login form shown again",
-                "Club Organiser did not accept the username and password. Check them and try again.",
+                "not signed in: " + _what_the_site_said(r, home, client),
+                "Club Organiser did not accept the username and password, or did not sign this server in. "
+                "Check them and try again; if they are right, the line under 'Sign in' shows what the site answered.",
             )
         return "signed in"
 
