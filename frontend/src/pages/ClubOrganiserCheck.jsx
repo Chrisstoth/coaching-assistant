@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, whenAwake } from '../api'
+import ClubOrganiserPairing from '../components/ClubOrganiserPairing'
 
 // A read-only test: can this app's server sign in to Club Organiser and read an
 // attendance sheet? The password is used for this one run and not kept.
@@ -121,6 +122,8 @@ export default function ClubOrganiserCheck() {
           )}
         </section>
       )}
+
+      <ClubOrganiserPairing credentials={{ username, password, clubNo, sectionNo }} />
     </div>
   )
 }

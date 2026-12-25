@@ -147,6 +147,7 @@ def pick_session(sessions: list[dict], today: date) -> Optional[dict]:
 # it loads, so the raw page the server receives does not look like the one the browser shows.
 _ATTENDED_BOX = re.compile(r'<input\b[^>]*name=["\']Check_Box\[\]["\'][^>]*>', re.I)
 _BOX_VALUE = re.compile(r'\bvalue=["\']?(\d+)', re.I)
+_LABEL = re.compile(r'Information for ([^"<]*?) \((\d+)\)')
 _TOKEN = re.compile(r'attendanceCsrfToken\s*=\s*"([0-9a-fA-F]{16,})"')
 _TITLE = re.compile(r"Attendance Sheet for ([^<]+)")
 _PAGER = re.compile(r"attendanceshow\.php\?page=(\d+)")
@@ -163,9 +164,12 @@ def parse_sheet(html: str) -> dict:
         ids.append(value.group(1))
         if re.search(r"\bchecked\b", box.group(0), re.I):
             ticked += 1
+    # Names are only for pairing swimmers on the coach's own screen. They never go in the check's result.
+    people = {uid: " ".join(name.split()) for name, uid in _LABEL.findall(html)}
     title = _TITLE.search(html)
     return {
         "swimmer_ids": ids,
+        "people": people,
         "ticked": ticked,
         "has_token": bool(_TOKEN.search(html)),
         "title": " ".join(title.group(1).split()) if title else None,
@@ -250,6 +254,7 @@ def run_check(
     section_no: str = DEFAULT_SECTION_NO,
     session_no: Optional[str] = None,
     *,
+    roster_out: Optional[list] = None,
     today: Optional[date] = None,
     transport: Optional[httpx.BaseTransport] = None,
     base_url: str = BASE_URL,
@@ -370,12 +375,16 @@ def run_check(
             )
         ids = list(page["swimmer_ids"])
         ticked = page["ticked"]
+        people = dict(page["people"])
         pages_read = 1
         for n in [p for p in page["pages"] if p != 1][:MAX_SHEET_PAGES]:
             extra = parse_sheet(get(SHEET_PATH, params={"page": str(n)}, headers={"Referer": base_url + SHEET_PATH}).text)
             ids += extra["swimmer_ids"]
+            people.update(extra["people"])
             ticked += extra["ticked"]
             pages_read += 1
+        if roster_out is not None:
+            roster_out.extend({"id": uid, "name": people.get(uid, "")} for uid in dict.fromkeys(ids))
         result["sheet"] = {
             "session_no": chosen["session_no"],
             "session_label": chosen["label"],

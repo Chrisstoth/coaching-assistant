@@ -890,6 +890,10 @@ export const api = {
   // Read-only check that the server can sign in to Club Organiser. Goes direct to the API
   // (several requests to another site can outlast the relay's wait).
   checkClubOrganiser: (body) => slowRequest('POST', '/club-organiser/check', body),
+  getClubOrganiserLinks: () => request('GET', '/club-organiser/links'),
+  readClubOrganiserRoster: (body) => slowRequest('POST', '/club-organiser/roster', body),
+  saveClubOrganiserLinks: (links) => request('POST', '/club-organiser/links', { links }),
+  unlinkClubOrganiser: (swimmerId) => request('DELETE', `/club-organiser/links/${swimmerId}`),
   getLaneWatchStatus: () => request('GET', '/lanewatch/status'),
   startLaneWatchConnect: (redirectUri) => request('POST', '/lanewatch/connect/start', { redirect_uri: redirectUri }),
   finishLaneWatchConnect: (result) => request('POST', '/lanewatch-connect/finish', result),

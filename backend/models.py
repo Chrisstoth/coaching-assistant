@@ -1645,6 +1645,23 @@ class LaneWatchSwimmerLink(Base):
     swimmer = relationship("Swimmer")
 
 
+class ClubOrganiserLink(Base):
+    """Which Club Organiser swimmer number is which swimmer here. Confirmed by the coach.
+
+    Only the number and the name it carried are kept: nothing else from Club
+    Organiser (no dates of birth, no contact details) is copied here.
+    """
+    __tablename__ = "club_organiser_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, unique=True)
+    co_user_id = Column(String, nullable=False, unique=True, index=True)
+    co_name = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    swimmer = relationship("Swimmer")
+
+
 class SwimmerPlan(Base):
     """An individual athlete plan the coach puts together and shares.
 
