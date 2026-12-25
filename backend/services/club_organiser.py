@@ -130,6 +130,36 @@ def parse_sessions(html: str) -> list[dict]:
     return out
 
 
+_LABEL_TIME = re.compile(r"(\d{1,2}):(\d{2})\s*([AP]M)\s+at\s+(.+)$", re.I)
+
+
+def slots_from_sessions(sessions: list[dict]) -> list[dict]:
+    """Club Organiser's weekly slots, worked out from its dated session list.
+
+    A session is `slot,date`: the slot number repeats every week. Its weekday comes from the
+    date and its start time from the label ("Thu 24th Dec 2026 5:30AM at the pool").
+    Returns [{"co_slot_id", "weekday" (0=Mon), "time" ("05:30"), "venue", "label"}].
+    """
+    seen: dict[str, dict] = {}
+    for s in sessions:
+        if s["slot"] in seen:
+            continue
+        m = _LABEL_TIME.search(s["label"])
+        if not m:
+            continue
+        hour, minute, half, venue = int(m.group(1)) % 12, m.group(2), m.group(3).upper(), " ".join(m.group(4).split())
+        if half == "PM":
+            hour += 12
+        weekday = date.fromisoformat(s["date"]).weekday()
+        days = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        time_text = "%02d:%s" % (hour, minute)
+        seen[s["slot"]] = {
+            "co_slot_id": s["slot"], "weekday": weekday, "time": time_text, "venue": venue,
+            "label": f"{days[weekday]} {time_text} at {venue}",
+        }
+    return sorted(seen.values(), key=lambda x: (x["weekday"], x["time"], x["co_slot_id"]))
+
+
 def pick_session(sessions: list[dict], today: date) -> Optional[dict]:
     """Today's session if there is one, else the next one, else the latest."""
     if not sessions:
@@ -255,6 +285,7 @@ def run_check(
     session_no: Optional[str] = None,
     *,
     roster_out: Optional[list] = None,
+    sessions_out: Optional[list] = None,
     today: Optional[date] = None,
     transport: Optional[httpx.BaseTransport] = None,
     base_url: str = BASE_URL,
@@ -345,6 +376,8 @@ def run_check(
                 "Those two numbers may be different for your squad.",
             )
         state["sessions"] = sessions
+        if sessions_out is not None:
+            sessions_out.extend(sessions)
         result["sessions"] = [s for s in sessions if s["date"] >= today.isoformat()][:30] or sessions[-10:]
         return f"{len(sessions)} sessions listed"
 

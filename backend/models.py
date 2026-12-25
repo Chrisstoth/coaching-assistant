@@ -1662,6 +1662,23 @@ class ClubOrganiserLink(Base):
     swimmer = relationship("Swimmer")
 
 
+class ClubOrganiserSlot(Base):
+    """Which Club Organiser weekly slot (e.g. 5805) is which pool slot in our timetable.
+
+    Club Organiser's "session" is a weekly slot; the date is sent with it. So a
+    register for one of our sessions needs only its pool slot's number here.
+    """
+    __tablename__ = "club_organiser_slots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    pool_slot_id = Column(Integer, ForeignKey("pool_slots.id", ondelete="CASCADE"), nullable=False, unique=True)
+    co_slot_id = Column(String, nullable=False, unique=True, index=True)
+    co_label = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    pool_slot = relationship("PoolSlot")
+
+
 class SwimmerPlan(Base):
     """An individual athlete plan the coach puts together and shares.
 

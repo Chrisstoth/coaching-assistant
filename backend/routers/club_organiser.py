@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.services import club_organiser, club_organiser_links
+from backend.services import club_organiser, club_organiser_links, club_organiser_slots
 from backend.services.club_organiser_links import LinkError
 
 router = APIRouter()
@@ -74,4 +74,49 @@ def save_links(body: PairsIn, db: Session = Depends(get_db)):
 def unlink(swimmer_id: int, db: Session = Depends(get_db)):
     if not club_organiser_links.unlink(db, swimmer_id):
         raise HTTPException(404, "That swimmer is not paired with Club Organiser.")
+    return {"unlinked": True}
+
+
+class SlotPairIn(BaseModel):
+    pool_slot_id: int
+    co_slot_id: str = Field(..., min_length=1, max_length=12, pattern=r"^\d+$")
+    co_label: Optional[str] = Field(default=None, max_length=160)
+
+
+class SlotPairsIn(BaseModel):
+    slots: list[SlotPairIn] = Field(..., max_length=60)
+
+
+@router.get("/slots")
+def get_slots(db: Session = Depends(get_db)):
+    """The timetable slots already paired with Club Organiser's. Needs no sign-in."""
+    return {"slots": club_organiser_slots.current_slots(db)}
+
+
+@router.post("/slots/read")
+def read_slots(body: CheckIn, db: Session = Depends(get_db)):
+    """Read Club Organiser's weekly slots and suggest which is which. Nothing is saved."""
+    sessions: list = []
+    result = club_organiser.run_check(
+        body.username, body.password, body.club_no, body.section_no, body.session_no, sessions_out=sessions,
+    )
+    # The slots come from the session list, so a sheet that would not open does not matter here.
+    if not sessions:
+        raise HTTPException(502, result["diagnosis"] or "Could not read the sessions from Club Organiser.")
+    return club_organiser_slots.suggest(db, club_organiser.slots_from_sessions(sessions))
+
+
+@router.post("/slots")
+def save_slots(body: SlotPairsIn, db: Session = Depends(get_db)):
+    try:
+        saved = club_organiser_slots.save_slots(db, [pair.model_dump() for pair in body.slots])
+    except LinkError as exc:
+        raise HTTPException(400, str(exc))
+    return {"saved": saved}
+
+
+@router.delete("/slots/{pool_slot_id}")
+def unlink_slot(pool_slot_id: int, db: Session = Depends(get_db)):
+    if not club_organiser_slots.unlink(db, pool_slot_id):
+        raise HTTPException(404, "That timetable slot is not paired with Club Organiser.")
     return {"unlinked": True}
