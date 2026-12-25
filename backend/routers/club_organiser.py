@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.services import club_organiser, club_organiser_links, club_organiser_slots
+from backend import models
+from backend.services import club_organiser, club_organiser_links, club_organiser_slots, club_organiser_ticks
 from backend.services.club_organiser_links import LinkError
 
 router = APIRouter()
@@ -120,3 +121,22 @@ def unlink_slot(pool_slot_id: int, db: Session = Depends(get_db)):
     if not club_organiser_slots.unlink(db, pool_slot_id):
         raise HTTPException(404, "That timetable slot is not paired with Club Organiser.")
     return {"unlinked": True}
+
+
+class ProveIn(CheckIn):
+    swimmer_id: int
+    session_no: str = Field(..., max_length=40, pattern=r"^\d+,\d{4}-\d{2}-\d{2}$")
+
+
+@router.post("/prove")
+def prove_tick(body: ProveIn, db: Session = Depends(get_db)):
+    """Tick one paired swimmer on one session, confirm it, untick, confirm it, and leave it as it was.
+
+    Writes to Club Organiser, but only that one box, and puts it back. The username and
+    password are used for this one request and dropped.
+    """
+    link = db.query(models.ClubOrganiserLink).filter(models.ClubOrganiserLink.swimmer_id == body.swimmer_id).first()
+    if not link:
+        raise HTTPException(400, "That swimmer is not paired with Club Organiser yet.")
+    site = club_organiser_ticks.Site(body.username, body.password, body.club_no, body.section_no)
+    return club_organiser_ticks.prove_tick(site, body.session_no, link.co_user_id)

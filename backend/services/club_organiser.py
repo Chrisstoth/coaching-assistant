@@ -31,6 +31,7 @@ HOME_PATH = "/index.php"
 SHEETS_PAGE_PATH = "/sections/attendancesheets.php"  # the page with the session drop-down
 SESSION_LIST_PATH = "/sections/findsession.php"
 SHEET_PATH = "/sections/attendanceshow.php"
+TICK_PATH = "/sections/attendanceshow2.php"
 
 # What the coach's own browser showed when the attendance page was captured.
 DEFAULT_CLUB_NO = "13"
@@ -179,6 +180,8 @@ _ATTENDED_BOX = re.compile(r'<input\b[^>]*name=["\']Check_Box\[\]["\'][^>]*>', r
 _BOX_VALUE = re.compile(r'\bvalue=["\']?(\d+)', re.I)
 _LABEL = re.compile(r'Information for ([^"<]*?) \((\d+)\)')
 _TOKEN = re.compile(r'attendanceCsrfToken\s*=\s*"([0-9a-fA-F]{16,})"')
+# The page's own tick call for a swimmer: attendance_click(680, '07', 5807, '2026-12-25', '20:30:00')
+_CLICK = re.compile(r"attendance_click\(\s*(\d+)\s*,\s*'(\d+)'\s*,\s*(\d+)\s*,\s*'([\d-]+)'\s*,\s*'([\d:]+)'\s*\)")
 _TITLE = re.compile(r"Attendance Sheet for ([^<]+)")
 _PAGER = re.compile(r"attendanceshow\.php\?page=(\d+)")
 
@@ -187,18 +190,29 @@ def parse_sheet(html: str) -> dict:
     """What one page of the attendance sheet holds. IDs only: no names, no contact details."""
     ids: list[str] = []
     ticked = 0
+    boxes: dict[str, dict] = {}
     for box in _ATTENDED_BOX.finditer(html):
         value = _BOX_VALUE.search(box.group(0))
         if not value:
             continue
         ids.append(value.group(1))
-        if re.search(r"\bchecked\b", box.group(0), re.I):
+        is_ticked = bool(re.search(r"\bchecked\b", box.group(0), re.I))
+        if is_ticked:
             ticked += 1
+        click = _CLICK.search(box.group(0))
+        boxes[value.group(1)] = {
+            "ticked": is_ticked,
+            "args": {"user": click.group(1), "section": click.group(2), "train": click.group(3),
+                     "date": click.group(4), "time": click.group(5)} if click else None,
+        }
     # Names are only for pairing swimmers on the coach's own screen. They never go in the check's result.
     people = {uid: " ".join(name.split()) for name, uid in _LABEL.findall(html)}
     title = _TITLE.search(html)
+    token = _TOKEN.search(html)
     return {
         "swimmer_ids": ids,
+        "boxes": boxes,
+        "token": token.group(1) if token else None,  # for sending ticks only; never put in a result
         "people": people,
         "ticked": ticked,
         "has_token": bool(_TOKEN.search(html)),

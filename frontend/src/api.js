@@ -894,6 +894,9 @@ export const api = {
   readClubOrganiserRoster: (body) => slowRequest('POST', '/club-organiser/roster', body),
   saveClubOrganiserLinks: (links) => request('POST', '/club-organiser/links', { links }),
   unlinkClubOrganiser: (swimmerId) => request('DELETE', `/club-organiser/links/${swimmerId}`),
+  // Writes one box on Club Organiser and puts it back. Straight to the API and never retried
+  // through the relay, so a dropped connection can't start a second run alongside the first.
+  proveClubOrganiserTick: (body) => request('POST', '/club-organiser/prove', body, false, { base: LIVE_BASE }),
   getClubOrganiserSlots: () => request('GET', '/club-organiser/slots'),
   readClubOrganiserSlots: (body) => slowRequest('POST', '/club-organiser/slots/read', body),
   saveClubOrganiserSlots: (slots) => request('POST', '/club-organiser/slots', { slots }),
