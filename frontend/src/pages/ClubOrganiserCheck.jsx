@@ -1,13 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, whenAwake } from '../api'
 import ClubOrganiserPairing from '../components/ClubOrganiserPairing'
 import ClubOrganiserSlots from '../components/ClubOrganiserSlots'
 import ClubOrganiserProof from '../components/ClubOrganiserProof'
+import ClubOrganiserConnect from '../components/ClubOrganiserConnect'
+import ClubOrganiserSends from '../components/ClubOrganiserSends'
+import { canSignIn, loginBody } from '../clubOrganiserLogin'
 
-// A read-only test: can this app's server sign in to Club Organiser and read an
-// attendance sheet? The password is used for this one run and not kept.
+// Club Organiser: keep the coach's login so a saved register is sent there too, see what was
+// sent, and the read-only checks and one-time pairing that make it work.
 export default function ClubOrganiserCheck() {
+  const [connection, setConnection] = useState(null)
+  const loadConnection = async () => {
+    try {
+      setConnection(await api.getClubOrganiserConnection())
+    } catch {
+      setConnection({ connected: false })
+    }
+  }
+  useEffect(() => { loadConnection() }, [])
+  const connected = Boolean(connection?.connected && connection.status === 'ok')
+
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [clubNo, setClubNo] = useState('13')
@@ -20,12 +34,12 @@ export default function ClubOrganiserCheck() {
 
   const run = async (event) => {
     event?.preventDefault()
-    if (running || !username.trim() || !password) return
+    if (running || !canSignIn({ username, password, clubNo, sectionNo, connected })) return
     setRunning(true)
     setError('')
     setResult(null)
     try {
-      const body = { username: username.trim(), password, club_no: clubNo.trim(), section_no: sectionNo.trim() }
+      const body = loginBody({ username, password, clubNo, sectionNo, connected })
       if (sessionNo) body.session_no = sessionNo
       // Safe to repeat: it only reads.
       setResult(await whenAwake(() => api.checkClubOrganiser(body), { onWaking: () => setWaking(true) }))
@@ -43,24 +57,39 @@ export default function ClubOrganiserCheck() {
     <div className="p-4 space-y-5 pb-8">
       <header className="pt-2">
         <Link to="/settings" className="text-xs text-pool-400">‹ Settings</Link>
-        <h1 className="text-xl font-bold tracking-tight mt-1">Club Organiser check</h1>
+        <h1 className="text-xl font-bold tracking-tight mt-1">Club Organiser</h1>
         <p className="text-pool-400 text-sm mt-0.5 leading-relaxed">
-          Tests whether this app, from the server it runs on, can sign in to Club Organiser and read an attendance sheet.
-          It only reads: nothing is ticked, and your password is used once and not kept.
+          Send each saved register to Club Organiser as well, and the checks that make that work.
         </p>
       </header>
 
+      <ClubOrganiserConnect connection={connection} onChanged={loadConnection} />
+
+      <ClubOrganiserSends connected={connected} />
+
+      <section className="space-y-1">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-pool-500 pl-1">Check the connection</h2>
+        <p className="text-xs text-pool-400 pl-1 leading-relaxed">
+          Read-only: signs in and reads an attendance sheet. Nothing is ticked.
+          {connected ? ' It uses your saved login.' : ' Without a saved login, the password you type is used once and not kept.'}
+        </p>
+      </section>
+
       <form onSubmit={run} className="bg-pool-800 border border-pool-700 rounded-xl p-4 space-y-3">
-        <label className="block">
-          <span className="text-xs text-pool-400">Club Organiser username</span>
-          <input className={input} value={username} onChange={e => setUsername(e.target.value)}
-            autoComplete="off" autoCapitalize="off" spellCheck="false" />
-        </label>
-        <label className="block">
-          <span className="text-xs text-pool-400">Password</span>
-          <input className={input} type="password" value={password} onChange={e => setPassword(e.target.value)}
-            autoComplete="off" />
-        </label>
+        {!connected && (
+          <>
+            <label className="block">
+              <span className="text-xs text-pool-400">Club Organiser username</span>
+              <input className={input} value={username} onChange={e => setUsername(e.target.value)}
+                autoComplete="off" autoCapitalize="off" spellCheck="false" />
+            </label>
+            <label className="block">
+              <span className="text-xs text-pool-400">Password</span>
+              <input className={input} type="password" value={password} onChange={e => setPassword(e.target.value)}
+                autoComplete="off" />
+            </label>
+          </>
+        )}
 
         <details className="text-xs text-pool-400">
           <summary className="cursor-pointer">Squad numbers (leave as they are unless the check says they're wrong)</summary>
@@ -82,7 +111,7 @@ export default function ClubOrganiserCheck() {
           </label>
         )}
 
-        <button type="submit" disabled={running || !username.trim() || !password}
+        <button type="submit" disabled={running || !canSignIn({ username, password, clubNo, sectionNo, connected })}
           className="w-full rounded-lg bg-accent-600 hover:bg-accent-500 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2.5">
           {running ? (waking ? 'Waking the server…' : 'Checking…') : 'Run the check'}
         </button>
@@ -125,11 +154,11 @@ export default function ClubOrganiserCheck() {
         </section>
       )}
 
-      <ClubOrganiserPairing credentials={{ username, password, clubNo, sectionNo }} />
+      <ClubOrganiserPairing credentials={{ username, password, clubNo, sectionNo, connected }} />
 
-      <ClubOrganiserSlots credentials={{ username, password, clubNo, sectionNo }} />
+      <ClubOrganiserSlots credentials={{ username, password, clubNo, sectionNo, connected }} />
 
-      <ClubOrganiserProof credentials={{ username, password, clubNo, sectionNo }} sessions={result?.sessions || []} />
+      <ClubOrganiserProof credentials={{ username, password, clubNo, sectionNo, connected }} sessions={result?.sessions || []} />
     </div>
   )
 }

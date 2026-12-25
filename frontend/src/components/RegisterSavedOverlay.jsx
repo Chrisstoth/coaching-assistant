@@ -1,4 +1,6 @@
-export default function RegisterSavedOverlay({ queued = false, complete = true, operation = null, sessionId = null, onClose, onHome, onDebrief, backTo = 'Today' }) {
+import ClubOrganiserSendLine from './ClubOrganiserSendLine'
+
+export default function RegisterSavedOverlay({ queued = false, complete = true, operation = null, clubOrganiser = null, sessionId = null, onClose, onHome, onDebrief, backTo = 'Today' }) {
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-pool-950/70 px-6 backdrop-blur-sm"
@@ -22,6 +24,7 @@ export default function RegisterSavedOverlay({ queued = false, complete = true, 
             AI operation #{operation.id} queued · track it in Settings
           </p>
         )}
+        {clubOrganiser && !queued && <ClubOrganiserSendLine initial={clubOrganiser} sessionId={sessionId} />}
         {queued ? (
           <div className="mt-4 flex gap-2">
             <button onClick={onClose} className="flex-1 rounded-lg bg-pool-700 py-2 text-xs font-semibold text-pool-200">Keep editing</button>

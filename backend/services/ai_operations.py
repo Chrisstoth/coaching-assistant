@@ -285,6 +285,9 @@ def process_operation(operation_id: int) -> bool:
                     saved = sum(len(v["saved"]) for v in done.values())
                     made = sum(v["predictions"] for v in done.values())
                     summary = f"The staff's weekly review: {saved} workbook change{'' if saved == 1 else 's'}, {made} prediction{'' if made == 1 else 's'}."
+                elif row.operation_type == "club_organiser_send":
+                    from backend.services import club_organiser_send
+                    summary = club_organiser_send.run_operation(row, db)
                 elif row.operation_type == "history_import_batch":
                     from backend.services import import_queue
                     done = import_queue.run_batch(db, limit=int((row.payload or {}).get("limit") or 50),

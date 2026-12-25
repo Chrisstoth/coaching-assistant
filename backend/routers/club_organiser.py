@@ -13,15 +13,32 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend import models
-from backend.services import club_organiser, club_organiser_links, club_organiser_slots, club_organiser_ticks
+from backend.services import (
+    ai_operations, club_organiser, club_organiser_connection, club_organiser_links, club_organiser_send,
+    club_organiser_slots, club_organiser_ticks,
+)
 from backend.services.club_organiser_links import LinkError
 
 router = APIRouter()
 
 
+def _login(body, db: Session) -> dict:
+    """The sign-in typed on the page, else the stored one."""
+    if body.username and body.password:
+        return {"username": body.username.strip(), "password": body.password,
+                "club_no": body.club_no, "section_no": body.section_no}
+    stored = club_organiser_connection.credentials(db)
+    if not stored:
+        raise HTTPException(400, "Type your Club Organiser username and password, or connect them in Settings first.")
+    if stored["status"] == "refused":
+        raise HTTPException(409, "Club Organiser refused the saved sign-in. Reconnect it first.")
+    return stored
+
+
 class CheckIn(BaseModel):
-    username: str = Field(..., min_length=1, max_length=120)
-    password: str = Field(..., min_length=1, max_length=200, repr=False)
+    # Left out when a login is stored: the server then uses that one.
+    username: Optional[str] = Field(default=None, max_length=120)
+    password: Optional[str] = Field(default=None, max_length=200, repr=False)
     club_no: str = Field(default=club_organiser.DEFAULT_CLUB_NO, max_length=12, pattern=r"^\d+$")
     section_no: str = Field(default=club_organiser.DEFAULT_SECTION_NO, max_length=12, pattern=r"^\d+$")
     session_no: Optional[str] = Field(default=None, max_length=40, pattern=r"^\d+,\d{4}-\d{2}-\d{2}$")
@@ -38,9 +55,10 @@ class PairsIn(BaseModel):
 
 
 @router.post("/check")
-def run_check(body: CheckIn):
+def run_check(body: CheckIn, db: Session = Depends(get_db)):
+    login = _login(body, db)
     return club_organiser.run_check(
-        body.username, body.password, body.club_no, body.section_no, body.session_no,
+        login["username"], login["password"], login["club_no"], login["section_no"], body.session_no,
     )
 
 
@@ -54,8 +72,9 @@ def get_links(db: Session = Depends(get_db)):
 def read_roster(body: CheckIn, db: Session = Depends(get_db)):
     """Read the squad off a Club Organiser sheet and suggest who is who. Nothing is saved."""
     roster: list = []
+    login = _login(body, db)
     result = club_organiser.run_check(
-        body.username, body.password, body.club_no, body.section_no, body.session_no, roster_out=roster,
+        login["username"], login["password"], login["club_no"], login["section_no"], body.session_no, roster_out=roster,
     )
     if not result["ok"]:
         raise HTTPException(502, result["diagnosis"] or "Could not read the squad from Club Organiser.")
@@ -98,8 +117,9 @@ def get_slots(db: Session = Depends(get_db)):
 def read_slots(body: CheckIn, db: Session = Depends(get_db)):
     """Read Club Organiser's weekly slots and suggest which is which. Nothing is saved."""
     sessions: list = []
+    login = _login(body, db)
     result = club_organiser.run_check(
-        body.username, body.password, body.club_no, body.section_no, body.session_no, sessions_out=sessions,
+        login["username"], login["password"], login["club_no"], login["section_no"], body.session_no, sessions_out=sessions,
     )
     # The slots come from the session list, so a sheet that would not open does not matter here.
     if not sessions:
@@ -138,5 +158,73 @@ def prove_tick(body: ProveIn, db: Session = Depends(get_db)):
     link = db.query(models.ClubOrganiserLink).filter(models.ClubOrganiserLink.swimmer_id == body.swimmer_id).first()
     if not link:
         raise HTTPException(400, "That swimmer is not paired with Club Organiser yet.")
-    site = club_organiser_ticks.Site(body.username, body.password, body.club_no, body.section_no)
+    login = _login(body, db)
+    site = club_organiser_ticks.Site(login["username"], login["password"], login["club_no"], login["section_no"])
     return club_organiser_ticks.prove_tick(site, body.session_no, link.co_user_id)
+
+
+# ---------------------------------------------------------------------------
+# The stored sign-in, and what happened to each register sent
+# ---------------------------------------------------------------------------
+
+class ConnectIn(BaseModel):
+    username: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=1, max_length=200, repr=False)
+    club_no: str = Field(default=club_organiser.DEFAULT_CLUB_NO, max_length=12, pattern=r"^\d+$")
+    section_no: str = Field(default=club_organiser.DEFAULT_SECTION_NO, max_length=12, pattern=r"^\d+$")
+
+
+@router.get("/connection")
+def get_connection(db: Session = Depends(get_db)):
+    """Whether a login is stored, and who for. Never the password."""
+    return club_organiser_connection.status(db)
+
+
+@router.put("/connection")
+def connect(body: ConnectIn, db: Session = Depends(get_db)):
+    """Check the sign-in works, and only then keep it (encrypted)."""
+    try:
+        return club_organiser_connection.connect(db, body.username.strip(), body.password, body.club_no, body.section_no)
+    except club_organiser_connection.ConnectionError_ as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.delete("/connection")
+def disconnect(db: Session = Depends(get_db)):
+    club_organiser_connection.disconnect(db)
+    return {"connected": False}
+
+
+@router.get("/sends")
+def recent_sends(db: Session = Depends(get_db)):
+    rows = (db.query(models.ClubOrganiserSend).order_by(models.ClubOrganiserSend.updated_at.desc()).limit(15).all())
+    out = []
+    for row in rows:
+        names = {s.id: s.name for s in db.query(models.Swimmer).filter(models.Swimmer.id.in_(
+            [f.get("swimmer_id") for f in (row.detail or {}).get("failed", [])] + list((row.detail or {}).get("unpaired", []))
+        )).all()} if row.detail else {}
+        item = club_organiser_send.send_out(row)
+        detail = item["detail"]
+        item["failed"] = [{"swimmer_name": names.get(f.get("swimmer_id"), "Unknown"), "reason": f["reason"]}
+                          for f in detail.get("failed", [])]
+        item["unpaired_names"] = [names.get(i, "Unknown") for i in detail.get("unpaired", [])]
+        item["detail"] = {k: v for k, v in detail.items() if k in ("ticked", "unticked", "already_right")}
+        item["session_title"] = row.session.title if row.session else None
+        item["session_date"] = row.session.date if row.session else None
+        out.append(item)
+    return out
+
+
+@router.get("/sends/{session_id}")
+def get_send(session_id: int, db: Session = Depends(get_db)):
+    row = db.query(models.ClubOrganiserSend).filter(models.ClubOrganiserSend.session_id == session_id).first()
+    return club_organiser_send.send_out(row)
+
+
+@router.post("/sends/{session_id}/retry")
+def retry_send(session_id: int, db: Session = Depends(get_db)):
+    """Send this session's register again (the coach asked)."""
+    result = club_organiser_send.requeue(db, session_id, enqueue=ai_operations.enqueue_operation)
+    if result is None:
+        raise HTTPException(404, "That session was not found, or no Club Organiser login is stored.")
+    return result

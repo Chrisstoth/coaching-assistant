@@ -816,7 +816,8 @@ def generate_session_intelligence(
 # Register
 # ---------------------------------------------------------------------------
 
-def _register_receipt(session: models.Session, db: DBSession, *, operation=None, stale_ignored=False):
+def _register_receipt(session: models.Session, db: DBSession, *, operation=None, stale_ignored=False,
+                      club_organiser=None):
     rows = db.query(models.SessionEntry, models.Swimmer).join(
         models.Swimmer, models.Swimmer.id == models.SessionEntry.swimmer_id,
     ).filter(models.SessionEntry.session_id == session.id).all()
@@ -835,6 +836,8 @@ def _register_receipt(session: models.Session, db: DBSession, *, operation=None,
         "session_status": session.status,
         "entries": entries,
         "ai_operation": operation_out(operation) if operation else None,
+        # How the same attendance is going to Club Organiser (None when it is not connected)
+        "club_organiser": club_organiser,
     }
 
 
@@ -1102,7 +1105,16 @@ def submit_register(
         db.rollback()
         import logging
         logging.getLogger(__name__).exception("Could not check usual sessions")
-    return _register_receipt(session, db, operation=operation)
+    # The same attendance goes to Club Organiser. The register is already saved and never waits on this.
+    sent = None
+    try:
+        from backend.services import club_organiser_send
+        sent = club_organiser_send.queue_for_register(db, session, revision, enqueue=enqueue_operation)
+    except Exception:  # noqa: BLE001 - the register is saved whatever happens here
+        db.rollback()
+        import logging
+        logging.getLogger(__name__).exception("Could not queue the Club Organiser send")
+    return _register_receipt(session, db, operation=operation, club_organiser=sent)
 
 
 # ---------------------------------------------------------------------------

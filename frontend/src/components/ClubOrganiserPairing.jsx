@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, whenAwake } from '../api'
+import { canSignIn, loginBody } from '../clubOrganiserLogin'
 import { defaultSelection, freeFor, pairsToSave } from '../clubOrganiserLinks'
 
 // Pair each Club Organiser swimmer with the swimmer here, so the register can
@@ -26,7 +27,7 @@ export default function ClubOrganiserPairing({ credentials }) {
   }
   useEffect(() => { loadLinks() }, [])
 
-  const ready = Boolean(credentials.username.trim() && credentials.password)
+  const ready = canSignIn(credentials)
 
   const read = async () => {
     if (!ready || reading) return
@@ -34,10 +35,7 @@ export default function ClubOrganiserPairing({ credentials }) {
     setError('')
     setSaved('')
     try {
-      const body = {
-        username: credentials.username.trim(), password: credentials.password,
-        club_no: credentials.clubNo.trim(), section_no: credentials.sectionNo.trim(),
-      }
+      const body = loginBody(credentials)
       const result = await whenAwake(() => api.readClubOrganiserRoster(body), { onWaking: () => setWaking(true) })
       setData(result)
       setLinks(result.links)
@@ -97,7 +95,7 @@ export default function ClubOrganiserPairing({ credentials }) {
           className="w-full rounded-lg bg-pool-700 hover:bg-pool-600 disabled:opacity-50 text-pool-100 text-sm font-semibold px-4 py-2.5">
           {reading ? (waking ? 'Waking the server…' : 'Reading the squad…') : 'Read the squad from Club Organiser'}
         </button>
-        {!ready && <p className="text-xs text-pool-500">Type your Club Organiser username and password above first. They are used for this once and not kept.</p>}
+        {!ready && <p className="text-xs text-pool-500">Connect Club Organiser above, or type your username and password in the check, first.</p>}
         {saved && <p className="text-xs text-green-400" role="status">{saved}</p>}
         {error && <p className="text-xs text-red-300">{error}</p>}
       </div>

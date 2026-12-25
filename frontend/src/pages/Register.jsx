@@ -467,7 +467,7 @@ export default function Register() {
         status: results.session_status || previous.status,
         register_group_count: groupCount,
       }))
-      setSubmitted({ queued: false, complete: sessionComplete, operation: results.ai_operation })
+      setSubmitted({ queued: false, complete: sessionComplete, operation: results.ai_operation, clubOrganiser: results.club_organiser || null })
     } catch (e) {
       alert(`Error: ${e.message}`)
     } finally {
@@ -539,6 +539,7 @@ export default function Register() {
           queued={submitted.queued}
           complete={submitted.complete}
           operation={submitted.operation}
+          clubOrganiser={submitted.clubOrganiser}
           sessionId={id}
           onClose={() => setSubmitted(null)}
           onHome={leave}

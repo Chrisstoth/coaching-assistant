@@ -51,10 +51,13 @@ BROWSER_HEADERS = {
 class StepFailed(Exception):
     """A step could not finish; `diagnosis` says why in words the coach can use."""
 
-    def __init__(self, detail: str, diagnosis: str):
+    def __init__(self, detail: str, diagnosis: str, kind: Optional[str] = None):
         super().__init__(detail)
         self.detail = detail
         self.diagnosis = diagnosis
+        # "credentials" (the password was not accepted), "verification" (an extra check was asked
+        # for), "blocked" (the site refused this server); anything else is treated as passing trouble
+        self.kind = kind
 
 
 # ---------------------------------------------------------------------------
@@ -296,6 +299,7 @@ def _blocked(where: str, response: httpx.Response) -> StepFailed:
         "Club Organiser refused this server (blocked or rate-limited), which usually means it does not accept "
         "logins from a hosting company's address. The app can still keep the register; sending it would need "
         "another route.",
+        kind="blocked",
     )
 
 
@@ -376,16 +380,17 @@ def run_check(
                 "A script can't answer that, so sending from the server would not work as it stands.",
             )
         # The sign-in reply itself can't be trusted either way: the real site answers 200 on the
-        # login address and moves the browser on with a script. So prove it by asking for a page
-        # that needs a login.
-        home = get(HOME_PATH)
+        # login address and moves the browser on with a script. And its home page is public, so
+        # that proves nothing. Ask for a page that needs a login instead.
+        home = get(SHEETS_PAGE_PATH)
         if _looks_blocked(home):
-            raise _blocked("home page", home)
+            raise _blocked("attendance sheets page", home)
         if _is_login_page(home):
             raise StepFailed(
                 "not signed in: " + _what_the_site_said(r, home, client),
                 "Club Organiser did not accept the username and password, or did not sign this server in. "
                 "Check them and try again; if they are right, the line under 'Sign in' shows what the site answered.",
+                kind="credentials",
             )
         return "signed in"
 

@@ -890,6 +890,12 @@ export const api = {
   // Read-only check that the server can sign in to Club Organiser. Goes direct to the API
   // (several requests to another site can outlast the relay's wait).
   checkClubOrganiser: (body) => slowRequest('POST', '/club-organiser/check', body),
+  getClubOrganiserConnection: () => request('GET', '/club-organiser/connection'),
+  connectClubOrganiser: (body) => slowRequest('PUT', '/club-organiser/connection', body),
+  disconnectClubOrganiser: () => request('DELETE', '/club-organiser/connection'),
+  getClubOrganiserSends: () => request('GET', '/club-organiser/sends'),
+  getClubOrganiserSend: (sessionId) => request('GET', `/club-organiser/sends/${sessionId}`),
+  retryClubOrganiserSend: (sessionId) => request('POST', `/club-organiser/sends/${sessionId}/retry`, {}),
   getClubOrganiserLinks: () => request('GET', '/club-organiser/links'),
   readClubOrganiserRoster: (body) => slowRequest('POST', '/club-organiser/roster', body),
   saveClubOrganiserLinks: (links) => request('POST', '/club-organiser/links', { links }),

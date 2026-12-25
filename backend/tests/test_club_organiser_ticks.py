@@ -17,6 +17,14 @@ from backend.tests.test_club_organiser import FakeClubOrganiser, PASSWORD, TOKEN
 
 SESSION = "5805,2026-12-24"
 
+def setUpModule():
+    no_network.block()
+
+
+def tearDownModule():
+    no_network.unblock()
+
+
 
 class TickingSite(FakeClubOrganiser):
     """Page 1 holds swimmers 100-119 (100 starts ticked), page 2 holds 200-207."""
@@ -53,6 +61,8 @@ class TickingSite(FakeClubOrganiser):
                 return httpx.Response(200, text=_sheet(self._rows(range(100, 120)), pager=True))
             return httpx.Response(200, text=_sheet(self._rows(range(200, 208)), pager=False))
         return super().__call__(request)
+
+from backend.tests import no_network  # noqa: E402
 
 
 def site_for(fake):

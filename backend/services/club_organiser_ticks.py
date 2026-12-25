@@ -68,12 +68,15 @@ class Site:
             raise StepFailed(
                 "asked for more verification",
                 "Club Organiser wants an extra check (a code or an email confirmation) for this login.",
+                kind="verification",
             )
-        home = self._guard("home page", self._send("GET", co.HOME_PATH))
+        # the home page is public, so it proves nothing: use a page that needs a login
+        home = self._guard("attendance sheets page", self._send("GET", co.SHEETS_PAGE_PATH))
         if co._is_login_page(home):
             raise StepFailed(
                 "not signed in: " + co._what_the_site_said(reply, home, self.client),
                 "Club Organiser did not accept the username and password, or did not sign this server in.",
+                kind="credentials",
             )
 
     def sessions(self) -> list[dict]:

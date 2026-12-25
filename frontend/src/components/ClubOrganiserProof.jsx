@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { canSignIn, loginBody } from '../clubOrganiserLogin'
 
 // The one-swimmer proof that ticking works from the server. It ticks the chosen
 // swimmer on the chosen session, reads the sheet to confirm, unticks, reads again
@@ -17,7 +18,7 @@ export default function ClubOrganiserProof({ credentials, sessions }) {
     api.getClubOrganiserLinks().then(r => setLinks(r.links || [])).catch(() => setLinks([]))
   }, [])
 
-  const ready = Boolean(credentials.username.trim() && credentials.password && swimmerId && sessionNo)
+  const ready = Boolean(canSignIn(credentials) && swimmerId && sessionNo)
   const swimmer = links.find(l => String(l.swimmer_id) === String(swimmerId))
   const session = sessions.find(s => s.session_no === sessionNo)
 
@@ -33,9 +34,7 @@ export default function ClubOrganiserProof({ credentials, sessions }) {
     setResult(null)
     try {
       setResult(await api.proveClubOrganiserTick({
-        username: credentials.username.trim(), password: credentials.password,
-        club_no: credentials.clubNo.trim(), section_no: credentials.sectionNo.trim(),
-        swimmer_id: Number(swimmerId), session_no: sessionNo,
+        ...loginBody(credentials), swimmer_id: Number(swimmerId), session_no: sessionNo,
       }))
     } catch (e) {
       setError(`${e.message} Check ${swimmer?.swimmer_name} on Club Organiser in case the box was left ticked.`)

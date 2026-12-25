@@ -1679,6 +1679,44 @@ class ClubOrganiserSlot(Base):
     pool_slot = relationship("PoolSlot")
 
 
+class ClubOrganiserConnection(Base):
+    """The coach's Club Organiser sign-in, kept so a saved register can be sent across.
+
+    One row. The password is encrypted at rest and never sent back to a screen. It is
+    only stored after a sign-in with it has worked. If Club Organiser ever refuses it,
+    status becomes "refused" and nothing is sent (or retried) until it is reconnected,
+    so a changed password can't lock the account with repeated wrong attempts.
+    """
+    __tablename__ = "club_organiser_connection"
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String, nullable=False)
+    password_encrypted = Column(String, nullable=False)
+    club_no = Column(String, nullable=False, default="13")
+    section_no = Column(String, nullable=False, default="07")
+    status = Column(String, nullable=False, default="ok")   # ok / refused
+    status_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ClubOrganiserSend(Base):
+    """What happened when a session's register was sent to Club Organiser."""
+    __tablename__ = "club_organiser_sends"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False, unique=True)
+    # queued / sending / sent / partial / failed / needs_login / skipped
+    status = Column(String, nullable=False, default="queued", index=True)
+    message = Column(Text, nullable=True)
+    detail = Column(JSON, nullable=True)     # counts, swimmer ids that failed or were not paired
+    revision = Column(String, nullable=True)
+    attempted_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    session = relationship("Session")
+
+
 class SwimmerPlan(Base):
     """An individual athlete plan the coach puts together and shares.
 

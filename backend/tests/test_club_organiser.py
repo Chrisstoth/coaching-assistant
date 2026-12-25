@@ -19,6 +19,16 @@ from backend.services import club_organiser as co  # noqa: E402
 PASSWORD = "correct horse"
 TOKEN = "ab12" * 16
 
+from backend.tests import no_network  # noqa: E402
+
+def setUpModule():
+    no_network.block()
+
+
+def tearDownModule():
+    no_network.unblock()
+
+
 
 def _row(user_id: int, name: str, ticked: bool = False, as_browser_shows_it: bool = False) -> str:
     box = ' checked=""' if ticked else ""
@@ -79,9 +89,7 @@ class FakeClubOrganiser:
                                       text="<script>window.location.href='index.php';</script>")
             return httpx.Response(302, headers={"location": "/index.php", "set-cookie": "PHPSESSID=abc; Path=/"})
         if path == "/index.php":
-            if "PHPSESSID=abc" not in request.headers.get("cookie", ""):
-                return httpx.Response(302, headers={"location": "/login.php"})
-            return httpx.Response(200, text="<html>Home</html>")
+            return httpx.Response(200, text="<html>Home: public, like the real one</html>")
         if "PHPSESSID=abc" not in request.headers.get("cookie", ""):
             return httpx.Response(302, headers={"location": "/login.php"})
         if path == "/sections/attendancesheets.php":

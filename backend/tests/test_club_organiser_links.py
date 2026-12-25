@@ -14,7 +14,15 @@ from backend.database import SessionLocal, engine  # noqa: E402
 from backend import models  # noqa: E402
 from backend.services import club_organiser_links as links  # noqa: E402
 from backend.services.club_organiser_links import LinkError  # noqa: E402
-from backend.tests import reset_database  # noqa: E402
+from backend.tests import no_network, reset_database  # noqa: E402
+
+def setUpModule():
+    no_network.block()
+
+
+def tearDownModule():
+    no_network.unblock()
+
 
 
 def people(*pairs):
