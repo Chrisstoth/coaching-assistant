@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, whenAwake } from '../api'
 import VoiceInput from '../components/VoiceInput'
 import RegisterSavedOverlay from '../components/RegisterSavedOverlay'
-import { entriesToSave, searchOthers, splitRegister, visibleEntries } from '../registerView'
 import RegisterTalk from '../components/RegisterTalk'
 import { applyRegisterTalk, buildVocabulary, namesPrompt, resolveHeard } from '../registerTalk'
 import HelpLink from '../components/HelpLink'
@@ -122,10 +121,6 @@ export default function Register() {
   const location = useLocation()
   const [session, setSession] = useState(null)
   const [entries, setEntries] = useState([])
-  // Swimmers who weren't expected but were tapped this visit, and the 'someone else' search.
-  const [touched, setTouched] = useState(() => new Set())
-  const [othersOpen, setOthersOpen] = useState(false)
-  const [othersQuery, setOthersQuery] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(null) // null | synced | queued
   const [expandedId, setExpandedId] = useState(null)
@@ -186,7 +181,6 @@ export default function Register() {
         swimmer_name: r.swimmer_name,
         squad: r.squad,
         expected: expectedOf(r),
-        saved: r.entry_id != null,
         attended: r.attended ?? (fresh && expectedOf(r) && !r.exception_reason),
         normally_attends: r.usual_for_slot ?? false,
         exception_reason: r.exception_reason ?? null,
@@ -264,17 +258,15 @@ export default function Register() {
   const markAllPresent = () => {
     setSubmitted(null)
     setDraftDirty(true)
-    const showing = new Set(visibleEntries(entries, touched).map(e => e.swimmer_id))
     setEntries((prev) => prev.map((e) => ({
       ...e,
-      attended: !showing.has(e.swimmer_id) || e.exception_reason ? e.attended : true,
+      attended: e.exception_reason ? e.attended : true,
     })))
   }
 
   const toggleAttendance = (entry) => {
     const attended = !entry.attended
     update(entry.swimmer_id, 'attended', attended)
-    if (!entry.expected) setTouched(prev => new Set(prev).add(entry.swimmer_id))
 
     if (attended && groupCount > 1) {
       setExpandedId(entry.swimmer_id)
@@ -421,7 +413,7 @@ export default function Register() {
       const revision = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
       const clientSavedAt = new Date().toISOString()
       const payload = {
-        entries: entriesToSave(entries, touched).map(({ swimmer_id, attended, group_planned, sub_group_planned, group_done, sub_group_done, coach_observation, response }) => ({
+        entries: entries.map(({ swimmer_id, attended, group_planned, sub_group_planned, group_done, sub_group_done, coach_observation, response }) => ({
           swimmer_id,
           attended,
           group_planned: group_planned ?? null,
@@ -483,7 +475,6 @@ export default function Register() {
     }
   }
 
-  const register = splitRegister(entries, touched)
   const presentCount = entries.filter((e) => e.attended).length
   const excusedCount = entries.filter((e) => !e.attended && e.exception_reason).length
   const watchedSwimmerIds = new Set([
@@ -575,7 +566,7 @@ export default function Register() {
               {session.cycle_code && <span className="text-[10px] font-semibold text-teal-300 bg-teal-900/35 border border-teal-700/40 rounded px-1.5 py-0.5">{session.cycle_code}</span>}
             </div>
             <p className="text-pool-400 text-xs">
-              {session.date} · {visibleEntries(entries, touched).length} swimmers · {presentCount} present{excusedCount > 0 ? ` · ${excusedCount} excused` : ''}
+              {session.date} · {entries.length} swimmers · {presentCount} present{excusedCount > 0 ? ` · ${excusedCount} excused` : ''}
             </p>
           </div>
           <button
@@ -702,8 +693,8 @@ export default function Register() {
 
       {/* Entries: who's expected first, then the rest of the squad */}
       <div className="flex-1">
-        {(register.collapsible
-          ? [['Expected', register.expected], ...(register.alsoHere.length ? [[session?.extra_session ? 'Also here, not part of this session' : 'Also here today', register.alsoHere]] : [])]
+        {(entries.some(e => e.expected) && entries.some(e => !e.expected)
+          ? [['Expected', entries.filter(e => e.expected)], [session?.extra_session ? 'Not part of this session' : 'Not expected today', entries.filter(e => !e.expected)]]
           : [['', entries]]
         ).map(([title, list]) => (
           <div key={title || 'all'}>
@@ -835,52 +826,6 @@ export default function Register() {
             </div>
           </div>
         ))}
-
-        {register.others.length > 0 && (
-          <div className="px-3 pt-4 pb-2">
-            <button
-              type="button"
-              onClick={() => setOthersOpen(open => !open)}
-              aria-expanded={othersOpen}
-              className="w-full rounded-lg border border-pool-700 bg-pool-800 px-3 py-2.5 text-left text-sm text-pool-200 flex items-center justify-between"
-            >
-              <span>Someone else turned up <span className="text-pool-500">· {register.others.length} more</span></span>
-              <span aria-hidden="true" className="text-pool-500">{othersOpen ? '–' : '+'}</span>
-            </button>
-            {othersOpen && (
-              <div className="mt-2 space-y-2">
-                <input
-                  type="search"
-                  value={othersQuery}
-                  onChange={e => setOthersQuery(e.target.value)}
-                  placeholder="Type a name"
-                  aria-label="Find a swimmer who turned up"
-                  className="w-full rounded-lg border border-pool-700 bg-pool-900/30 text-pool-100 text-sm px-3 py-2.5"
-                />
-                <ul className="divide-y divide-pool-700 rounded-lg border border-pool-700 bg-pool-800">
-                  {searchOthers(register.others, othersQuery).map(other => (
-                    <li key={other.swimmer_id} className="flex items-center justify-between gap-2 px-3 py-2">
-                      <span className="text-sm text-pool-200 truncate">
-                        {other.swimmer_name}
-                        {other.squad && <span className="text-[11px] text-pool-500"> · {other.squad}</span>}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => { toggleAttendance(other); setOthersQuery('') }}
-                        className="min-h-9 rounded-lg bg-pool-700 px-3 py-1.5 text-xs font-semibold text-pool-100"
-                      >
-                        Add as here
-                      </button>
-                    </li>
-                  ))}
-                  {searchOthers(register.others, othersQuery).length === 0 && (
-                    <li className="px-3 py-2 text-xs text-pool-500">Nobody matches that.</li>
-                  )}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Submit */}
