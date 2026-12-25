@@ -424,6 +424,17 @@ class SwimmerSideTests(unittest.TestCase):
         self.assertEqual(home["last_meet"]["swims"][0]["vs_best"], -0.7)
         self.assertEqual(home["attendance"]["four_weeks"], {"in": 1, "of": 1})
 
+    def test_the_clubs_colour_and_logo_reach_the_swimmer_side(self):
+        self.http.put("/session-presentation", headers=self.coach, json={"club_name": "Test Club", "club_colour": "#c8102e"})
+        want = {"club_name": "Test Club", "logo_data_url": None, "club_colour": "#c8102e"}
+        invite, h = self.signed_in(rules=False)                        # on the rules page too
+        self.assertEqual(self.http.get("/me/brand", headers=h).json(), want)
+        self.assertEqual(self.http.post("/me/brand", json={"invite": invite}).json(), want)      # the sign-in page
+        self.assertEqual(self.http.post("/me/brand", json={"invite": "made-up"}).status_code, 404)
+        self.assertEqual(self.http.get("/me/brand").status_code, 401)
+        self.http.post(f"/swimmer-access/{self.adult}/revoke", headers=self.coach)
+        self.assertEqual(self.http.post("/me/brand", json={"invite": invite}).status_code, 404)
+
     def test_revoking_stops_the_next_request(self):
         _, h = self.signed_in()
         self.assertEqual(self.http.get("/me/home", headers=h).status_code, 200)
@@ -506,7 +517,7 @@ class SwimmerSideTests(unittest.TestCase):
         self.http.post("/me/guide/seen", headers=h)
         s = self.http.get("/me/settings", headers=h).json()
         self.assertTrue(s["guide_seen"])
-        self.assertEqual({k: v["active"] for k, v in s["sharing"].items()}, {"notes": False, "trackers": False})   # off by default
+        self.assertEqual({k: v["active"] for k, v in s["sharing"].items()}, {"notes": False, "trackers": False, "land": False, "land_ai": False})   # off by default
 
     def test_notes_go_on_anything_and_stay_private(self):
         _, h = self.signed_in()
@@ -693,12 +704,12 @@ class SwimmerSideTests(unittest.TestCase):
 class NothingCoachSideReadsTheSwimmerSide(unittest.TestCase):
     """The coach's staff (the AI workers) never read what swimmers write."""
 
-    ALLOWED = {"models.py", "routers/me.py", "routers/me_notes.py", "routers/swimmer_access.py",
-               "services/swimmer_side.py", "services/swimmer_notes.py"}
+    ALLOWED = {"models.py", "routers/me.py", "routers/me_notes.py", "routers/me_land.py", "routers/swimmer_access.py",
+               "services/swimmer_side.py", "services/swimmer_notes.py", "services/swimmer_land.py"}
     NAMES = re.compile(r"\b(SwimmerAccess|SwimmerRulesAcceptance|SwimmerOwnGoal|SwimmerGoalUpdate|BorderLog|"
-                       r"SwimmerGuideSeen|SwimmerSharing|SwimmerSharingEvent|SwimmerNote|SwimmerTracker|SwimmerTrackerValue|SwimmerMeetPlan|"
+                       r"SwimmerGuideSeen|SwimmerSharing|SwimmerSharingEvent|SwimmerNote|SwimmerTracker|SwimmerTrackerValue|SwimmerMeetPlan|SwimmerLandSession|SwimmerLandRoutine|"
                        r"swimmer_own_goals|swimmer_goal_updates|border_log|swimmer_access|swimmer_guides_seen|"
-                       r"swimmer_sharing|swimmer_sharing_events|swimmer_notes|swimmer_trackers|swimmer_tracker_values|swimmer_meet_plans)\b")
+                       r"swimmer_sharing|swimmer_sharing_events|swimmer_notes|swimmer_trackers|swimmer_tracker_values|swimmer_meet_plans|swimmer_land_sessions|swimmer_land_routines)\b")
 
     def test_only_the_swimmer_side_touches_its_tables(self):
         root = Path(__file__).resolve().parents[1]

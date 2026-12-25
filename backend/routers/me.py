@@ -142,6 +142,34 @@ def writer(me: Me = Depends(ready)) -> Me:
     return me
 
 
+def _club_brand(db: DBSession) -> dict:
+    """The club's name, logo and colour, as the coach set them, and nothing else."""
+    row = db.query(models.SessionPresentationSettings).first()
+    return {"club_name": (row.club_name or "") if row else "", "logo_data_url": row.logo_data_url if row else None,
+            "club_colour": row.club_colour if row else None}
+
+
+@router.get("/brand")
+def brand(me: Me = Depends(current), db: DBSession = Depends(get_db)):
+    return _club_brand(db)
+
+
+class Invite(BaseModel):
+    invite: str
+
+
+@router.post("/brand")
+def brand_before_signing_in(body: Invite, db: DBSession = Depends(get_db)):
+    """For the sign-in page. Only a link that still works gets an answer."""
+    if not side.pilot_enabled():
+        raise HTTPException(503, "The swimmer side isn't switched on yet.")
+    access = db.query(models.SwimmerAccess).filter(
+        models.SwimmerAccess.invite_hash == side.invite_hash(body.invite)).first()
+    if not access or access.status == "revoked":
+        raise HTTPException(404, "This link no longer works.")
+    return _club_brand(db)
+
+
 @router.get("/status")
 def status(me: Me = Depends(current), db: DBSession = Depends(get_db)):
     return {

@@ -412,6 +412,8 @@ away, shows in that swimmer's view once it's marked Ready.
   (opt-in, paid from their credit) reads their notes, suggests trackers ("you've
   mentioned your shoulder four times") and fills values in from their words.
   The coach's agents never read swimmer notes, shared or not.
+  (Facts such as land training numbers can reach them as a separate copy, with
+  its own permission: see Land training.)
 
 ## Sharing agreements (agreed 2026-12-22)
 
@@ -517,6 +519,110 @@ welfare parts left out. Everything from step 4 on comes after the pilot.**
   dropdowns. The help text is gone from the chart, and the swim table is ten
   rows high and scrolls. Split bias has distance, stroke and pool dropdowns on
   one line.
+
+## Club colours (asked for 2026-12-25)
+
+The whole swimmer side takes the club's colour, logo and name from the coach's
+settings, sign-in page included. Swimmers can't change it. Light or dark follows
+their phone. `GET /me/brand` serves it once signed in; `POST /me/brand` takes an
+invite link that still works, for the sign-in page. Only those three things are sent.
+
+## Land training (agreed 2026-12-25)
+
+The swimmer's own log of what they do out of the pool: gym, circuits, core,
+mobility, running and so on. It's led by the swimmer and optional. The coach
+doesn't set it, and nothing in the app writes a gym programme for a swimmer.
+
+**What a session holds**
+- The day, part of the day, kind, minutes, and who set it (themselves, school,
+  a gym coach, a physio, someone else).
+- Exercises with sets. Each exercise is measured one way: weight and reps, reps,
+  a hold in seconds, a distance (with a time if they like), or a height or
+  jump in cm.
+- Ratings on the same 1–5 slider as a swim session: energy before, energy
+  after, effort, technique, power. Blank until set.
+- Soreness: where, which side, and 1–5. At 4 or 5 the app says to speak to
+  their coach or a physio before training on it. It doesn't alert anyone.
+- Notes in their own words.
+
+**What they get back**
+- *Land load* for each session: effort × minutes. It is never added to swim load,
+  which is the planner's own perceived figure.
+- A weekly chart, and how this week compares with their usual week, next to the
+  next gala they've said they're going to.
+- The next swim after each land session and the energy they rated before it.
+- Progress for each exercise: their best set each time.
+- Routines, and last time's numbers filled in, so logging is quick.
+
+**Left out on purpose:** leaderboards, body weight, calories, and one-rep-max
+tests or estimates.
+
+### Two permissions (step 2)
+
+| | Coach sees it | Coach's agents see it |
+|---|---|---|
+| Private (the default) | No | No |
+| Shared with the coach | Yes | No |
+| Shared with the coach and their agents | Yes | The facts only |
+
+- "Share with my coach" and "Let my coach's AI staff use it" are separate
+  agreements, because the second sends the data to an AI provider. The second
+  needs the first. Both follow the Sharing agreements section: the swimmer, a
+  parent for under-18s, and the coach.
+- **A copy, not access.** When something is shared, the facts are copied into a
+  separate shared table. The coach's agents read only that table and never the
+  swimmer side's own tables, so the test that guards those tables stays as it
+  is.
+- **Facts only:** exercises, sets, minutes, ratings, soreness and, later, tracker
+  numbers. Written notes never go in the copy. The coach reads those on the
+  swimmer's page, if they're shared.
+- **Names are free text too.** Session, exercise and routine names go through the
+  message check before anything is copied.
+- **One way.** The swimmer's agent and the coach's agents never talk to each
+  other, and nothing the swimmer tells their own agent crosses. Nor do private
+  debriefs.
+- **Turning it off:** the agents' copy is deleted straight away. What the coach
+  could already read stays with the coach, as for notes. A summary an agent has
+  already written isn't recalled, and the switch must say so.
+- This narrows the earlier rule that the coach's agents never read swimmer
+  notes. That still holds for notes: only the copied facts are new.
+
+### Build order
+
+1. **Logging, routines and progress** (built 2026-12-25). No AI. The coach's
+   preview shows no land training.
+2. **Sharing** (built 2026-12-25), both permissions, with a land training section
+   on the coach's swimmer page (Training tab).
+3. **A land training agent** on the coach's staff, reading only the copied facts.
+   It advises the coach and the staff. It never contacts a swimmer.
+
+### As built
+
+- **Logging stays short (the coach asked, 2026-12-25).** The form fits about one
+  phone screen: day, when, kind, minutes and effort, then one line each for
+  exercises, how it felt, soreness, notes and name. One opens at a time, and Save
+  stays on screen. An exercise is one row (sets, reps, kg) unless its sets differed.
+- **Tables:** `swimmer_land_sessions` and `swimmer_land_routines` are the
+  swimmer's. `land_training_shared` is the staff's copy of the facts.
+- **What the coach reads** is `shared_copy`, the session as it was when it was
+  shared, never the live row. Changing it privately, or after sharing stops,
+  leaves the coach with the earlier version. Deleting a shared session empties
+  the swimmer's row and leaves the coach's copy. One that was never shared is
+  removed.
+- **Only from then on.** Sessions logged before sharing started aren't sent, even
+  if they're changed later, unless the swimmer unticks "just for me".
+- **The staff's copy** goes when either agreement stops, the session is deleted,
+  or it's changed to "just for me". It has no session name and no notes.
+- **Message check:** the name, exercise names and notes are checked together. If
+  any reads like a message, the whole session stays with the swimmer.
+- **Soreness never alerts anyone.** The coach's section lists anything rated 3 or
+  more in the last two weeks, and the form tells the swimmer that sharing isn't
+  telling.
+- **Code:** backend/routers/me_land.py, backend/services/swimmer_land.py,
+  frontend/src/pages/swimmer/SwimmerLand.jsx and LandForm.jsx,
+  frontend/src/landTraining.js, frontend/src/components/SharedLandTraining.jsx.
+- A half-written session is kept on the phone until it's saved, so a lost signal
+  in the gym doesn't lose it. Signing out clears it.
 
 ## Open questions
 

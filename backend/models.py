@@ -2062,7 +2062,7 @@ class SwimmerSharing(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
-    kind = Column(String, nullable=False)                         # notes / trackers
+    kind = Column(String, nullable=False)                         # notes / trackers / land / land_ai
     swimmer_at = Column(DateTime(timezone=True), nullable=True)
     parent_at = Column(DateTime(timezone=True), nullable=True)
     coach_at = Column(DateTime(timezone=True), nullable=True)
@@ -2131,4 +2131,62 @@ class SwimmerTrackerValue(Base):
     value_num = Column(Float, nullable=True)
     value_text = Column(String, nullable=True)
     shared_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerLandSession(Base):
+    """Something the swimmer did out of the pool: gym, circuits, mobility, a run
+    (docs/design/swimmer-view.md, Land training; services/swimmer_land.py). The coach
+    only ever reads `shared_copy`, what was shared when it was saved, so a later
+    private change can't reach them. No member of staff reads this table."""
+    __tablename__ = "swimmer_land_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    access_id = Column(Integer, nullable=True)
+    date = Column(Date, nullable=False, index=True)
+    part = Column(String, nullable=True)                          # am / pm / eve
+    kind = Column(String, nullable=False)                         # gym / circuits / core / ...
+    title = Column(String, nullable=True)
+    minutes = Column(Integer, nullable=True)
+    set_by = Column(String, nullable=True)                        # me / school / gym_coach / physio / other
+    # [{"name": "Squat", "measure": "weight", "sets": [{"kg": 60, "reps": 5}]}]
+    exercises = Column(JSON, nullable=False, default=list)
+    ratings = Column(JSON, nullable=True)                         # out of 5 to one decimal: {"effort": 3.5}
+    soreness = Column(JSON, nullable=True)                        # [{"area": "shoulder", "side": "left", "level": 2}]
+    notes = Column(Text, nullable=True)
+    private = Column(Boolean, nullable=False, default=False)      # "just for me", even with sharing on
+    held = Column(Boolean, nullable=False, default=False)         # read like a message, so kept back
+    shared_copy = Column(JSON(none_as_null=True), nullable=True)
+    shared_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)   # only a shared one is kept, emptied
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LandTrainingShared(Base):
+    """The facts of a land session a swimmer agreed the coach's AI staff may use: no
+    name, no notes. This copy is all the staff may ever read of the swimmer side. It
+    goes as soon as anyone turns that agreement off."""
+    __tablename__ = "land_training_shared"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_id = Column(Integer, nullable=False, unique=True)      # the swimmer's own session it was copied from
+    date = Column(Date, nullable=False, index=True)
+    facts = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SwimmerLandRoutine(Base):
+    """A land session the swimmer does often, saved to start the next one from."""
+    __tablename__ = "swimmer_land_routines"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False)
+    minutes = Column(Integer, nullable=True)
+    set_by = Column(String, nullable=True)
+    exercises = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

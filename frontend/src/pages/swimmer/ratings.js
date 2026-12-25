@@ -6,6 +6,13 @@ export const SESSION_RATINGS = [
   ['energy_after', 'Energy after'],
   ['discipline', 'Discipline', 'Walls, streamlines, turns, on the clock'],
 ]
+export const LAND_RATINGS = [
+  ['effort', 'Effort', '1 easy · 5 all I had'],
+  ['energy_before', 'Energy before'],
+  ['energy_after', 'Energy after'],
+  ['technique', 'Technique'],
+  ['power', 'Power'],
+]
 export const MEET_RATINGS = [['overall', 'The gala overall']]
 export const SWIM_RATINGS = [
   ['plan', 'Plan execution', 'Did you race it the way you planned?'],

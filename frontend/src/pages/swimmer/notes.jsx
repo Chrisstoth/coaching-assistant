@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { isPreview, me, signOut } from '../../swimmerApi'
 import { dayLabel } from '../../swimmerView'
+import { dropDraft } from '../../landTraining'
 import { Card, Chips, Loading, PageHead, useMine } from './ui'
 import { MEET_RATINGS, SESSION_RATINGS, SWIM_RATINGS, ratingsText } from './ratings'
 
@@ -22,6 +23,7 @@ export function NotesGuideText({ needsParent = false }) {
     ['Track what you want', 'Make a tracker: a time, a number, a 1 to 10, yes or no, or a few words. Log it with any note and it builds a chart. Notes on the same set or the same event show side by side.'],
     ['Yours, unless you choose', `Your notes are yours. Sharing with your coach is off. You can turn it on in Settings, and it only starts once your coach accepts${needsParent ? ' and a parent agrees' : ''}.`],
     ['What your coach would see', 'Only notes written while sharing is on, and tracker values if you share those too. Never a note you mark "just for me". Your coach can read them but can\'t reply here: talk at a session.'],
+    ['Land training', 'Gym and other land sessions work the same way, with their own switch. A second switch says whether your coach\'s AI staff may use the facts.'],
     ['Stop any time', 'Turn it off in Settings and nothing new goes. What was already shared stays with your coach.'],
     ['Never messages', 'Anything that reads like a message (a phone number, a link, "message me") is never shared.'],
   ]
@@ -441,6 +443,8 @@ function sharingWords(s) {
 const SHARING_HELP = {
   notes: 'Notes you write while this is on, except ones you mark "just for me".',
   trackers: 'Values you log while this is on, for trackers you haven\'t made "just for me".',
+  land: 'Land sessions you save while this is on, with their notes, except ones you mark "just for me".',
+  land_ai: 'Lets your coach\'s AI staff use the facts of those sessions: exercises, minutes, ratings and soreness. Never the session\'s name or your notes. It means sending the facts to an AI company. Nothing uses them yet: a land training assistant for your coach is still to come. Turning this off deletes the staff\'s copy straight away, but can\'t take back advice already written from it.',
 }
 
 export function SwimmerSettings() {
@@ -451,7 +455,9 @@ export function SwimmerSettings() {
   if (!data) return <Loading error={error} />
 
   const flip = async (kind, on) => {
-    const ask = on
+    const ask = kind === 'land_ai' ? (on
+      ? 'Let your coach\'s AI staff use the facts from your land training? It starts once your coach accepts. You can stop it any time.'
+      : 'Stop your coach\'s AI staff using your land training? Their copy is deleted now. Your coach can still see what you shared.') : on
       ? `Share ${data.sharing[kind].label.toLowerCase()} with your coach? It starts once your coach accepts. You can stop it any time.`
       : 'Stop sharing? Nothing new goes to your coach. What was already shared stays with them. Starting again needs your coach to accept again.'
     if (!window.confirm(ask)) return
@@ -461,7 +467,7 @@ export function SwimmerSettings() {
       setData({ ...data, sharing })
     } catch (err) { setProblem(err.message) }
   }
-  const leave = () => { signOut(); navigate('/me/sign-in', { replace: true }) }
+  const leave = () => { dropDraft(); signOut(); navigate('/me/sign-in', { replace: true }) }
   const needsParent = Object.values(data.sharing).some(s => s.needs_parent)
 
   return (
@@ -471,17 +477,18 @@ export function SwimmerSettings() {
         <p className="text-sm text-pool-300">Off unless you turn it on. Your coach has to accept{needsParent ? ', and a parent has to agree' : ''}. Anyone can stop it at any time.</p>
         {Object.entries(data.sharing).map(([kind, s]) => {
           const asked = Boolean(s.swimmer_at)
+          const waits = s.needs && !data.sharing[s.needs].swimmer_at      // builds on one that's off
           return (
             <div key={kind} className="pt-3 border-t border-pool-700 space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <p className="font-bold text-pool-100">{s.label}</p>
-                {!preview && (
+                {!preview && !waits && (
                   <button type="button" onClick={() => flip(kind, !asked)} className={`desk-btn desk-btn--sm px-3 ${asked ? '' : 'desk-btn--primary'}`}>
                     {asked ? 'Turn off' : 'Turn on'}
                   </button>
                 )}
               </div>
-              <p className="text-sm text-pool-200">{sharingWords(s)}</p>
+              <p className="text-sm text-pool-200">{waits ? 'Off. Share your land training with your coach first.' : sharingWords(s)}</p>
               <p className="text-xs text-pool-400">{SHARING_HELP[kind]}</p>
             </div>
           )

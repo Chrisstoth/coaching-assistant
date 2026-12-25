@@ -104,6 +104,8 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
 
 const KIND_NAMES = { line: 'Set', session: 'Session', swim: 'Race', meet: 'Meet', week: 'Week', day: 'Day' }
 
+const nameOf = kind => ({ land: 'land training', land_ai: 'land training, for your AI staff' }[kind] || kind)
+
 /** Sharing agreements: the swimmer turns one on, the coach accepts. Then what they
  * shared, read-only. There's no reply: talk at a session. */
 function SharingPart({ swimmerId, firstName, state, onChange, onError }) {
@@ -113,9 +115,11 @@ function SharingPart({ swimmerId, firstName, state, onChange, onError }) {
   if (!anyAsked && !shared.notes.length && !shared.trackers.length) return null
 
   const flip = async (kind, on) => {
-    const ask = on
-      ? `Accept ${firstName}'s ${kind}? You're agreeing to read what they share. You can't reply in the app: talk at a session.`
-      : `Stop ${firstName}'s ${kind} sharing? Nothing new comes through, and they'd have to turn it on again.`
+    const ask = kind === 'land_ai' ? (on
+      ? `Let your AI staff use the facts from ${firstName}'s land training? They never get the notes. Nothing uses it yet: the land training agent is still to come.`
+      : `Stop your AI staff using ${firstName}'s land training? Their copy is deleted now. You keep what was shared with you.`) : on
+      ? `Accept ${firstName}'s ${nameOf(kind)}? You're agreeing to read what they share. You can't reply in the app: talk at a session.`
+      : `Stop ${firstName}'s ${nameOf(kind)} sharing? Nothing new comes through, and they'd have to turn it on again.`
     if (!window.confirm(ask)) return
     try {
       await api.setSwimmerSharing(swimmerId, kind, on)
@@ -129,13 +133,14 @@ function SharingPart({ swimmerId, firstName, state, onChange, onError }) {
       {Object.entries(sharing).map(([kind, s]) => (s.swimmer_at || s.coach_at) && (
         <div key={kind} className="flex items-center justify-between gap-3 text-sm">
           <span className="text-pool-200">
-            {firstName}&apos;s {kind}: {s.active ? `on since ${when(s.coach_at)}` : s.needs_parent && !s.parent_at ? 'waiting for a parent' : 'asked you to accept'}
+            {firstName}&apos;s {nameOf(kind)}: {s.active ? `on since ${when(s.coach_at)}` : s.needs_parent && !s.parent_at ? 'waiting for a parent' : 'asked you to accept'}
           </span>
           {s.active
             ? <button type="button" onClick={() => flip(kind, false)} className="desk-btn desk-btn--sm px-3">Stop</button>
             : !s.coach_at && <button type="button" onClick={() => flip(kind, true)} className="desk-btn desk-btn--sm desk-btn--primary px-3">Accept</button>}
         </div>
       ))}
+      {sharing.land?.coach_at && <p className="text-xs text-pool-400">Their land training is on the Training tab.</p>}
       {shared.notes.length > 0 && (
         <ul className="space-y-2">
           {shared.notes.map(n => (

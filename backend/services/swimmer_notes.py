@@ -24,7 +24,10 @@ from backend.services.qualification_service import parse_time_seconds
 GUIDE = "notes-1"
 NOTE_LIMIT = 500
 SUBJECT_KINDS = ("line", "session", "swim", "meet", "week", "day")
-SHARING_KINDS = {"notes": "Your notes", "trackers": "Your trackers"}
+SHARING_KINDS = {"notes": "Your notes", "trackers": "Your trackers", "land": "Your land training",
+                 "land_ai": "Your land training, for your coach's AI staff"}
+# An agreement that only holds while another one does
+NEEDS = {"land_ai": "land"}
 TRACKER_KINDS = ("time", "number", "scale", "yesno", "words")
 # What a swimmer can rate, out of 5 to one decimal, on a session, a meet or a race.
 RATINGS = {
@@ -91,6 +94,9 @@ def sharing_state(db: DBSession, swimmer: models.Swimmer) -> dict:
             "label": label, "swimmer_at": iso(s), "parent_at": iso(p), "coach_at": iso(c),
             "needs_parent": parent, "active": bool(s and c and (p or not parent)),
         }
+    for kind, first in NEEDS.items():
+        out[kind]["needs"] = first
+        out[kind]["active"] = out[kind]["active"] and out[first]["active"]
     return out
 
 
@@ -104,6 +110,11 @@ def set_sharing(db: DBSession, swimmer: models.Swimmer, kind: str, who: str, on:
     if kind not in SHARING_KINDS:
         raise HTTPException(404, "Nothing to share by that name")
     row = sharing_row(db, swimmer.id, kind)
+    if on and kind in NEEDS:
+        first = sharing_row(db, swimmer.id, NEEDS[kind])
+        if not first or not getattr(first, f"{who}_at"):
+            raise HTTPException(409, "Turn on sharing with the coach first: this one builds on it." if who == "swimmer"
+                                else "Accept the sharing with you first: this one builds on it.")
     if on:
         if who == "coach" and not (row and row.swimmer_at):
             raise HTTPException(409, "The swimmer hasn't turned this on, so there's nothing to accept yet.")
@@ -113,6 +124,15 @@ def set_sharing(db: DBSession, swimmer: models.Swimmer, kind: str, who: str, on:
         setattr(row, f"{who}_at", now())
     elif row:
         row.swimmer_at = row.parent_at = row.coach_at = None
+    if not on:
+        for other, first in NEEDS.items():          # what built on it stops with it
+            built = sharing_row(db, swimmer.id, other) if first == kind else None
+            if built and (built.swimmer_at or built.parent_at or built.coach_at):
+                built.swimmer_at = built.parent_at = built.coach_at = None
+                db.add(models.SwimmerSharingEvent(swimmer_id=swimmer.id, kind=other, who=who, action="off"))
+        if kind in ("land", "land_ai"):             # the staff's copy goes straight away
+            db.query(models.LandTrainingShared).filter(
+                models.LandTrainingShared.swimmer_id == swimmer.id).delete(synchronize_session=False)
     db.add(models.SwimmerSharingEvent(swimmer_id=swimmer.id, kind=kind, who=who, action="on" if on else "off"))
     db.commit()
     return sharing_state(db, swimmer)

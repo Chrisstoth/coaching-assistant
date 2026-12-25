@@ -11,6 +11,7 @@ from backend import models
 from backend.auth_dep import preview_token
 from backend.database import get_db
 from backend.routers.me import meet_plans, own_goals
+from backend.services import swimmer_land
 from backend.services import swimmer_notes as notes
 from backend.services import swimmer_side as side
 
@@ -125,6 +126,14 @@ def their_meet_plans(swimmer_id: int, db: DBSession = Depends(get_db)):
     the events they mean to swim). For the coach to see, not change."""
     _swimmer(db, swimmer_id)
     return {"plans": [{"meet_id": k, **v} for k, v in meet_plans(db, swimmer_id).items()]}
+
+
+@router.get("/{swimmer_id}/land")
+def their_land_training(swimmer_id: int, db: DBSession = Depends(get_db)):
+    """The land training the swimmer shared, as it was when they shared it. Read-only."""
+    sharing = notes.sharing_state(db, _swimmer(db, swimmer_id))
+    return {"active": sharing["land"]["active"], "staff_active": sharing["land_ai"]["active"],
+            "sessions": swimmer_land.shared_with_coach(db, swimmer_id), "options": swimmer_land.options()}
 
 
 @router.post("/{swimmer_id}/invite")

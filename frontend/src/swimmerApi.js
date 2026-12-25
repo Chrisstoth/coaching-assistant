@@ -46,6 +46,8 @@ export async function signIn(pin, confirm = null) {
 
 export const me = {
   status: () => request('GET', '/status'),
+  brand: () => request('GET', '/brand'),
+  brandFor: invite => request('POST', '/brand', { invite }),
   acceptRules: () => request('POST', '/rules/accept', { version: RULES_VERSION }),
   home: () => request('GET', '/home'),
   sessions: day => request('GET', `/sessions${day ? `?day=${day}` : ''}`),
@@ -72,6 +74,13 @@ export const me = {
   describe: (kind, ref) => request('POST', '/notes/subject', { kind, ref }),
   addNote: note => request('POST', '/notes', note),
   deleteNote: id => request('DELETE', `/notes/${id}`),
+  land: () => request('GET', '/land'),
+  landProgress: () => request('GET', '/land/progress'),
+  addLand: session => request('POST', '/land', session),
+  changeLand: (id, session) => request('PUT', `/land/${id}`, session),
+  deleteLand: id => request('DELETE', `/land/${id}`),
+  saveLandRoutine: (name, sessionId) => request('POST', '/land/routines', { name, session_id: sessionId }),
+  deleteLandRoutine: id => request('DELETE', `/land/routines/${id}`),
   trackers: () => request('GET', '/trackers'),
   addTracker: tracker => request('POST', '/trackers', tracker),
   changeTracker: (id, change) => request('PATCH', `/trackers/${id}`, change),

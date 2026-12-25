@@ -1,14 +1,17 @@
 import { me } from '../../swimmerApi'
 import SwimmerLoadPage from './SwimmerLoadPage'
 import SwimmerSessions from './SwimmerSessions'
+import { LandForm } from './LandForm'
+import { LandLog, LandProgress } from './SwimmerLand'
 import { CoachGoals, GoalsBoard } from './SwimmerGoals'
 import { Loading, PageHead, SubTabs, useMine } from './ui'
 
-// Training has three pages: the squad's sessions as cards, the analysis of their
-// distance, and their training goals.
+// Training has four pages: the squad's sessions as cards, the analysis of their
+// distance, their own land training, and their training goals.
 const TABS = [
   ['/me/training', 'Sessions', true],
   ['/me/training/analysis', 'Analysis'],
+  ['/me/training/land', 'Land'],
   ['/me/training/goals', 'Goals'],
 ]
 
@@ -35,6 +38,18 @@ export function TrainingAnalysis() {
     <>
       <Head title="Analysis" />
       <SwimmerLoadPage embedded />
+    </>
+  )
+}
+
+/** Their own log of what they do out of the pool. */
+export function TrainingLand({ page = 'log' }) {
+  const [title, Page] = { log: ['Land training', LandLog], form: ['Land session', LandForm], progress: ['Land progress', LandProgress] }[page]
+  return (
+    <>
+      {/* The form has no big heading or page tabs: it's kept to one phone screen */}
+      {page === 'form' ? <h1 className="sr-only">{title}</h1> : <Head title={title} />}
+      <Page />
     </>
   )
 }

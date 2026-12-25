@@ -3,13 +3,13 @@
 // touches the coach's sign-in or the coach's data.
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { LaneWatchWordmark } from '../../components/LaneWatchBrand'
 import { getInvite, getSwimmerToken, isPreview, me, setInvite, signIn, signOut, startPreview } from '../../swimmerApi'
 import { Card, useMine } from './ui'
+import { ClubBrandProvider, ClubMark, useClubBrand } from './ClubBrand'
 import SwimmerHome from './SwimmerHome'
 import SwimmerSessions from './SwimmerSessions'
 import SwimmerLoadPage from './SwimmerLoadPage'
-import TrainingSessions, { TrainingAnalysis, TrainingGoals } from './SwimmerTraining'
+import TrainingSessions, { TrainingAnalysis, TrainingGoals, TrainingLand } from './SwimmerTraining'
 import SwimmerRacing, { RacingGoals, RacingReviews } from './SwimmerRacing'
 import SwimmerTimes from './SwimmerTimes'
 import SwimmerPlan from './SwimmerPlan'
@@ -18,6 +18,7 @@ import { GuideOverlay, SwimmerNotesPage, SwimmerSettings, SwimmerTrackersPage } 
 
 export default function SwimmerApp() {
   return (
+    <ClubBrandProvider>
     <div className="min-h-screen max-w-lg mx-auto flex flex-col">
       <Routes>
         <Route path="/me/join" element={<Join />} />
@@ -27,6 +28,7 @@ export default function SwimmerApp() {
         <Route path="/me/*" element={<Signed><Shell /></Signed>} />
       </Routes>
     </div>
+    </ClubBrandProvider>
   )
 }
 
@@ -124,11 +126,12 @@ function SignIn() {
 }
 
 function Centre({ children }) {
+  const { club_name: club } = useClubBrand()
   return (
     <div className="flex-1 flex flex-col justify-center gap-8 px-6 py-10">
       <div className="flex flex-col items-center gap-2">
-        <LaneWatchWordmark />
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">Swimmer</p>
+        <ClubMark />
+        <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">{club ? `${club} · Swimmer` : 'Swimmer'}</p>
       </div>
       {children}
     </div>
@@ -150,7 +153,7 @@ export function Rules() {
         <h1 className="text-2xl font-extrabold text-pool-100">How this works</h1>
       </header>
       <Card title="What it's for">
-        <p className="text-sm text-pool-200 leading-relaxed">Your own training: your sessions, your load, your times, your season plan and your goals. Read-only, apart from your own goals and notes, and which sessions you usually come to.</p>
+        <p className="text-sm text-pool-200 leading-relaxed">Your own training: your sessions, your load, your times, your season plan and your goals. Read-only, apart from your own goals, notes and land training, and which sessions you usually come to.</p>
       </Card>
       <Card title="Talk face to face">
         <p className="text-sm text-pool-200 leading-relaxed">There are no messages here, either way. Your coach can&apos;t contact you through the app and you can&apos;t contact them. Anything you want to talk about, bring to a session.</p>
@@ -159,6 +162,7 @@ export function Rules() {
         <ul className="text-sm text-pool-200 leading-relaxed list-disc pl-5 space-y-1">
           <li>Your coach&apos;s goals for you: you can see them, not change them.</li>
           <li>Your own goals, ratings and updates: your coach can read them but can&apos;t change them or reply.</li>
+          <li>Your notes, trackers and land training: only you, unless you turn on sharing in Settings.</li>
           <li>Anything that reads like a message (contact details, links, &quot;message me&quot;) is held back and never reaches your coach.</li>
         </ul>
       </Card>
@@ -234,8 +238,9 @@ function Shell() {
           <button type="button" onClick={leave} className="inline-flex items-center justify-center underline">Close</button>
         </div>
       )}
-      <header className="flex items-center justify-between px-4 pt-4 pb-2">
-        <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">LaneWatch · Swimmer</span>
+      {/* The same bar as the coach's: club logo, LaneWatch, a rule in the club's colour */}
+      <header className="mb-2 flex h-14 items-center justify-between gap-3 bg-pool-800 px-4 shadow-[inset_0_-3px_0_rgb(var(--accent-500))]">
+        <ClubMark />
         <span className="flex shrink-0 items-center gap-3 text-xs whitespace-nowrap">
           <NavLink to="/me/notes" className="inline-flex items-center justify-center text-pool-400 underline">Notes</NavLink>
           <NavLink to="/me/settings" className="inline-flex items-center justify-center text-pool-400 underline">Settings</NavLink>
@@ -246,6 +251,10 @@ function Shell() {
           <Route index element={<SwimmerHome />} />
           <Route path="training" element={<TrainingSessions />} />
           <Route path="training/analysis" element={<TrainingAnalysis />} />
+          <Route path="training/land" element={<TrainingLand />} />
+          <Route path="training/land/new" element={<TrainingLand page="form" />} />
+          <Route path="training/land/progress" element={<TrainingLand page="progress" />} />
+          <Route path="training/land/:id" element={<TrainingLand page="form" />} />
           <Route path="training/goals" element={<TrainingGoals />} />
           <Route path="racing" element={<SwimmerRacing />} />
           <Route path="racing/goals" element={<RacingGoals />} />
