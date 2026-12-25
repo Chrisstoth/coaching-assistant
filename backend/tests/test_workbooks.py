@@ -53,7 +53,7 @@ class WorkbookTests(unittest.TestCase):
             W.ensure_workbooks(db)
             W.ensure_workbooks(db)   # only once
             roles = {p.role for p in db.query(models.WorkbookPage).filter_by(path="job.md")}
-            self.assertEqual(roles, {"physiologist", "analyst", "planner", "manager", "meets", "sessions", "records"})
+            self.assertEqual(roles, {"physiologist", "analyst", "planner", "manager", "meets", "sessions", "land", "records"})
             self.assertIsNotNone(W.get_page(db, "sessions", "style/current-style.md"))
             self.assertIsNotNone(W.get_page(db, "records", "glossary.md"))
             self.assertEqual(W.worker("records").name, "Maggie")

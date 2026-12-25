@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { GoalForm, GoalLine, shortDate } from './GoalsCard'
 import GoalSpark from './GoalSpark'
+import GoalProgress from './GoalProgress'
 
 // The coach's goals for one swimmer, of one kind (training or racing), laid out
 // like the swimmer's own goals board: each goal with the coach's latest 1-5 read
@@ -108,11 +109,12 @@ function TheirTile({ goal }) {
         <div className="min-w-0">
           <p className={`text-sm font-medium ${goal.status === 'active' ? 'text-pool-100' : 'text-pool-400 line-through'}`}>{goal.label}</p>
           <p className="text-xs text-pool-400">
-            {[goal.by_when && `by ${goal.by_when}`, goal.status !== 'active' && goal.status, lastLine(goal.updates, 'They say')].filter(Boolean).join(' · ')}
+            {[goal.kind === 'land' && 'land', goal.by_when && `by ${goal.by_when}`, goal.status !== 'active' && goal.status, lastLine(goal.updates, 'They say')].filter(Boolean).join(' · ')}
           </p>
         </div>
         <Rating value={latest?.rating} title="Their last rating of themselves, out of 5" />
       </div>
+      <GoalProgress goal={goal} none="No land training shared with you towards it yet." />
       <GoalSpark updates={goal.updates} />
       {latest?.text && <p className="text-xs text-pool-300">&ldquo;{latest.text}&rdquo;</p>}
       {goal.updates?.length > 1 && (
@@ -162,7 +164,8 @@ export default function GoalBoard({ swimmerId, kind, firstName }) {
   const mine = (data?.goals || []).filter(g => g.kind === kind)
   const open = mine.filter(g => !g.achieved)
   const done = mine.filter(g => g.achieved)
-  const own = (theirs || []).filter(g => (kind === 'racing' ? ['racing', 'meet'].includes(g.kind) : (g.kind || 'training') === 'training'))
+  const own = (theirs || []).filter(g => g.status !== 'suggested'
+    && (kind === 'racing' ? ['racing', 'meet'] : ['training', 'land']).includes(g.kind || 'training'))
   const ownActive = own.filter(g => g.status === 'active')
   const ownClosed = own.filter(g => g.status !== 'active')
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import LandCoaches from './LandCoaches'
 import LinkQr from './LinkQr'
 
 const when = iso => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null)
@@ -13,10 +14,9 @@ const STATUS = {
   locked: () => 'Locked after wrong PINs',
 }
 
-function NewLink({ row }) {
+export function NewLink({ row, url = linkFor(row.invite) }) {
   const [copied, setCopied] = useState(false)
   const [qr, setQr] = useState(false)
-  const url = linkFor(row.invite)
   const copy = () => navigator.clipboard?.writeText(url).then(() => setCopied(true))
   return (
     <li className="space-y-1">
@@ -108,7 +108,7 @@ export default function SquadSignIns() {
               <span className="text-xs text-pool-400">{r.age != null ? ` · ${r.age}` : ''}</span>
               <p className="text-xs text-pool-300">{STATUS[r.status](r)}{!r.eligible ? ' · not in the pilot now' : ''}</p>
               {r.sharing_waiting.length > 0 && (
-                <p className="text-xs text-accent-400">Turned on sharing ({r.sharing_waiting.join(', ').toLowerCase()}): accept or not on their page</p>
+                <p className="text-xs text-accent-400">Waiting for you ({r.sharing_waiting.join(', ')}): accept or not on their page</p>
               )}
             </div>
             {state.pilot_on && r.eligible && r.status === 'none' && (
@@ -118,6 +118,8 @@ export default function SquadSignIns() {
           </div>
         ))}
       </section>
+
+      {state.pilot_on && <LandCoaches />}
 
       {state.no_dob.length > 0 && (
         <section className="desk-card p-4 space-y-2">

@@ -64,6 +64,7 @@ class LoadProfile:
     zone_got: dict = field(default_factory=dict)        # zone -> metres swum
     zone_available: dict = field(default_factory=dict)  # zone -> metres their group swam
     weekly: list = field(default_factory=list)          # [{week, total, hi, attended, offered}]
+    daily: dict = field(default_factory=dict)           # day -> {total, hi} metres swum
     hi_this_week: float = 0.0
     hi_usual: float = 0.0
     last_speed: Optional[date] = None
@@ -195,6 +196,9 @@ def load_profiles(db: DBSession, swimmers: list, today: Optional[date] = None,
                 hi = _hi(volume)
                 week["hi"] += hi
                 daily_hi[session.date] += hi
+                swum = p.daily.setdefault(session.date, {"total": 0.0, "hi": 0.0})
+                swum["total"] += sum(float(v or 0) for v in volume.values())
+                swum["hi"] += hi
                 if _hi(volume, SPEED) > 0 and (p.last_speed is None or session.date > p.last_speed):
                     p.last_speed = session.date
             else:

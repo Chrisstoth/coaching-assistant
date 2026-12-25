@@ -15,9 +15,10 @@ from typing import Optional
 
 from backend import models
 from backend.services import session_notation as N
+from backend.services import terms
 
 MIN_AGE = 18
-RULES_VERSION = "pilot-1"
+RULES_VERSION = terms.VERSION      # the terms everyone agrees to: services/terms.py
 MAX_FAILED_PINS = 5
 TEXT_LIMIT = 280
 LABEL_LIMIT = 120

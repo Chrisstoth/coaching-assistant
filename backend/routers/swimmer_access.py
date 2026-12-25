@@ -11,7 +11,7 @@ from backend import models
 from backend.auth_dep import preview_token
 from backend.database import get_db
 from backend.routers.me import meet_plans, own_goals
-from backend.services import swimmer_land
+from backend.services import land_coaches, swimmer_land
 from backend.services import swimmer_notes as notes
 from backend.services import swimmer_side as side
 
@@ -63,7 +63,8 @@ def squad(db: DBSession = Depends(get_db)):
             "status": _status(a), "created_at": _iso(a.created_at) if a else None,
             "last_seen": _iso(a.last_seen) if a and a.pin_hash else None,
             # Turned on by the swimmer, waiting for the coach to accept on their page
-            "sharing_waiting": [s["label"] for s in sharing.values() if s["swimmer_at"] and not s["coach_at"]],
+            "sharing_waiting": [s["label"] for s in sharing.values() if s["swimmer_at"] and not s["coach_at"]]
+            + [f"Land coach {c.name}" for link, c in land_coaches.links_for(db, sw.id) if not link.coach_at],
         })
     return {"pilot_on": side.pilot_enabled(), "swimmers": rows, "no_dob": no_dob}
 
@@ -133,6 +134,7 @@ def their_land_training(swimmer_id: int, db: DBSession = Depends(get_db)):
     """The land training the swimmer shared, as it was when they shared it. Read-only."""
     sharing = notes.sharing_state(db, _swimmer(db, swimmer_id))
     return {"active": sharing["land"]["active"], "staff_active": sharing["land_ai"]["active"],
+            "overview": swimmer_land.coach_overview(db, swimmer_id, date.today()) if sharing["land"]["active"] else None,
             "sessions": swimmer_land.shared_with_coach(db, swimmer_id), "options": swimmer_land.options()}
 
 

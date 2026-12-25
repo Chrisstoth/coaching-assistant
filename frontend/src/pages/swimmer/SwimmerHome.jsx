@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AttendanceStats from '../../components/AttendanceStats'
+import LandStats from '../../components/LandStats'
 import UsualSessions from '../../components/UsualSessions'
 import WeekKey from '../../components/WeekKey'
 import { isPreview, me } from '../../swimmerApi'
@@ -12,6 +13,7 @@ import { NoteButton } from './notes'
 export default function SwimmerHome() {
   const { data, error, reload } = useMine(() => me.home())
   const { data: attendance } = useMine(() => me.attendance().catch(() => null))
+  const { data: land } = useMine(() => me.landOverview().catch(() => null))
   if (!data) return <Loading error={error} />
   const { next_session: next, this_week: week, week_sessions: sessions = [] } = data
   const today = new Date().toLocaleDateString('en-CA')
@@ -52,6 +54,12 @@ export default function SwimmerHome() {
           ? <AttendanceStats stats={attendance} title={null} bare parts={['summary', 'weekly', 'slots']} />
           : <p className="text-sm text-pool-400">Shows once the register has you on it.</p>}
       </Card>
+
+      {land?.overview && (
+        <Card title="Land training" aside={<Link to="/me/training/land" className="underline">See it all</Link>}>
+          <LandStats stats={land.overview} parts={['summary', 'weekly']} />
+        </Card>
+      )}
 
       <MyUsualSessions />
 

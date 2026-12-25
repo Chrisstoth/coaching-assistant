@@ -24,9 +24,11 @@ export default defineConfig({
         runtimeCaching: [
           {
             // Never the health check: a cached answer would say a sleeping
-            // server is awake.
+            // server is awake. Never the land coach side either: when a swimmer
+            // stops them, nothing of theirs may be left behind to read.
             urlPattern: ({ request, url }) => request.method === 'GET'
-              && url.pathname.startsWith('/api/') && url.pathname !== '/api/health',
+              && url.pathname.startsWith('/api/') && url.pathname !== '/api/health'
+              && !url.pathname.startsWith('/api/land-coach/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'lanewatch-ai-api-reads',

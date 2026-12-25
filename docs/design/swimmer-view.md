@@ -239,7 +239,8 @@ and the border log. It sees no training data and no coach pages.
 ## Rules page (first use, always one tap away)
 
 Shown at first use to the swimmer and, for under-18s, the parent. Both accept
-it, and a new version needs accepting again.
+it, and a new version needs accepting again. Since 2026-12-25 this page is the
+terms of use: see "Terms of use" below for what was built.
 
 - **What the app is for:** your own training, your goals, getting ready for
   meets.
@@ -593,8 +594,8 @@ tests or estimates.
    preview shows no land training.
 2. **Sharing** (built 2026-12-25), both permissions, with a land training section
    on the coach's swimmer page (Training tab).
-3. **A land training agent** on the coach's staff, reading only the copied facts.
-   It advises the coach and the staff. It never contacts a swimmer.
+3. **A land training agent** (built 2026-12-25) on the coach's staff, reading only
+   the copied facts. It advises the coach and the staff. It never contacts a swimmer.
 
 ### As built
 
@@ -621,8 +622,93 @@ tests or estimates.
 - **Code:** backend/routers/me_land.py, backend/services/swimmer_land.py,
   frontend/src/pages/swimmer/SwimmerLand.jsx and LandForm.jsx,
   frontend/src/landTraining.js, frontend/src/components/SharedLandTraining.jsx.
+- **The agent is Marcus, the Land Training Adviser** (role key `land`). He answers in
+  the chat like the rest of the staff, and the others can ask him. He has no actions
+  to propose, and he can't write a gym programme, diagnose, or go against a physio's
+  or gym coach's plan.
+  - backend/services/land_training.py does the sums (last seven days against their
+    usual week, repeated soreness, best sets, the swims the same and next day) and is
+    the only staff code that reads `land_training_shared`. `get_land_training` is the
+    tool for it. Fiona gets one line per swimmer, so land work counts when she looks
+    at load and in the Session Builder.
+  - Nobody who isn't sharing is ever named, and the staff are told not to ask. When
+    nobody in question shares, he isn't brought in unless the coach asks for him.
+  - He keeps no workbook pages, so turning sharing off leaves nothing of theirs there.
+    Advice already given in the chat stays, as the switch says.
 - A half-written session is kept on the phone until it's saved, so a lost signal
   in the gym doesn't lose it. Signing out clears it.
+
+### Beside the pool attendance (built 2026-12-25)
+
+The coach asked for something like attendance, for land training. `swimmer_land.overview` gives
+sessions, time, average a week and set sessions done over the last four weeks, then sessions week by
+week and by kind over eight. There is no percentage and no red or green: land work isn't compulsory.
+The one "x of y" is a land coach's set sessions (done against done, skipped and missed; paused, undated and
+today's open ones don't count). Weeks before the first session show a dash, not a nought.
+
+- Swimmer: from their own rows, on Home under Attendance and on Training > Land.
+- Coach: from the shared copies only, on the Training tab under pool attendance, and only while
+  sharing is on, so a swimmer who stops sharing doesn't look like one who stopped training.
+
+## Land coaches and land goals (agreed and built 2026-12-25)
+
+Swimmers may have the club's land coach, their own, both or nobody. Access belongs
+to the swimmer, and works the same way for all of them.
+
+- **Getting in.** The swimmer picks the club's land coach from a list, or makes a
+  link for their own (Settings, Land coach). Then a parent agrees for under-18s,
+  and the coach accepts on the swimmer's page. Until all of them have, the land
+  coach sees a count of who's waiting and no names. Over-18s only for now, like the
+  rest of the pilot, so there's no parent screen yet.
+- **Stopping.** The swimmer or the coach can stop it. It's checked on every request
+  and nothing is cached on the land coach's phone, so it ends there and then.
+  Undone sessions and unanswered suggestions go; what was done stays as a record. A
+  personal land coach with no swimmers left has no sign-in left. If the swimmer's
+  own sign-in is stopped, the land coach's view of them stops too.
+- **What they see:** name and squad, sessions that are ready or swum, attendance,
+  swim load, the season plan, the swimmer's galas, both sets of goals, and, from
+  when the swimmer asked, land sessions and the energy ratings before and after a
+  swim.
+- **What they never see:** notes, trackers, race reviews, goal updates, "just for me",
+  anything logged earlier, the coach's notes, the staff's chat or another swimmer. A
+  right-now note (an injury) shows only if the coach ticks it, and then only its
+  title and what it means for training.
+- **What they can do:** set a session (for one or several of their swimmers), change
+  or take off one not done yet, and suggest a goal. Both are checked for anything
+  that reads like a message; it's refused and logged (`border_log`). No replies.
+- **The swimmer** sees "Set for you" on Land: log it (filled in, to change to what
+  they did) or skip it. A suggested goal isn't a goal until they take it on.
+- **The coach** sees everything set, and can pause a session. Two land coaches of the
+  same swimmer see what each other set and can't change it.
+- **Links.** A swimmer can remake a personal link only until it's opened. After that
+  it may show other swimmers too, so only the coach can. A second swimmer's link can
+  be added to a sign-in the land coach already has; the coach accepts that one too.
+- **Land goals** are the swimmer's own goals with kind `land`. One can name an
+  exercise and a number, and it fills in from the log. A weight counts only when it
+  was lifted for the reps asked. Each reader's progress uses only the land training
+  that reader may see.
+- **Marcus** gets land goals and the exercises set, facts only (`land_plan_shared`),
+  while the AI permission is on. Never the session's name, its note, or who set it.
+- **Code:** backend/routers/land_coach.py (their side), land_coaches.py (the coach's),
+  backend/services/land_coaches.py (every rule about who sees what),
+  frontend/src/pages/landcoach/, SwimmerLandCoach.jsx, SwimmerLandCoaches.jsx,
+  LandCoaches.jsx.
+
+## Terms of use (asked for 2026-12-25)
+
+Behaviour, who sees what, information and AI, training safely, sign-ins, and who to
+go to with a worry. Three versions of the same thing: swimmers, land coaches and the
+coach. The words are in backend/services/terms.py with their version number, and the
+page shows whatever is there. Change the words and the version together and everyone
+is asked again.
+
+- Swimmers and land coaches agree before they can use anything. The coach agrees
+  before adding or accepting a land coach.
+- What was agreed, and when, is kept (`swimmer_rules_acceptances`,
+  `terms_acceptances`).
+- **It's a plain-words draft, not legal advice.** The club and its welfare officer
+  need to read it, and check it against the club's own policies, before it goes to
+  more swimmers or to anyone under 18.
 
 ## Open questions
 

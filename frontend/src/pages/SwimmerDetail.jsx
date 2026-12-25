@@ -17,6 +17,7 @@ import SwimmerPlanPanel from '../components/SwimmerPlanPanel'
 import GoalBoard from '../components/GoalBoard'
 import SwimmerAccessCard from '../components/SwimmerAccessCard'
 import SharedLandTraining from '../components/SharedLandTraining'
+import SwimmerLandCoaches from '../components/SwimmerLandCoaches'
 import { LaneWatchMark } from '../components/LaneWatchBrand'
 import TargetTable from '../components/TargetTable'
 import TimesHistory from '../components/TimesHistory'
@@ -27,7 +28,7 @@ import { LOAD_KEYS } from '../loadZones'
 // Five tabs, each made of the page's sections (shown in page order).
 const TABS = [
   { name: 'Overview', parts: ['WeekKey', 'Pointers', 'AttendanceWeek', 'NextMeet', 'Plan'] },
-  { name: 'Training', parts: ['AttendanceFull', 'LoadEvents', 'Availability', 'Load', 'Land', 'TrainingGoals', 'Block', 'Readiness', 'Adaptation', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'SeasonPlan'] },
+  { name: 'Training', parts: ['AttendanceFull', 'Land', 'LoadEvents', 'Availability', 'Load', 'TrainingGoals', 'Block', 'Readiness', 'Adaptation', 'TrainingStats', 'Benchmarks', 'TargetTimes', 'SeasonPlan'] },
   { name: 'Racing', parts: ['Events', 'Calendar', 'MeetNotes', 'Goals', 'Racing', 'Performance', 'Taper', 'Analysis'] },
   { name: 'Times', parts: ['SplitBias', 'Times'] },
   { name: 'Profile', parts: ['ProfileProgress', 'ProfileCore', 'Profiles', 'Context', 'Access'] },
@@ -740,6 +741,9 @@ export default function SwimmerDetail() {
           </div>
         )}
 
+        {show('Land') && <SharedLandTraining swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />}
+        {show('Land') && <SwimmerLandCoaches swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />}
+
         {show('LoadEvents') && (
           <div className="space-y-4">
             {/* Load Events */}
@@ -954,8 +958,6 @@ export default function SwimmerDetail() {
         )}
 
         {show('Load') && <div className="mb-4"><SwimmerLoad swimmerId={Number(id)} /></div>}
-
-        {show('Land') && <SharedLandTraining swimmerId={Number(id)} firstName={swimmer.name.split(' ')[0]} />}
 
         {show('TrainingGoals') && <div className="mb-4"><GoalBoard swimmerId={Number(id)} kind="training" firstName={swimmer.name.split(' ')[0]} /></div>}
 

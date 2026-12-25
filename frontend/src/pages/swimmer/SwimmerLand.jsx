@@ -2,10 +2,11 @@
 // It's theirs: a session goes to the coach only while sharing is on (Settings), and never
 // when it's marked "just for me". Logging one is in LandForm.jsx.
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { getInvite, me } from '../../swimmerApi'
 import { dayLabel } from '../../swimmerView'
 import { galaWords, readDraft, setWords, setsWords, soreWords, weekWords } from '../../landTraining'
+import LandStats from '../../components/LandStats'
 import { LAND_RATINGS, ratingsText } from './ratings'
 import { Card, Loading, useMine } from './ui'
 
@@ -38,9 +39,13 @@ export function LandLog() {
         <Link to={`${HOME}/progress`} className="desk-btn flex-1">Progress</Link>
       </div>
       <p className="px-1 text-xs text-pool-400">
-        {data.sharing.land ? 'What you log goes to your coach, unless you mark it "just for me".' : 'Only you can see what you log.'}{' '}
+        {data.sharing.land || data.land_coaches.length
+          ? `What you log goes to ${[data.sharing.land && 'your coach', ...data.land_coaches].filter(Boolean).join(' and ')}, unless you mark it "just for me".`
+          : 'Only you can see what you log.'}{' '}
         <Link to="/me/settings" className="underline">Sharing</Link>
       </p>
+      {data.sets.length > 0 && <SetForYou sets={data.sets} options={data.options} onChanged={reload} />}
+      {data.overview && <Card title="How it’s going"><LandStats stats={data.overview} parts={['summary', 'kinds']} /></Card>}
       {data.sessions.length > 0 && <WeeksCard weeks={data.weeks} gala={data.next_gala} />}
       {data.sessions.length
         ? (
@@ -58,6 +63,44 @@ export function LandLog() {
         )}
       {data.routines.length > 0 && <Routines routines={data.routines} onChanged={reload} />}
     </>
+  )
+}
+
+/** What their land coach set, soonest first. Nothing to reply to: do it, change it as you log it, or skip it. */
+function SetForYou({ sets, options, onChanged }) {
+  const navigate = useNavigate()
+  const kinds = Object.fromEntries(options.kinds)
+  const today = new Date().toLocaleDateString('en-CA')
+  const [all, setAll] = useState(false)
+  const start = s => {
+    const draft = readDraft(getInvite())
+    if (draft && draft.set_id !== s.id && !window.confirm('You have a session half filled in. Start this one instead?')) return
+    navigate(`${HOME}/new?set=${s.id}`)
+  }
+  const skip = async s => {
+    if (!window.confirm(`Skip "${s.title}"? ${s.by} will see that you skipped it.`)) return
+    try { await me.skipLandSet(s.id); onChanged() } catch (err) { alert(err.message) }
+  }
+  return (
+    <Card title="Set for you">
+      {(all ? sets : sets.slice(0, 3)).map(s => (
+        <div key={s.id} className="space-y-1.5 border-t border-pool-700 py-2 first:border-t-0">
+          <p className="font-bold text-pool-100">{s.title}</p>
+          <p className="text-xs text-pool-400">
+            {[!s.date ? 'Any day' : s.date === today ? 'Today' : s.date < today ? `Was for ${dayLabel(s.date)}` : dayLabel(s.date),
+              s.title !== kinds[s.kind] && kinds[s.kind], s.minutes && `${s.minutes} min`, `from ${s.by}`].filter(Boolean).join(' · ')}
+          </p>
+          {s.exercises.map((e, i) => <p key={i} className="text-sm text-pool-300"><b className="text-pool-100">{e.name}</b> {setsWords(e)}</p>)}
+          {s.note && <p className="text-sm text-pool-200">{s.note}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => start(s)} className="desk-btn desk-btn--sm desk-btn--primary flex-1">Log it</button>
+            <button type="button" onClick={() => skip(s)} className="desk-btn desk-btn--sm px-4">Skip</button>
+          </div>
+        </div>
+      ))}
+      {!all && sets.length > 3 && <button type="button" onClick={() => setAll(true)} className="desk-btn desk-btn--sm w-full">Show all {sets.length}</button>}
+      <p className="text-xs text-pool-500">Sore, ill or not sure about it? Leave it, and talk to them or your coach at a session.</p>
+    </Card>
   )
 }
 
@@ -110,7 +153,8 @@ function SharedBadge({ s }) {
   const [text, tone] = s.held ? ['Kept just for you: it reads like a message', 'text-red-300']
     : s.shared === 'now' ? ['Shared with your coach', 'text-accent-400']
       : s.shared === 'earlier' ? ['Your coach has an earlier version', 'text-pool-400'] : ['Only you', 'text-pool-400']
-  return <p className={`text-[11px] font-semibold ${tone}`}>{text}</p>
+  const others = s.seen_by?.length ? `${s.seen_by.join(' and ')} can see it` : ''
+  return <p className={`text-[11px] font-semibold ${others ? 'text-accent-400' : tone}`}>{others && !s.shared ? others : [text, others].filter(Boolean).join(' · ')}</p>
 }
 
 function SessionRow({ s, options, onChanged }) {

@@ -4,6 +4,8 @@ import { isPreview, me } from '../../swimmerApi'
 import { dayLabel, formatTime, weeklyRatings } from '../../swimmerView'
 import { Card, Loading, PageHead, useMine } from './ui'
 import GoalSpark from '../../components/GoalSpark'
+import GoalProgress, { TargetFields, targetBody } from '../../components/GoalProgress'
+import { targetWords } from '../../landTraining'
 
 const HELD = 'Held back: it reads like a message (contact details, a link or "message me"). It stays here and never reaches your coach.'
 
@@ -34,10 +36,12 @@ export function CoachGoals({ goals }) {
 export function GoalsBoard({ goals, kind, title, onChanged, placeholder }) {
   const [adding, setAdding] = useState(false)
   const active = goals.filter(g => g.status === 'active')
-  const closed = goals.filter(g => g.status !== 'active')
+  const closed = goals.filter(g => g.status === 'achieved' || g.status === 'dropped')
+  const suggested = goals.filter(g => g.status === 'suggested')
   const preview = isPreview()
   return (
     <Card title={title} aside={<Link to="/me/goals/guide" className="underline">Goals guide</Link>}>
+      {suggested.map(g => <Suggested key={g.id} goal={g} onChanged={onChanged} />)}
       {active.map(g => <GoalTile key={g.id} goal={g} onChanged={onChanged} />)}
       {!active.length && !adding && <p className="text-sm text-pool-400">None yet. Your coach can read them but can&apos;t change them.</p>}
       {!preview && (adding
@@ -50,6 +54,26 @@ export function GoalsBoard({ goals, kind, title, onChanged, placeholder }) {
         </details>
       )}
     </Card>
+  )
+}
+
+/** One their land coach suggested: it isn't a goal until they take it on. */
+function Suggested({ goal, onChanged }) {
+  const answer = status => me.setGoalStatus(goal.id, status).then(onChanged).catch(err => alert(err.message))
+  return (
+    <div className="space-y-1.5 border border-pool-600 p-3">
+      <p className="text-xs text-pool-400">{goal.suggested_by || 'Your land coach'} suggests</p>
+      <p className="text-sm font-semibold text-pool-100">{goal.label}</p>
+      {(goal.target || goal.by_when) && (
+        <p className="text-xs text-pool-400">{[goal.target && targetWords(goal.target), goal.by_when && `by ${goal.by_when}`].filter(Boolean).join(' · ')}</p>
+      )}
+      {!isPreview() && (
+        <div className="flex gap-2">
+          <button type="button" onClick={() => answer('active')} className="desk-btn desk-btn--sm desk-btn--primary flex-1">Make it my goal</button>
+          <button type="button" onClick={() => answer('dropped')} className="desk-btn desk-btn--sm flex-1">No thanks</button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -85,6 +109,7 @@ function GoalTile({ goal, onChanged }) {
           {latest ? latest.rating : '–'}
         </span>
       </div>
+      <GoalProgress goal={goal} />
       <GoalSpark updates={goal.updates} />
       {latest?.text && <p className="text-xs text-pool-300">&ldquo;{latest.text}&rdquo;</p>}
       {!isPreview() && (open ? (
@@ -121,6 +146,7 @@ export function SwimmerGoals() {
     <>
       <PageHead kicker="Goals" title="Your goals" />
       <GoalsBoard goals={of('training')} kind="training" title="Training goals" onChanged={reload} />
+      <GoalsBoard goals={of('land')} kind="land" title="Land goals" onChanged={reload} placeholder="e.g. 10 pull-ups in a row" />
       <GoalsBoard goals={of('racing')} kind="racing" title="Racing goals" onChanged={reload} />
       <CoachGoals goals={data.coach_goals} />
     </>
@@ -148,10 +174,11 @@ function NewGoal({ onDone, kind = 'training', placeholder }) {
   const [byWhen, setByWhen] = useState('')
   const [error, setError] = useState('')
   const [held, setHeld] = useState('')
+  const [target, setTarget] = useState(null)
   const save = async () => {
     setError('')
     try {
-      const r = await me.addGoal({ label, by_when: byWhen || null, kind })
+      const r = await me.addGoal({ label, by_when: byWhen || null, kind, ...(kind === 'land' ? { target: targetBody(target) } : {}) })
       if (r.held_because?.length) setHeld(heldText(r.held_because))
       else onDone()
     } catch (err) { setError(err.message) }
@@ -170,6 +197,7 @@ function NewGoal({ onDone, kind = 'training', placeholder }) {
         className="w-full bg-pool-800 border border-pool-600 rounded-md px-3 py-2.5 text-sm text-pool-100" aria-label="Goal" />
       <input value={byWhen} onChange={e => setByWhen(e.target.value)} maxLength={40} placeholder="By when? (a meet, a month)"
         className="w-full bg-pool-800 border border-pool-600 rounded-md px-3 py-2.5 text-sm text-pool-100" aria-label="By when" />
+      {kind === 'land' && <LandTarget value={target} onChange={setTarget} />}
       <p className="text-xs text-pool-400">Make it SMART: <Link to="/me/goals/guide" className="underline">see the goals guide</Link>.</p>
       {error && <p className="text-sm text-red-400">{error}</p>}
       <div className="flex gap-2">
@@ -178,6 +206,13 @@ function NewGoal({ onDone, kind = 'training', placeholder }) {
       </div>
     </div>
   )
+}
+
+/** Tie a land goal to an exercise and it fills in from what they log. */
+function LandTarget({ value, onChange }) {
+  const { data } = useMine(() => me.land())
+  if (!data || data.hidden) return null
+  return <TargetFields value={value} onChange={onChange} options={data.options} last={data.last_sets} />
 }
 
 export function GoalDetail() {
@@ -211,6 +246,8 @@ export function GoalDetail() {
         {[goal.by_when && `by ${goal.by_when}`, goal.created_at && `set ${dayLabel(goal.created_at, { day: 'numeric', month: 'short' })}`].filter(Boolean).join(' · ')}
       </PageHead>
       {goal.held && <p className="px-1 text-sm text-amber-400">{HELD}</p>}
+
+      {goal.target && <Card title="From your log"><p className="text-sm text-pool-200">{targetWords(goal.target)}</p><GoalProgress goal={goal} /></Card>}
 
       <Card title="How it's going · weekly" aside="1 = not yet · 5 = nailed it">
         <RatingChart updates={goal.updates} />

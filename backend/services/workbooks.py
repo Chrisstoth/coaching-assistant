@@ -122,6 +122,14 @@ _FIXED = {
             "style/history.md": ("Style history", "style",
                 "How the coach's sessions changed over time, by period.\n\n## BPSC 2014-16\n\n## Leeds 2015-17\n\n## BPSC 2018-22\n\n## BPSC 2022-now\n"),
         }),
+    "land": dict(
+        evidence="The land sessions a swimmer has chosen to share with the staff: exercises, minutes, ratings and soreness, never "
+                 "their notes. Beside them, the swims they came to, the season plan and the galas.",
+        predicts="Nothing yet: what swimmers share is too patchy to be fair to check against.",
+        safety=["the same place sore again and again, or rated 4 or 5", "land load well above a swimmer's usual week",
+                "heavy land work in the last days before a gala that matters"],
+        quiet="When nobody in question shares their land training, and never to point that out.",
+        writes=""),
 }
 
 RECORDS = Worker(
@@ -170,7 +178,9 @@ def fixed_job(w: Worker) -> str:
     return (f"# {w.name}, {w.title}\n\n## What I do\n{w.remit}\n\n## What I watch for\n{w.watch_for}\n\n"
             f"## What counts as evidence\n{w.evidence}\n\n## What I predict (so it can be checked)\n{w.predicts}\n\n"
             f"## Safety flags (always raised; the coach can acknowledge them, never switch them off)\n{safety}\n\n"
-            f"## When I stay quiet\n{w.quiet}\n\n## Where I write\nOnly in my own workbook: {w.writes}. I can read every workbook.\n")
+            f"## When I stay quiet\n{w.quiet}\n\n## Where I write\n"
+            + (f"Only in my own workbook: {w.writes}. I can read every workbook.\n" if w.writes else
+               "Nowhere. I keep no pages about swimmers, so when one stops sharing there is nothing of theirs left in here.\n"))
 
 
 JOB_TEMPLATE = ("Your direction for {name}. Anything here shapes what {name} focuses on and how they speak; "

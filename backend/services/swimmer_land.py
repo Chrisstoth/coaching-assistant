@@ -7,6 +7,7 @@ too, the bare facts are copied to land_training_shared, the only land training t
 coach's staff may ever read.
 """
 import math
+from collections import Counter
 from datetime import date, timedelta
 from typing import Optional
 
@@ -16,21 +17,10 @@ from sqlalchemy.orm import Session as DBSession
 from backend import models
 from backend.services import swimmer_notes as N
 from backend.services import swimmer_side as side
+from backend.services.land_words import AREAS, KINDS, PARTS, SET_BY
 from backend.services.swimmer_load import _clock
 
-KINDS = {
-    "gym": "Gym", "circuits": "Circuits", "core": "Core", "mobility": "Mobility or stretching",
-    "plyometrics": "Jumps and plyometrics", "run": "Run", "bike": "Bike", "class": "Class or other sport",
-    "other": "Something else",
-}
-PARTS = {"am": "Morning", "pm": "Afternoon", "eve": "Evening"}
-SET_BY = {"me": "Me", "school": "School or college", "gym_coach": "A gym coach", "physio": "A physio", "other": "Someone else"}
 RATINGS = ("energy_before", "energy_after", "effort", "technique", "power")
-AREAS = {
-    "shoulder": "Shoulder", "elbow": "Elbow", "wrist": "Wrist", "neck": "Neck", "chest": "Chest",
-    "upper_back": "Upper back", "lower_back": "Lower back", "hip": "Hip", "groin": "Groin",
-    "quads": "Quads", "hamstrings": "Hamstrings", "knee": "Knee", "calf": "Calf", "ankle": "Ankle", "other": "Somewhere else",
-}
 SIDES = ("left", "right", "both")
 
 # How an exercise is measured: its fields as (key, needed, most, decimals), and
@@ -53,6 +43,7 @@ PRESETS = [
 
 MAX_EXERCISES, MAX_SETS, MAX_SORE, MAX_ROUTINES = 30, 20, 10, 30
 WEEKS = 10
+OVERVIEW_WEEKS = 8      # as the pool's attendance
 LISTED = 60
 
 
@@ -85,9 +76,10 @@ def _number(value, most: float, places: int, what: str) -> float:
 
 # ---------------------------------------------------------------- what they type
 
-def parse_exercises(rows) -> list:
+def parse_exercises(rows, planned: bool = False) -> list:
     """Each exercise with at least one filled-in set. A set left blank is dropped, and
-    one half filled in is asked about, so nothing they typed goes missing quietly."""
+    one half filled in is asked about, so nothing they typed goes missing quietly. One a
+    land coach is ``planned``: 3 sets of 8 can leave the weight to the swimmer."""
     if not isinstance(rows or [], list) or len(rows or []) > MAX_EXERCISES:
         _bad(f"Keep it to {MAX_EXERCISES} exercises.")
     out = []
@@ -110,7 +102,7 @@ def parse_exercises(rows) -> list:
             if not given:
                 continue
             for key, needed, _, _ in measure["fields"]:
-                if needed and key not in given:
+                if needed and key not in given and not planned:
                     _bad(f"{name}: a set is missing {FIELD_WORDS[key]}.")
             done = {k: _number(given[k], most, places, f"{FIELD_WORDS[k]} on {name}")
                     for k, _, most, places in measure["fields"] if k in given}
@@ -213,10 +205,12 @@ def share(db: DBSession, swimmer: models.Swimmer, row: models.SwimmerLandSession
     staff's copy only ever matches something shared now."""
     row.private = private
     state = N.sharing_state(db, swimmer)
+    from backend.services import land_coaches
     going = state["land"]["active"] and not private
+    seen = not private and (going or bool(land_coaches.links_for(db, swimmer.id)))    # by anyone but them, now or once accepted
     # Names they type are free text too, so they're checked with the notes
     words = " · ".join(x for x in [row.title, *(e["name"] for e in row.exercises), row.notes] if x)
-    reasons = side.hold_if_needed(db, words, "land", swimmer.id, row.access_id) if going else []
+    reasons = side.hold_if_needed(db, words, "land", swimmer.id, row.access_id) if seen else []
     row.held = bool(reasons)
     going = going and not reasons
     db.flush()
@@ -245,12 +239,74 @@ def remove(db: DBSession, row: models.SwimmerLandSession) -> None:
     row.exercises = []
 
 
-def shared_with_coach(db: DBSession, swimmer_id: int, limit: int = 30) -> list:
+def shared_with_coach(db: DBSession, swimmer_id: int, limit: Optional[int] = 30) -> list:
     """The coach's copies, latest first. Never the swimmer's own rows."""
     rows = db.query(models.SwimmerLandSession).filter(
         models.SwimmerLandSession.swimmer_id == swimmer_id, models.SwimmerLandSession.shared_at.isnot(None)).all()
     copies = [{"id": r.id, **r.shared_copy} for r in rows]
     return sorted(copies, key=lambda c: (c["date"], PART_ORDER.get(c["part"], 1), c["id"]), reverse=True)[:limit]
+
+
+def sync_plan(db: DBSession, swimmer: models.Swimmer) -> None:
+    """The staff's copy of what's coming up: sessions set by a land coach and land goals,
+    facts only. Written afresh each time, and empty unless the staff may use it."""
+    from backend.services import land_coaches
+    db.flush()
+    db.query(models.LandPlanShared).filter(
+        models.LandPlanShared.swimmer_id == swimmer.id).delete(synchronize_session=False)
+    if not N.sharing_active(db, swimmer, "land_ai"):
+        return
+    for s, _ in land_coaches.open_for_swimmer(db, swimmer):
+        db.add(models.LandPlanShared(swimmer_id=swimmer.id, kind="set", facts={
+            "date": str(s.date) if s.date else None, "kind": s.kind, "minutes": s.minutes, "exercises": s.exercises or []}))
+    for g in db.query(models.SwimmerOwnGoal).filter_by(swimmer_id=swimmer.id, kind="land", status="active", held=False):
+        db.add(models.LandPlanShared(swimmer_id=swimmer.id, kind="goal", facts={
+            "label": g.label, "by_when": g.by_when, "target": g.target}))
+
+
+# ---------------------------------------------------------------- goals
+
+def parse_target(target) -> Optional[dict]:
+    """An exercise and the number they're after: 10 pull-ups, 80 kg x 5, a 60 s plank."""
+    if not target:
+        return None
+    if not isinstance(target, dict):
+        _bad("That target couldn't be read.")
+    name, measure = N.tidy(target.get("name"), 60, "the exercise name"), MEASURES.get(target.get("measure"))
+    if not name or not measure:
+        _bad("Pick the exercise the goal is for.")
+    limits = {k: (most, places) for k, _, most, places in measure["fields"]}
+    best = measure["best"]
+    out = {"name": name, "measure": target["measure"],
+           "value": _number(target.get("value"), *limits[best], FIELD_WORDS[best])}
+    if not out["value"]:
+        _bad("Put the number you're aiming for.")
+    if target["measure"] == "weight":
+        out["reps"] = _number(target.get("reps") or 1, *limits["reps"], FIELD_WORDS["reps"]) or 1
+    return out
+
+
+def goal_progress(target: Optional[dict], logs: list) -> Optional[dict]:
+    """How close the log says they are. ``logs`` is (day, exercises) for whatever the
+    reader may see. A weight counts only when it was lifted for the reps they're after."""
+    if not target:
+        return None
+    field, key = MEASURES[target["measure"]]["best"], (N.norm(target["name"]), target["measure"])
+    done = [(s[field], str(day)) for day, exercises in logs for e in exercises or [] if exercise_key(e) == key
+            for s in e["sets"] if s.get("reps", 0) >= (target.get("reps") or 0)]
+    if not done:
+        return {"best": None, "date": None, "percent": 0, "reached": False}
+    best = max(value for value, _ in done)
+    return {"best": best, "date": min(day for value, day in done if value == best),
+            "percent": min(100, int(best / target["value"] * 100)), "reached": best >= target["value"]}
+
+
+def own_logs(db: DBSession, swimmer_id: int) -> list:
+    return [(r.date, r.exercises) for r in rows_for(db, swimmer_id)]
+
+
+def coach_logs(db: DBSession, swimmer_id: int) -> list:
+    return [(c["date"], c["exercises"]) for c in shared_with_coach(db, swimmer_id, limit=400)]
 
 
 # ---------------------------------------------------------------- reading back
@@ -333,6 +389,56 @@ def weeks(rows: list, today: date) -> list:
         out.append({"week": str(monday), "sessions": len(mine), "minutes": sum(r.minutes or 0 for r in mine),
                     "load": sum(x for x in loads if x), "unrated": sum(1 for x in loads if x is None)})
     return out
+
+
+def overview(items: list, sets: list, today: date) -> Optional[dict]:
+    """Land training's answer to attendance: how often, how long, what kind, and how much
+    of what a land coach set got done. Never a percentage turn-up, because nobody has to do
+    land work. `items` are {date, kind, minutes}: the swimmer's own rows for them, only the
+    shared copies for the coach. `sets` are the set sessions whoever is looking may see."""
+    this = today - timedelta(days=today.weekday())
+    since = this - timedelta(weeks=OVERVIEW_WEEKS - 1)
+    month_ago = today - timedelta(days=28)
+    # A set session counts once it's done or skipped, or its day has gone; paused ones never do
+    due = []
+    for s in sets:
+        day = s.date or (s.done_at.date() if s.done_at else None)
+        if day and day > month_ago and not (s.status == "open" and (s.paused or day >= today)):
+            due.append(s)
+    if not items and not due:
+        return None
+    first = min((i["date"] for i in items), default=today)
+    month = [i for i in items if month_ago < i["date"] <= today]
+    spread = min(4, max(1, -(-((today - first).days + 1) // 7)))      # weeks so far, up to four
+    recent = [i for i in items if i["date"] >= since]
+    kinds = Counter(i["kind"] for i in recent)
+    weekly = []
+    for n in range(OVERVIEW_WEEKS):
+        monday = since + timedelta(weeks=n)
+        sunday = monday + timedelta(days=6)
+        weekly.append({"week": str(monday), "sessions": None if not items or sunday < first
+                       else sum(1 for i in recent if monday <= i["date"] <= sunday)})
+    return {
+        "four_weeks": {"sessions": len(month), "minutes": sum(i["minutes"] or 0 for i in month),
+                       "a_week": round(len(month) / spread, 1)},
+        "weekly": weekly,
+        "kinds": [{"kind": k, "label": KINDS.get(k, k), "sessions": n} for k, n in kinds.most_common()],
+        "sets": {"done": sum(1 for s in due if s.status == "done"), "asked": len(due)} if due else None,
+    }
+
+
+def own_overview(db: DBSession, swimmer_id: int, today: date) -> Optional[dict]:
+    from backend.services import land_coaches
+    rows = [{"date": r.date, "kind": r.kind, "minutes": r.minutes} for r in rows_for(db, swimmer_id)]
+    return overview(rows, [s for s, _ in land_coaches.sets_for(db, swimmer_id)], today)
+
+
+def coach_overview(db: DBSession, swimmer_id: int, today: date) -> Optional[dict]:
+    """The same from the coach's copies, so nothing the swimmer kept back is counted."""
+    from backend.services import land_coaches
+    rows = [{"date": date.fromisoformat(c["date"]), "kind": c["kind"], "minutes": c["minutes"]}
+            for c in shared_with_coach(db, swimmer_id, limit=None)]
+    return overview(rows, [s for s, _ in land_coaches.sets_for(db, swimmer_id)], today)
 
 
 def next_gala(db: DBSession, swimmer_id: int, today: date) -> Optional[dict]:

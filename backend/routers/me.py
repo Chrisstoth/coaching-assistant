@@ -19,8 +19,10 @@ from backend.auth_dep import swimmer_claims, swimmer_token
 from backend.database import get_db
 from backend.services.goals import kind_of as goal_kind
 from backend.services import season_planner
+from backend.services import swimmer_land
 from backend.services import swimmer_overview as ov
 from backend.services import swimmer_side as side
+from backend.services import terms
 from backend.services.swimmer_load import _clock, weekly_load
 
 router = APIRouter()
@@ -181,6 +183,11 @@ def status(me: Me = Depends(current), db: DBSession = Depends(get_db)):
     }
 
 
+@router.get("/terms")
+def the_terms(me: Me = Depends(current), db: DBSession = Depends(get_db)):
+    return {**terms.text("swimmer"), "accepted": me.preview or _rules_accepted(db, me.access.id)}
+
+
 class Accept(BaseModel):
     version: str
 
@@ -190,7 +197,7 @@ def accept_rules(body: Accept, me: Me = Depends(current), db: DBSession = Depend
     if me.preview:
         return {"ok": True}
     if body.version != side.RULES_VERSION:
-        raise HTTPException(409, "The rules have changed: read them again.")
+        raise HTTPException(409, "The terms have changed. Close the app, open it again and read the new ones.")
     if not _rules_accepted(db, me.access.id):
         db.add(models.SwimmerRulesAcceptance(access_id=me.access.id, version=body.version))
         db.commit()
@@ -693,10 +700,12 @@ def _coach_goal(t: models.SwimmerTarget) -> dict:
             "meet": t.meet.name if t.meet else None, "achieved": bool(t.achieved), "kind": goal_kind(t)}
 
 
-def own_goal_out(g: models.SwimmerOwnGoal, updates: list, include_held: bool) -> dict:
+def own_goal_out(g: models.SwimmerOwnGoal, updates: list, include_held: bool, logs: Optional[list] = None,
+                 suggested_by: Optional[str] = None) -> dict:
     return {
         "id": g.id, "label": g.label, "detail": g.detail, "by_when": g.by_when, "status": g.status,
-        "kind": g.kind or "training", "meet_id": g.meet_id,
+        "kind": g.kind or "training", "meet_id": g.meet_id, "suggested_by": suggested_by,
+        "target": g.target, "progress": swimmer_land.goal_progress(g.target, logs or []),
         "held": g.held, "created_at": g.created_at.isoformat() if g.created_at else None,
         "updates": [
             {"id": u.id, "rating": u.rating, "text": u.text, "held": u.held,
@@ -707,7 +716,9 @@ def own_goal_out(g: models.SwimmerOwnGoal, updates: list, include_held: bool) ->
     }
 
 
-def own_goals(db: DBSession, swimmer_id: int, include_held: bool) -> list:
+def own_goals(db: DBSession, swimmer_id: int, include_held: bool, logs: Optional[list] = None) -> list:
+    """``logs``: the land training the reader may see, for goals tied to an exercise. The
+    coach's is what was shared with them."""
     goals = db.query(models.SwimmerOwnGoal).filter(models.SwimmerOwnGoal.swimmer_id == swimmer_id).order_by(
         models.SwimmerOwnGoal.id).all()
     if not include_held:
@@ -717,22 +728,28 @@ def own_goals(db: DBSession, swimmer_id: int, include_held: bool) -> list:
         for u in db.query(models.SwimmerGoalUpdate).filter(
                 models.SwimmerGoalUpdate.goal_id.in_([g.id for g in goals])):
             ups[u.goal_id].append(u)
-    return [own_goal_out(g, ups[g.id], include_held) for g in goals]
+    if logs is None:
+        logs = swimmer_land.coach_logs(db, swimmer_id) if any(g.target for g in goals) else []
+    by = {g.suggested_by for g in goals if g.suggested_by}
+    names = {c.id: c.name for c in db.query(models.LandCoach).filter(models.LandCoach.id.in_(by))} if by else {}
+    return [own_goal_out(g, ups[g.id], include_held, logs, names.get(g.suggested_by)) for g in goals]
 
 
 @router.get("/goals")
 def goals(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
     coach = db.query(models.SwimmerTarget).filter(models.SwimmerTarget.swimmer_id == me.swimmer.id).order_by(
         models.SwimmerTarget.achieved, models.SwimmerTarget.deadline, models.SwimmerTarget.id).all()
-    return {"coach_goals": [_coach_goal(t) for t in coach], "own_goals": own_goals(db, me.swimmer.id, not me.preview)}
+    return {"coach_goals": [_coach_goal(t) for t in coach], "own_goals": own_goals(
+        db, me.swimmer.id, not me.preview, None if me.preview else swimmer_land.own_logs(db, me.swimmer.id))}
 
 
 class NewGoal(BaseModel):
     label: Optional[str] = None
     detail: Optional[str] = None
     by_when: Optional[str] = None
-    kind: str = "training"              # training / racing / meet
+    kind: str = "training"              # training / racing / meet / land
     meet_id: Optional[int] = None       # for a meet: the gala they're aiming at
+    target: Optional[dict] = None       # for land: an exercise and the number they're after
 
 
 def _clean(text: Optional[str], limit: int) -> Optional[str]:
@@ -744,7 +761,8 @@ def _clean(text: Optional[str], limit: int) -> Optional[str]:
 
 @router.post("/goals")
 def add_goal(body: NewGoal, me: Me = Depends(writer), db: DBSession = Depends(get_db)):
-    kind = body.kind if body.kind in ("training", "racing", "meet") else "training"
+    kind = body.kind if body.kind in ("training", "racing", "meet", "land") else "training"
+    target = swimmer_land.parse_target(body.target) if kind == "land" else None
     meet = None
     if kind == "meet":
         meet = db.get(models.Meet, body.meet_id or 0)
@@ -759,12 +777,15 @@ def add_goal(body: NewGoal, me: Me = Depends(writer), db: DBSession = Depends(ge
     if not label:
         raise HTTPException(422, "Write the goal first.")
     detail, by_when = _clean(body.detail, side.TEXT_LIMIT), _clean(body.by_when, 40)
-    reasons = side.hold_if_needed(db, " · ".join(x for x in (label, detail, by_when) if x), "goal", me.swimmer.id, me.access.id)
+    reasons = side.hold_if_needed(db, " · ".join(
+        x for x in (label, detail, by_when, target and target["name"]) if x), "goal", me.swimmer.id, me.access.id)
     g = models.SwimmerOwnGoal(swimmer_id=me.swimmer.id, label=label, detail=detail, by_when=by_when, held=bool(reasons),
-                              kind=kind, meet_id=meet.id if meet else None)
+                              kind=kind, meet_id=meet.id if meet else None, target=target)
     db.add(g)
+    if kind == "land":
+        swimmer_land.sync_plan(db, me.swimmer)
     db.commit()
-    return {"goal": own_goal_out(g, [], True), "held_because": reasons}
+    return {"goal": own_goal_out(g, [], True, swimmer_land.own_logs(db, me.swimmer.id) if target else None), "held_because": reasons}
 
 
 class GoalChange(BaseModel):
@@ -780,6 +801,8 @@ def change_goal(goal_id: int, body: GoalChange, me: Me = Depends(writer), db: DB
         raise HTTPException(422, "Unknown status")
     g.status = body.status
     g.closed_at = None if body.status == "active" else datetime.now(timezone.utc)
+    if g.kind == "land":
+        swimmer_land.sync_plan(db, me.swimmer)
     db.commit()
     return {"ok": True}
 

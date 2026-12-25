@@ -95,13 +95,16 @@ function Root() {
 // sign-in or loads the coach's screens, and keeps its own token.
 const SwimmerApp = lazy(() => import('./pages/swimmer/SwimmerApp'))
 const swimmerSide = /^\/me(\/|$)/.test(window.location.pathname)
+// So is the land coach's: they see only the swimmers who asked for them.
+const LandCoachApp = lazy(() => import('./pages/landcoach/LandCoachApp'))
+const landCoachSide = /^\/land-coach(\/|$)/.test(window.location.pathname)
 
-function SwimmerRoot() {
+function OwnSide({ app: Side }) {
   return (
     <BrowserRouter>
       <UpdateBanner />
       <Suspense fallback={<div className="fixed inset-0 brand-canvas flex items-center justify-center"><LaneWatchLockup /></div>}>
-        <SwimmerApp />
+        <Side />
       </Suspense>
     </BrowserRouter>
   )
@@ -109,6 +112,6 @@ function SwimmerRoot() {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {swimmerSide ? <SwimmerRoot /> : <Root />}
+    {swimmerSide ? <OwnSide app={SwimmerApp} /> : landCoachSide ? <OwnSide app={LandCoachApp} /> : <Root />}
   </React.StrictMode>
 )

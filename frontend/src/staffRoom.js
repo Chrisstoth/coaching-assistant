@@ -12,9 +12,10 @@ export const STAFF_STYLES = {
   manager: { name: 'Erin', title: 'Swimmer Manager', initials: 'SM', colour: '#db2777' },
   meets: { name: 'Rhys', title: 'Meet Manager', initials: 'MM', colour: '#65a30d' },
   sessions: { name: 'Jess', title: 'Session Writer', initials: 'SW', colour: '#9333ea' },
+  land: { name: 'Marcus', title: 'Land Training Adviser', initials: 'LT', colour: '#a16207' },
 }
 
-export const STAFF_ORDER = ['physiologist', 'analyst', 'planner', 'manager', 'meets', 'sessions']
+export const STAFF_ORDER = ['physiologist', 'analyst', 'planner', 'manager', 'meets', 'sessions', 'land']
 
 // What each one is for, shown when the coach picks who to ask.
 export const STAFF_COVERS = {
@@ -24,6 +25,7 @@ export const STAFF_COVERS = {
   manager: 'Attendance, groups, welfare and the swimmer as a person',
   meets: 'Galas: entries, schedules and results',
   sessions: 'Writing and changing sessions',
+  land: 'Gym and other land training, from swimmers who share it',
 }
 
 // Tick or untick someone, keeping the staff's usual order.

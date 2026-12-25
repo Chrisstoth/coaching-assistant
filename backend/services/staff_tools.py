@@ -316,6 +316,22 @@ TOOLS = [
         },
     },
     {
+        "name": "get_land_training",
+        "description": (
+            "Land training (gym, circuits, core, mobility...) from the swimmers who chose to share it with the "
+            "staff: sessions, exercises, land load against their usual week, soreness and the swims around it. One "
+            "swimmer in depth, or a line each for the squad. Never says who doesn't share."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "swimmer_id": {"type": "integer"}, "name": {"type": "string"},
+                "squad": {"type": "string"},
+            },
+            "required": [],
+        },
+    },
+    {
         "name": "get_staff_notes",
         "description": (
             "What the staff (Fiona, Tom, Graham, Erin, Rhys and the others) have raised and not "
@@ -664,7 +680,22 @@ def _get_staff_notes(tool_input: dict, db: DBSession) -> dict:
     return {"open_notes": out, "note": None if out else "Nothing open from the staff."}
 
 
+def _get_land_training(tool_input: dict, db: DBSession) -> dict:
+    from backend.services import land_training
+
+    swimmer = None
+    if tool_input.get("swimmer_id") or tool_input.get("name"):
+        swimmer = db.get(models.Swimmer, int(tool_input["swimmer_id"])) if tool_input.get("swimmer_id") else None
+        if not swimmer:
+            found = match_swimmers(tool_input.get("name") or "", db)
+            if len(found) != 1:
+                return {"error": "Say which swimmer.", "matches": [{"swimmer_id": s.id, "name": s.name} for s in found]}
+            swimmer = found[0]
+    return land_training.tool_answer(db, swimmer, tool_input.get("squad"))
+
+
 _HANDLERS = {
+    "get_land_training": _get_land_training,
     "get_meet": _get_meet,
     "get_right_now": _get_right_now,
     "get_sessions": _get_sessions,

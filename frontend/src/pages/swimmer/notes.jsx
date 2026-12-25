@@ -7,6 +7,7 @@ import { isPreview, me, signOut } from '../../swimmerApi'
 import { dayLabel } from '../../swimmerView'
 import { dropDraft } from '../../landTraining'
 import { Card, Chips, Loading, PageHead, useMine } from './ui'
+import LandCoachCard from './SwimmerLandCoach'
 import { MEET_RATINGS, SESSION_RATINGS, SWIM_RATINGS, ratingsText } from './ratings'
 
 const RATINGS_FOR = { session: SESSION_RATINGS, meet: MEET_RATINGS, swim: SWIM_RATINGS }
@@ -437,14 +438,14 @@ function sharingWords(s) {
   if (s.active) return `On. Your coach accepted on ${when(s.coach_at)}.`
   if (s.swimmer_at && s.needs_parent && !s.parent_at) return 'Waiting for a parent to agree.'
   if (s.swimmer_at) return 'You turned it on. Waiting for your coach to accept.'
-  return 'Off. Nothing is shared.'
+  return 'Off. Nothing goes to your coach.'
 }
 
 const SHARING_HELP = {
   notes: 'Notes you write while this is on, except ones you mark "just for me".',
   trackers: 'Values you log while this is on, for trackers you haven\'t made "just for me".',
   land: 'Land sessions you save while this is on, with their notes, except ones you mark "just for me".',
-  land_ai: 'Lets your coach\'s AI staff use the facts of those sessions: exercises, minutes, ratings and soreness. Never the session\'s name or your notes. It means sending the facts to an AI company. Nothing uses them yet: a land training assistant for your coach is still to come. Turning this off deletes the staff\'s copy straight away, but can\'t take back advice already written from it.',
+  land_ai: 'Lets your coach\'s AI staff use the facts of those sessions: exercises, minutes, ratings and soreness. It covers your land goals and the exercises a land coach sets for you too. Never the session\'s name or your notes. They use them to advise your coach, and never contact you. It means sending the facts to an AI company. Turning this off deletes the staff\'s copy straight away, but can\'t take back advice already written from it.',
 }
 
 export function SwimmerSettings() {
@@ -495,6 +496,7 @@ export function SwimmerSettings() {
         })}
         {problem && <p className="text-sm text-red-400">{problem}</p>}
       </Card>
+      <LandCoachCard />
       <Card title="Notes, trackers and sharing: the guide">
         <NotesGuideText needsParent={needsParent} />
       </Card>
@@ -502,7 +504,7 @@ export function SwimmerSettings() {
         <div className="flex flex-col gap-2">
           <Link to="/me/notes" className="desk-btn w-full">My notes</Link>
           <Link to="/me/trackers" className="desk-btn w-full">My trackers</Link>
-          <Link to="/me/rules" className="desk-btn w-full">The rules</Link>
+          <Link to="/me/rules" className="desk-btn w-full">Terms of use</Link>
           {!preview && <button type="button" onClick={leave} className="desk-btn w-full">Sign out</button>}
         </div>
       </Card>

@@ -42,6 +42,12 @@ const STAFF = [
     flags: 'Two races too close together for a swimmer.',
   },
   {
+    name: 'Marcus', title: 'Land Training Adviser', role: 'land',
+    does: 'Gym, circuits, core and other land training, from the swimmers who choose to share it: how it sits beside their swimming and the galas, and how their strength work is moving. He advises you and the staff. He never contacts a swimmer or writes a gym programme.',
+    reads: 'Only the facts of land training shared with your AI staff (exercises, minutes, ratings, soreness, land goals, and what a land coach set), never a swimmer\'s notes. He says nothing when nobody shares, and keeps no workbook pages about swimmers, so when someone stops sharing their sessions are gone.',
+    flags: 'The same place sore again and again; land load well above a swimmer\'s usual week; heavy land work just before a gala or a hard swim.',
+  },
+  {
     name: 'Maggie', title: 'Records Officer', role: 'records',
     does: 'Reads your old session files (Excel, Word, PDF) into the app, keeps a glossary of your shorthand, and asks when she\'s unsure. Speaks only about data.',
     reads: 'The folders of old sessions you point her at.',
@@ -84,7 +90,7 @@ export default function HelpGuide() {
         <Link to="/settings" className="text-xs text-accent-400">‹ Settings</Link>
         <h1 className="text-xl font-bold tracking-tight">How the app works</h1>
         <p className="text-pool-400 text-sm leading-relaxed">
-          You coach. The app gives you a staff of seven specialists who read your plan, your sessions and your registers, keep notes,
+          You coach. The app gives you a staff of eight specialists who read your plan, your sessions and your registers, keep notes,
           and speak up when they have something useful. They suggest; you decide. Nothing they write changes your plan or your sessions.
         </p>
       </header>
@@ -129,8 +135,19 @@ export default function HelpGuide() {
           <p>Fiona's view of each swimmer, and Tom's race targets → Jess, when she writes</p>
           <p>Race results → Tom (checks his predictions) and Rhys (records them)</p>
           <p>Your old session files → Maggie → Jess's notes on your style</p>
+          <p>Land training a swimmer shares → Marcus, and a line of it to Fiona (load and recovery)</p>
           <p>Everyone's findings → Graham, for the next block</p>
         </div>
+      </Section>
+
+      <Section id="land-coaches" title="Land training and land coaches">
+        <p><b>On a swimmer&apos;s Training tab</b>, under their pool attendance, you see how much land training they do: sessions and time over the last four weeks, each week&apos;s sessions, and what kind. It counts only what they shared with you, and there&apos;s no percentage because land work isn&apos;t compulsory. If a land coach sets them work, it also shows how much of it they did.</p>
+        <p>A land coach is a real person who sets a swimmer&apos;s gym or land training: the club&apos;s own, or one the swimmer brings. Marcus is the AI adviser on your staff; he&apos;s separate and never talks to them.</p>
+        <p><b>Add the club&apos;s own</b> under Squad, <b>Sign-ins</b>. Swimmers can then ask for them in their own Settings, or make a link for someone of their own.</p>
+        <p><b>You accept each one</b> on the swimmer&apos;s Training tab. Nothing is seen before that. Check you know who they are, and that the club is happy with their qualifications and checks. You or the swimmer can stop it at any time, and it ends straight away.</p>
+        <p><b>They see</b> that swimmer&apos;s sessions, attendance, load, season plan, galas, goals and land training, so they can plan around the pool. They never see your notes, the staff&apos;s chat or other swimmers. An injury shows only if you tick it.</p>
+        <p><b>You see everything they set</b>, and <b>Pause</b> takes a session off the swimmer&apos;s list. There are no messages between anyone.</p>
+        <p><b>Terms of use:</b> swimmers and land coaches agree to them before they start. You agree to yours before you let a land coach in.</p>
       </Section>
 
       <Section id="builder" title="Writing a session with the staff">

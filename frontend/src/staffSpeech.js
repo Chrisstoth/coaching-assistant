@@ -21,6 +21,7 @@ const FALLBACK = {
   manager: { pitch: 1.2, rate: 1.0 },
   meets: { pitch: 1.05, rate: 1.1 },
   sessions: { pitch: 1.15, rate: 1.08 },
+  land: { pitch: 0.85, rate: 1.02 },
 }
 
 // A twentieth of a second of silence (8 kHz, 8-bit WAV), played from the unlocking tap.

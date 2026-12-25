@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  blankForm, clock, countSets, dropDraft, editForm, exerciseForm, formWords, galaWords, keepDraft, parseClock, readDraft, setAll,
-  setsWords, soreWords, startFrom, toBody, weekWords,
+  blankForm, clock, lengthWords, countSets, dropDraft, editForm, exerciseForm, formWords, fromSet, galaWords, keepDraft, parseClock,
+  progressWords, readDraft, setAll, setsWords, soreWords, startFrom, targetWords, toBody, weekWords,
 } from './landTraining.js'
 
 test('times read and write', () => {
@@ -87,4 +87,31 @@ test('a draft only opens for the sign-in that wrote it', () => {
   assert.equal(readDraft(null, storage), null)
   dropDraft(storage)
   assert.equal(readDraft('one', storage), null)
+})
+
+test('a set session goes into the form, with the weight left to them', () => {
+  const set = { id: 7, kind: 'gym', title: 'Leg day', minutes: 40, exercises: [{ name: 'Squat', measure: 'weight', sets: [{ reps: 8 }, { reps: 8 }] }] }
+  const form = fromSet(set, '2026-12-25')
+  assert.equal(formWords(form.exercises[0]), '2 sets of 8 reps')
+  const body = toBody(form)
+  assert.deepEqual([body.set_id, body.set_by, body.exercises[0].sets], [7, 'land_coach', [{ reps: '8' }, { reps: '8' }]])
+  assert.equal('set_id' in toBody(blankForm('2026-12-25')), false)
+})
+
+test('a session a land coach can see stays that way when changed', () => {
+  const s = { date: '2026-12-20', kind: 'gym', exercises: [], ratings: {}, soreness: [], shared: null, private: false }
+  assert.deepEqual([[], ['Alex']].map(seen_by => editForm({ ...s, seen_by }).private), [true, false])
+  assert.equal(editForm({ ...s, private: true, shared: 'earlier' }).private, true)
+})
+
+test('a goal and how close it is, in words', () => {
+  const target = { name: 'Squat', measure: 'weight', value: 80, reps: 5 }
+  assert.equal(targetWords(target), 'Squat: 80 kg × 5')
+  assert.equal(progressWords({ target, progress: { best: 60, percent: 75, reached: false } }), 'Best so far 60 kg, 75% of the target.')
+  assert.equal(progressWords({ target, progress: { best: null } }), 'Nothing logged towards it yet.')
+  assert.equal(progressWords({ target: null, progress: null }), '')
+})
+
+test('minutes read as people say them', () => {
+  assert.deepEqual([45, 60, 125, 200].map(lengthWords), ['45 min', '1 h', '2 h 05', '3 h 20'])
 })

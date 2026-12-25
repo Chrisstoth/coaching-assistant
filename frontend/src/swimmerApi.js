@@ -6,8 +6,6 @@ const INVITE_KEY = 'lanewatch_swimmer_invite'
 // The coach's read-only preview of one swimmer: this tab only, never kept on the phone.
 const PREVIEW_KEY = 'lanewatch_swimmer_preview'
 
-export const RULES_VERSION = 'pilot-1'
-
 export const isPreview = () => Boolean(sessionStorage.getItem(PREVIEW_KEY))
 export const startPreview = token => sessionStorage.setItem(PREVIEW_KEY, token)
 export const getSwimmerToken = () => sessionStorage.getItem(PREVIEW_KEY) || localStorage.getItem(TOKEN_KEY)
@@ -48,7 +46,8 @@ export const me = {
   status: () => request('GET', '/status'),
   brand: () => request('GET', '/brand'),
   brandFor: invite => request('POST', '/brand', { invite }),
-  acceptRules: () => request('POST', '/rules/accept', { version: RULES_VERSION }),
+  terms: () => request('GET', '/terms'),
+  acceptRules: version => request('POST', '/rules/accept', { version }),
   home: () => request('GET', '/home'),
   sessions: day => request('GET', `/sessions${day ? `?day=${day}` : ''}`),
   sessionList: before => request('GET', `/session-list${before ? `?before=${before}` : ''}`),
@@ -75,10 +74,16 @@ export const me = {
   addNote: note => request('POST', '/notes', note),
   deleteNote: id => request('DELETE', `/notes/${id}`),
   land: () => request('GET', '/land'),
+  landOverview: () => request('GET', '/land/overview'),
   landProgress: () => request('GET', '/land/progress'),
   addLand: session => request('POST', '/land', session),
   changeLand: (id, session) => request('PUT', `/land/${id}`, session),
   deleteLand: id => request('DELETE', `/land/${id}`),
+  skipLandSet: id => request('POST', `/land/sets/${id}/skip`),
+  landCoaches: () => request('GET', '/land-coaches'),
+  askLandCoach: who => request('POST', '/land-coaches', who),
+  stopLandCoach: linkId => request('POST', `/land-coaches/${linkId}/stop`),
+  newLandCoachLink: linkId => request('POST', `/land-coaches/${linkId}/new-link`),
   saveLandRoutine: (name, sessionId) => request('POST', '/land/routines', { name, session_id: sessionId }),
   deleteLandRoutine: id => request('DELETE', `/land/routines/${id}`),
   trackers: () => request('GET', '/trackers'),

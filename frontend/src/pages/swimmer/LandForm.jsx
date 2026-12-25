@@ -2,11 +2,11 @@
 // one phone screen: what's worth having every time is at the top, the rest is one line
 // each until it's tapped, and Save never scrolls away.
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getInvite, me } from '../../swimmerApi'
 import { dayLabel } from '../../swimmerView'
 import {
-  MAX_SETS, MEASURE_FIELDS, blankForm, blankSets, countSets, dropDraft, editForm, exerciseForm, formWords, isBlank,
+  MAX_SETS, MEASURE_FIELDS, blankForm, blankSets, countSets, dropDraft, editForm, exerciseForm, formWords, fromSet, isBlank,
   keepDraft, lastTime, newKey, readDraft, setAll, setsWords, soreWords, startFrom, toBody,
 } from '../../landTraining'
 import { LAND_RATINGS, ratingsText } from './ratings'
@@ -22,19 +22,25 @@ const Back = () => <Link to={HOME} className="inline-flex items-center px-1 text
 
 export function LandForm() {
   const { id } = useParams()
+  const [params] = useSearchParams()
   const { data, error } = useMine(() => me.land())
   if (!data) return <Loading error={error} />
   if (data.hidden) return <><Back /><Loading>A preview can&apos;t log land training.</Loading></>
   const session = id ? data.sessions.find(s => s.id === Number(id)) : null
   if (id && !session) return <><Back /><Loading error="That session isn't in your last 60." /></>
-  return <Form key={id || 'new'} data={data} session={session} />
+  const set = id ? null : data.sets.find(s => String(s.id) === String(params.get('set') || readDraft(getInvite())?.set_id))
+  return <Form key={id || 'new'} data={data} session={session} set={set} />
 }
 
-function Form({ data, session }) {
+function Form({ data, session, set }) {
   const navigate = useNavigate()
-  const { options, last_sets: last, routines, sessions, sharing } = data
-  const [draft] = useState(() => (session ? null : readDraft(getInvite())))
-  const [form, setForm] = useState(() => (session ? editForm(session) : draft || blankForm(today())))
+  const { options, last_sets: last, routines, sessions, sharing, land_coaches: landCoaches } = data
+  const [draft] = useState(() => {
+    const kept = session ? null : readDraft(getInvite())
+    return set && kept?.set_id !== set.id ? null : kept
+  })
+  const [form, setForm] = useState(() => (session ? editForm(session) : draft || (set ? fromSet(set, today()) : blankForm(today()))))
+  const goesTo = [sharing.land && 'your coach', ...landCoaches].filter(Boolean)
   const [touched, setTouched] = useState(Boolean(draft))
   const [open, setOpen] = useState(null)          // which part is open: one at a time
   const [editing, setEditing] = useState(null)    // which exercise is open
@@ -49,7 +55,7 @@ function Form({ data, session }) {
   const fillFrom = source => {
     if (touched && !window.confirm('Start again from this one? What you\'ve filled in goes.')) return
     setTouched(true)
-    setForm({ ...startFrom(source, last, form.date), part: form.part, private: form.private })
+    setForm({ ...startFrom(source, last, form.date), part: form.part, private: form.private, set_id: form.set_id })
     setEditing(null)
     setOpen('exercises')
   }
@@ -75,7 +81,7 @@ function Form({ data, session }) {
       if (!session) dropDraft()
       if (!saved.held_because?.length) { navigate(HOME, { replace: true }); return }
       setHeld(true)
-      setProblem(`Saved, but kept just for you because it has ${saved.held_because.join(', ')}. This version doesn't go to your coach.`)
+      setProblem(`Saved, but kept just for you because it has ${saved.held_because.join(', ')}. Nobody else sees this version.`)
     } catch (err) {
       setProblem(err instanceof TypeError ? 'No signal just now. What you\'ve typed is still here: try again in a bit.' : err.message)
     }
@@ -94,7 +100,10 @@ function Form({ data, session }) {
         {!session && touched && !held && <button type="button" onClick={clear} className="px-1 text-xs text-pool-400 underline">Clear it</button>}
       </div>
 
-      {!session && sources.length > 0 && (
+      {form.set_id && set && (
+        <p className="px-1 text-sm text-pool-200"><b className="text-pool-100">{set.title}</b>, set by {set.by}. Change anything you did differently.{set.note && <span className="block text-pool-300">{set.note}</span>}</p>
+      )}
+      {!session && !form.set_id && sources.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Start from">
           <span className="shrink-0 px-1 text-xs text-pool-400">Start from</span>
           {sources.map(([key, label, source]) => (
@@ -171,13 +180,13 @@ function Form({ data, session }) {
           ? <button type="button" onClick={() => navigate(HOME, { replace: true })} className="desk-btn w-full">OK</button>
           : (
             <div className="flex items-center gap-3">
-              {sharing.land && (
+              {goesTo.length > 0 && (
                 <label className="flex min-w-0 flex-1 items-center gap-2 px-1">
                   <input type="checkbox" checked={form.private} onChange={e => change({ private: e.target.checked })} className="w-5 h-5 shrink-0" />
                   <span className="min-w-0 leading-tight">
                     <span className="block text-sm font-semibold text-pool-100">Just for me</span>
                     <span className="block text-[11px] text-pool-400">
-                      {form.private ? 'Not shared' : sharing.land_ai ? 'Goes to your coach, facts to their AI' : 'Goes to your coach'}
+                      {form.private ? 'Not shared' : `Goes to ${goesTo.join(' and ')}${sharing.land_ai ? ', facts to your coach\'s AI' : ''}`}
                     </span>
                   </span>
                 </label>
@@ -191,7 +200,7 @@ function Form({ data, session }) {
 }
 
 /** One line until it's tapped, showing what's in it. */
-function Fold({ title, summary, open, onToggle, children }) {
+export function Fold({ title, summary, open, onToggle, children }) {
   return (
     <div className="border-t border-pool-700 first:border-t-0">
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full min-h-[44px] items-center justify-between gap-3 text-left">
@@ -242,7 +251,7 @@ function Soreness({ rows, areas, shared, onChange }) {
 }
 
 /** One exercise: a line saying what's in it and, when open, one row for all its sets. */
-function Exercise({ exercise: e, last, options, open, onToggle, onChange, onRemove }) {
+export function Exercise({ exercise: e, last, options, open, onToggle, onChange, onRemove }) {
   const known = name => lastTime(last, name) || options.presets.find(p => p.name.toLowerCase() === name.trim().toLowerCase())
   const [asking, setAsking] = useState(!known(e.name))      // how it's measured: only asked when we can't tell
   const before = lastTime(last, e.name, e.measure)
@@ -288,6 +297,7 @@ function Exercise({ exercise: e, last, options, open, onToggle, onChange, onRemo
           Last time: {setsWords(before)} · <span className="font-semibold text-accent-400 underline">use these</span>
         </button>
       )}
+      {before && !blank && e.measure === 'weight' && e.sets.every(s => !s.kg) && <p className="text-xs text-pool-400">Last time: {setsWords(before)}</p>}
       {e.each ? e.sets.map((s, i) => (
         <div key={i} className="flex items-end gap-2">
           <span className="w-9 shrink-0 pb-3 text-xs text-pool-400">Set {i + 1}</span>

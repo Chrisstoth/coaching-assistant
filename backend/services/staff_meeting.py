@@ -38,7 +38,7 @@ from backend.services import staff_tools
 from backend.services.staff_room import (
     ROLE_ORDER, ROSTER, Subject, _ask, _budget, _specialist_system, _specialist_user, _store,
     COACH_NUMBERS, addressed_roles, briefing, clean_contribution, find_mentioned_swimmers, naive_time, new_swimmer_lines,
-    note_line, open_questions, role_context, strip_ids, thread_notes,
+    note_line, nothing_to_go_on, open_questions, role_context, strip_ids, thread_notes,
 )
 
 DESK = "desk"
@@ -87,6 +87,7 @@ Pick by what the coach means, not by the words used:
 - attendance, who is away, groups, the swimmer as a person, welfare, school: manager
 - the season, blocks, weeks, peaks, tapers: planner
 - writing, changing, moving, copying or readying a session: sessions
+- training out of the pool - gym, strength, circuits, core, mobility - and soreness from it: land
 The conversation so far was led by: {last}. Keep them if the coach is carrying on the same
 subject; change when the subject has moved.
 
@@ -389,6 +390,8 @@ ROLE_HINTS = {
                  "holds the whole session to date and nothing is lost if the talk turns. Then read the new "
                  "part back in a sentence and ask what's next."),
     "planner": "show sessions for the weeks ahead; calculate for any sums.",
+    "land": ("get_land_training for what a swimmer (or the squad) shares; get_sessions for the swims around it. "
+             "If nothing is shared, say so in a sentence and answer the general question if there is one."),
 }
 
 
@@ -676,6 +679,8 @@ class Turn:
             return "Ask one of your colleagues by role key."
         if self.consulted:
             return "You have already brought someone in this time; answer with what you have."
+        if target in nothing_to_go_on(self.db, self.subject):
+            return f"{ROSTER[target].name} has nothing to go on here: no land training is shared. Answer without it."
         self.consulted = True
         asker = ROSTER[self.role].label if self.role in ROSTER else "The front desk"
         raw = _ask(

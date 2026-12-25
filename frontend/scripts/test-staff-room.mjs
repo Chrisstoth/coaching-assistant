@@ -54,7 +54,7 @@ assert.match(topic, /- Build$/m)
 assert.equal(draftTopic(null), '')
 
 // --- identity is never colour alone ----------------------------------------
-assert.deepEqual(STAFF_ORDER, ['physiologist', 'analyst', 'planner', 'manager', 'meets', 'sessions'])
+assert.deepEqual(STAFF_ORDER, ['physiologist', 'analyst', 'planner', 'manager', 'meets', 'sessions', 'land'])
 for (const role of STAFF_ORDER) {
   assert.ok(STAFF_STYLES[role].title && STAFF_STYLES[role].initials, `${role} needs a title and initials.`)
 }

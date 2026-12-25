@@ -61,7 +61,7 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
         <p className="text-sm text-pool-200">
           {a.status === 'locked' ? 'Locked after too many wrong PINs. Make a new link to unlock.'
             : !a.pin_set ? `Link made ${when(a.created_at)}, not opened yet.`
-              : `Signed in${a.last_seen ? `, last seen ${when(a.last_seen)}` : ''}${a.rules_accepted_at ? '' : ' · rules not accepted yet'}.`}
+              : `Signed in${a.last_seen ? `, last seen ${when(a.last_seen)}` : ''}${a.rules_accepted_at ? '' : ' · terms not accepted yet'}.`}
         </p>
       ) : (
         <p className="text-sm text-pool-400">
@@ -93,9 +93,9 @@ export default function SwimmerAccessCard({ swimmerId, firstName }) {
 
       <SharingPart swimmerId={swimmerId} firstName={firstName} state={state} onChange={load} onError={setError} />
 
-      {state.own_goals.length > 0 && (
+      {state.own_goals.some(g => g.status !== 'suggested') && (
         <p className="text-xs text-pool-400 pt-2 border-t border-pool-700">
-          {firstName}&apos;s own goals ({state.own_goals.length}) sit under yours on the Training and Racing tabs, read only.
+          {firstName}&apos;s own goals ({state.own_goals.filter(g => g.status !== 'suggested').length}) sit under yours on the Training and Racing tabs, read only.
         </p>
       )}
     </section>
@@ -116,7 +116,7 @@ function SharingPart({ swimmerId, firstName, state, onChange, onError }) {
 
   const flip = async (kind, on) => {
     const ask = kind === 'land_ai' ? (on
-      ? `Let your AI staff use the facts from ${firstName}'s land training? They never get the notes. Nothing uses it yet: the land training agent is still to come.`
+      ? `Let your AI staff use the facts from ${firstName}'s land training? They never get the notes. Marcus (land training) and Fiona use it to advise you, and the facts go to an AI company.`
       : `Stop your AI staff using ${firstName}'s land training? Their copy is deleted now. You keep what was shared with you.`) : on
       ? `Accept ${firstName}'s ${nameOf(kind)}? You're agreeing to read what they share. You can't reply in the app: talk at a session.`
       : `Stop ${firstName}'s ${nameOf(kind)} sharing? Nothing new comes through, and they'd have to turn it on again.`

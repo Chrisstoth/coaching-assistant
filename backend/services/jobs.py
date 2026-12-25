@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend import models
 
-OWNERS = ("coach", "physiologist", "analyst", "planner", "manager", "meets", "sessions")
+OWNERS = ("coach", "physiologist", "analyst", "planner", "manager", "meets", "sessions", "land")
 
 
 class JobError(ValueError):

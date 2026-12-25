@@ -64,6 +64,8 @@ export function TrainingGoals() {
         <>
           <GoalsBoard goals={data.own_goals.filter(g => (g.kind || 'training') === 'training')} kind="training"
             title="My training goals" onChanged={reload} placeholder="e.g. 5 kicks off every wall in main sets" />
+          <GoalsBoard goals={data.own_goals.filter(g => g.kind === 'land')} kind="land"
+            title="My land goals" onChanged={reload} placeholder="e.g. 10 pull-ups in a row" />
           <CoachGoals goals={data.coach_goals.filter(g => g.kind !== 'racing')} />
         </>
       ) : <Loading error={error} />}

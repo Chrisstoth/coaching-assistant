@@ -28,9 +28,10 @@ export function parseClock(text) {
   return t.split(':').reduce((total, part) => total * 60 + Number(part), 0)
 }
 
-/** One set in words: "60 kg × 5", "12 reps", "45 s", "5,000 m in 25:00", "48 cm". */
+/** One set in words: "60 kg × 5", "12 reps", "45 s", "5,000 m in 25:00", "48 cm". A land
+ * coach can leave the weight to the swimmer, so a set of 5 with none reads "5 reps". */
 export function setWords(measure, set) {
-  if (measure === 'weight') return `${set.kg} kg × ${set.reps}`
+  if (measure === 'weight') return set.kg == null || set.kg === '' ? `${set.reps} reps` : `${set.kg} kg × ${set.reps}`
   if (measure === 'reps') return `${set.reps} reps`
   if (measure === 'hold') return `${set.seconds} s`
   if (measure === 'height') return `${set.cm} cm`
@@ -47,6 +48,12 @@ export function setsWords(exercise) {
     else runs.push({ words, count: 1 })
   }
   return runs.map(r => (r.count > 1 ? `${r.count} sets of ${r.words}` : r.words)).join(' · ')
+}
+
+/** Minutes as people say them: "45 min", "2 h", "3 h 20". */
+export function lengthWords(minutes) {
+  const h = Math.floor(minutes / 60), m = minutes % 60
+  return h ? `${h} h${m ? ` ${String(m).padStart(2, '0')}` : ''}` : `${m} min`
 }
 
 let nextKey = 1
@@ -90,7 +97,7 @@ export function countSets(sets, change) {
 /** What's in an exercise so far, for its closed line: "3 sets of 60 kg × 5". */
 export function formWords(e) {
   const timed = e.measure === 'distance'
-  const needed = MEASURE_FIELDS[e.measure].map(([key]) => key).filter(key => !(timed && key === 'seconds'))
+  const needed = [{ weight: 'reps', distance: 'metres' }[e.measure] || MEASURE_FIELDS[e.measure][0][0]]
   const full = e.sets.filter(s => needed.every(key => String(s[key] ?? '').trim()))
   if (!full.length) return 'no numbers yet'
   return setsWords({ measure: e.measure, sets: timed ? full.map(s => ({ ...s, seconds: parseClock(s.seconds) })) : full })
@@ -123,6 +130,30 @@ export function startFrom(source, lastSets, today) {
   }
 }
 
+/** A session their land coach set, ready to log: what was asked for, to change to what they did. */
+export function fromSet(set, today) {
+  return {
+    ...blankForm(today), kind: set.kind, title: set.title || '', minutes: set.minutes ? String(set.minutes) : '',
+    set_by: 'land_coach', set_id: set.id, exercises: (set.exercises || []).map(exerciseForm),
+  }
+}
+
+// ---- a goal tied to an exercise
+const BEST = { weight: 'kg', reps: 'reps', hold: 'seconds', distance: 'metres', height: 'cm' }
+export const targetUnit = measure => ({ kg: 'kg', reps: 'reps', seconds: 'seconds', metres: 'metres', cm: 'cm' }[BEST[measure]])
+
+/** "Pull-ups: 10 reps", "Squat: 80 kg × 5". */
+export const targetWords = t => `${t.name}: ${setWords(t.measure, { [BEST[t.measure]]: t.value, ...(t.measure === 'weight' ? { reps: t.reps || 1 } : {}) })}`
+
+/** What the log says about it: "Best so far 5 reps, 50% of the way". */
+export function progressWords(goal) {
+  const p = goal.progress
+  if (!goal.target || !p) return ''
+  if (p.best == null) return 'Nothing logged towards it yet.'
+  const best = goal.target.measure === 'weight' ? `${p.best} kg` : setWords(goal.target.measure, { [BEST[goal.target.measure]]: p.best })
+  return p.reached ? `Reached: ${best}.` : `Best so far ${best}, ${p.percent}% of the target.`
+}
+
 /** A saved session back in the form, to change it. */
 export function editForm(session) {
   return {
@@ -130,7 +161,8 @@ export function editForm(session) {
     minutes: session.minutes ? String(session.minutes) : '', set_by: session.set_by,
     exercises: session.exercises.map(exerciseForm), ratings: { ...session.ratings },
     soreness: session.soreness.map(s => ({ ...s, key: newKey() })), notes: session.notes || '',
-    private: !session.shared,      // one the coach hasn't got stays theirs unless they say otherwise
+    // One nobody else has stays theirs unless they say otherwise
+    private: session.private || (!session.shared && !session.seen_by?.length),
   }
 }
 
@@ -138,6 +170,7 @@ export function editForm(session) {
 export function toBody(form) {
   return {
     date: form.date, part: form.part, kind: form.kind, title: form.title, set_by: form.set_by, notes: form.notes, private: Boolean(form.private),
+    ...(form.set_id ? { set_id: form.set_id } : {}),
     minutes: String(form.minutes).trim() || null,
     ratings: Object.fromEntries(Object.entries(form.ratings).filter(([, v]) => v != null)),
     soreness: form.soreness.map(({ area, side, level }) => ({ area, side: side || null, level })),

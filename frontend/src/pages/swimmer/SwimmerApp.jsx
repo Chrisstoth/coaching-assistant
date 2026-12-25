@@ -4,7 +4,8 @@
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getInvite, getSwimmerToken, isPreview, me, setInvite, signIn, signOut, startPreview } from '../../swimmerApi'
-import { Card, useMine } from './ui'
+import { Card, Loading, PageHead, useMine } from './ui'
+import Terms, { AgreeToTerms } from '../../components/Terms'
 import { ClubBrandProvider, ClubMark, useClubBrand } from './ClubBrand'
 import SwimmerHome from './SwimmerHome'
 import SwimmerSessions from './SwimmerSessions'
@@ -138,55 +139,17 @@ function Centre({ children }) {
   )
 }
 
-export function Rules() {
+function Rules() {
   const navigate = useNavigate()
-  const { data } = useMine(() => me.status())
-  const [ticked, setTicked] = useState(false)
-  const [error, setError] = useState('')
-  const accepted = data?.rules_accepted
-  const accept = () => me.acceptRules().then(() => navigate('/me', { replace: true })).catch(err => setError(err.message))
-
+  const { data, error } = useMine(() => me.terms())
+  if (!data) return <main className="px-4 py-6"><Loading error={error} /></main>
   return (
     <main className="px-4 py-6 space-y-4">
-      <header className="px-1">
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-pool-400">Before you start</p>
-        <h1 className="text-2xl font-extrabold text-pool-100">How this works</h1>
-      </header>
-      <Card title="What it's for">
-        <p className="text-sm text-pool-200 leading-relaxed">Your own training: your sessions, your load, your times, your season plan and your goals. Read-only, apart from your own goals, notes and land training, and which sessions you usually come to.</p>
-      </Card>
-      <Card title="Talk face to face">
-        <p className="text-sm text-pool-200 leading-relaxed">There are no messages here, either way. Your coach can&apos;t contact you through the app and you can&apos;t contact them. Anything you want to talk about, bring to a session.</p>
-      </Card>
-      <Card title="Who sees what">
-        <ul className="text-sm text-pool-200 leading-relaxed list-disc pl-5 space-y-1">
-          <li>Your coach&apos;s goals for you: you can see them, not change them.</li>
-          <li>Your own goals, ratings and updates: your coach can read them but can&apos;t change them or reply.</li>
-          <li>Your notes, trackers and land training: only you, unless you turn on sharing in Settings.</li>
-          <li>Anything that reads like a message (contact details, links, &quot;message me&quot;) is held back and never reaches your coach.</li>
-        </ul>
-      </Card>
-      <Card title="Please don't">
-        <ul className="text-sm text-pool-200 leading-relaxed list-disc pl-5 space-y-1">
-          <li>Share your link or your PIN.</li>
-          <li>Use the app to try to contact anyone.</li>
-          <li>Post screenshots of training data.</li>
-        </ul>
-      </Card>
-      <Card title="Worried about something?">
-        <p className="text-sm text-pool-200 leading-relaxed">Talk to the club&apos;s welfare officer (their details are on the club noticeboard and website). If you need someone now, Samaritans are free on 116 123, any time.</p>
-      </Card>
-      {!accepted && (
-        <div className="space-y-3 px-1">
-          <label className="flex items-start gap-3 text-sm text-pool-200">
-            <input type="checkbox" checked={ticked} onChange={e => setTicked(e.target.checked)} className="mt-1 w-5 h-5" />
-            I&apos;ve read this and I&apos;ll stick to it.
-          </label>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <button type="button" disabled={!ticked} onClick={accept} className="desk-btn desk-btn--primary w-full">Continue</button>
-        </div>
-      )}
-      {accepted && <button type="button" onClick={() => navigate(-1)} className="desk-btn w-full">Back</button>}
+      <PageHead kicker={data.accepted ? 'Settings' : 'Before you start'} title="Terms of use" />
+      <Terms sections={data.sections} />
+      {data.accepted
+        ? <button type="button" onClick={() => navigate(-1)} className="desk-btn w-full">Back</button>
+        : <AgreeToTerms onAgree={() => me.acceptRules(data.version).then(() => navigate('/me', { replace: true }))} />}
     </main>
   )
 }

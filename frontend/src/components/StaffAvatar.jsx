@@ -3,7 +3,8 @@ import { staffStyle } from '../staffRoom'
 // A small portrait for each member of the staff, so the coach knows who is
 // speaking at a glance. Each sits on the specialist's own colour and has one
 // thing that is theirs: the physiologist's stethoscope, the analyst's glasses,
-// the planner's beard, the meet manager's cap, the session writer's whistle.
+// the planner's beard, the meet manager's cap, the session writer's whistle,
+// the land training adviser's towel.
 // Anyone without a portrait (the coach, a decision) gets their initials.
 
 const SKIN = {
@@ -86,6 +87,16 @@ const PORTRAITS = {
       <path d="M20 27 C19 14 45 14 44 27 C41 20 36 18.5 32 18.5 C27 18.5 22 21 20 27 Z" fill="#b45309" />
       <path d="M26 45 L32 54 L38 45" stroke="#f59e0b" strokeWidth="1.5" fill="none" />
       <rect x="29.5" y="53" width="6" height="3.6" rx="1.6" fill="#cbd5e1" stroke="#475569" strokeWidth="0.8" />
+    </>
+  ),
+  // Very short hair, goatee, towel round the neck.
+  land: () => (
+    <>
+      <Face skin={SKIN.brown} shirt="#44403c" />
+      <path d="M20.3 26 C20 14.5 44 14.5 43.7 26 C41 19.5 37 18.5 32 18.5 C27 18.5 23 19.5 20.3 26 Z" fill="#1c1917" />
+      <path d="M28.5 36.5 Q32 41 35.5 36.5 Q32 38.4 28.5 36.5 Z" fill="#1c1917" />
+      <path d="M23 45 C25 50 27 55 26.5 64 L20.5 64 C20.5 56 20 50 19.5 47.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.8" />
+      <path d="M41 45 C39 50 37 55 37.5 64 L43.5 64 C43.5 56 44 50 44.5 47.5 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="0.8" />
     </>
   ),
   // Neat side parting, collar.

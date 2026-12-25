@@ -54,6 +54,8 @@ VOICES = {
                            "like someone with a clipboard and a timetable." + _PACE),
     "sessions": Voice("shimmer", "An enthusiastic poolside session writer with an Australian accent. Lively "
                                  "and practical, sounds like she is standing on deck." + _PACE),
+    "land": Voice("verse", "A relaxed, down-to-earth strength coach with a Birmingham accent. Practical and "
+                           "encouraging, never shouty." + _PACE),
 }
 DEFAULT_SPEAKER = "interviewer"
 

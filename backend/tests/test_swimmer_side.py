@@ -705,9 +705,11 @@ class NothingCoachSideReadsTheSwimmerSide(unittest.TestCase):
     """The coach's staff (the AI workers) never read what swimmers write."""
 
     ALLOWED = {"models.py", "routers/me.py", "routers/me_notes.py", "routers/me_land.py", "routers/swimmer_access.py",
-               "services/swimmer_side.py", "services/swimmer_notes.py", "services/swimmer_land.py"}
+               "services/swimmer_side.py", "services/swimmer_notes.py", "services/swimmer_land.py",
+               "routers/land_coach.py", "routers/land_coaches.py", "services/land_coaches.py", "services/terms.py"}
     NAMES = re.compile(r"\b(SwimmerAccess|SwimmerRulesAcceptance|SwimmerOwnGoal|SwimmerGoalUpdate|BorderLog|"
                        r"SwimmerGuideSeen|SwimmerSharing|SwimmerSharingEvent|SwimmerNote|SwimmerTracker|SwimmerTrackerValue|SwimmerMeetPlan|SwimmerLandSession|SwimmerLandRoutine|"
+                       r"LandCoach|LandCoachLink|LandSetSession|land_coach_links|land_set_sessions|"
                        r"swimmer_own_goals|swimmer_goal_updates|border_log|swimmer_access|swimmer_guides_seen|"
                        r"swimmer_sharing|swimmer_sharing_events|swimmer_notes|swimmer_trackers|swimmer_tracker_values|swimmer_meet_plans|swimmer_land_sessions|swimmer_land_routines)\b")
 

@@ -9,22 +9,25 @@ import { getInvite, getSwimmerToken, me } from '../../swimmerApi'
 const ClubBrandContext = createContext({})
 export const useClubBrand = () => useContext(ClubBrandContext)
 
-export function ClubBrandProvider({ children }) {
+const SWIMMER = { brand: me.brand, brandFor: me.brandFor, token: getSwimmerToken, invite: getInvite }
+
+/** `from`: whose sign-in asks for it (the land coach side brings its own). */
+export function ClubBrandProvider({ children, from = SWIMMER }) {
   const [club, setClub] = useState({})
   useLocation()                          // signing in or out is a move to another page: look again then
-  const token = getSwimmerToken(), invite = getInvite()
+  const token = from.token(), invite = from.invite()
   useEffect(() => {
     if (!token && !invite) return undefined
     let live = true
     // Signed out, the link itself says which club's sign-in page this is
-    const ask = token ? me.brand() : me.brandFor(invite)
+    const ask = token ? from.brand() : from.brandFor(invite)
     ask.then(value => {
       if (!live) return
       setClub(value)
       applyClubTheme(value.club_colour)
     }).catch(() => {})                   // no answer: the colour kept from last time stays on
     return () => { live = false }
-  }, [token, invite])
+  }, [token, invite, from])
   return <ClubBrandContext.Provider value={club}>{children}</ClubBrandContext.Provider>
 }
 

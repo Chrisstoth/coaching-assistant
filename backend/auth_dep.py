@@ -22,7 +22,7 @@ def verify_token(authorization: str = Header(None)):
     """The coach side. A token with no role is a coach's from before roles existed."""
     claims = _decode(authorization)
     if claims.get("role", "coach") != "coach":
-        raise HTTPException(status_code=403, detail="This sign-in is for the swimmer side only")
+        raise HTTPException(status_code=403, detail="This sign-in isn't for the coach side")
 
 
 def swimmer_token(swimmer_id: int, access_id: int) -> str:
@@ -42,6 +42,24 @@ def preview_token(swimmer_id: int) -> str:
         SECRET,
         algorithm="HS256",
     )
+
+
+def land_coach_token(land_coach_id: int, invite_hash: str) -> str:
+    """Tied to the link it was signed in with, so a new link signs the old one out."""
+    now = int(time.time())
+    return jwt.encode(
+        {"role": "land_coach", "land_coach_id": land_coach_id, "link": invite_hash[:16], "iat": now, "exp": now + SWIMMER_TOKEN_TTL},
+        SECRET,
+        algorithm="HS256",
+    )
+
+
+def land_coach_claims(authorization: str = Header(None)) -> dict:
+    """The land coach side. Nobody else's token gets in; the row is checked by the caller."""
+    claims = _decode(authorization)
+    if claims.get("role") != "land_coach" or not claims.get("land_coach_id"):
+        raise HTTPException(status_code=401, detail="Sign in with your land coach link")
+    return claims
 
 
 def swimmer_claims(authorization: str = Header(None)) -> dict:

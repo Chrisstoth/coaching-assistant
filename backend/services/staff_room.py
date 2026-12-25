@@ -164,6 +164,24 @@ ROSTER = {
         aliases=("session writer", "session planner", "sessions writer"),
         name="Jess",
     ),
+    "land": StaffRole(
+        key="land",
+        title="Land Training Adviser",
+        remit="What swimmers do out of the pool - gym, circuits, core, mobility, runs - from the land sessions "
+              "they have chosen to share: how it sits beside their swimming and the galas coming up, how "
+              "their strength work is moving, and any soreness it brings. You advise the coach and the staff "
+              "only. You never contact a swimmer and never write a gym programme for one. Where a physio, a "
+              "gym coach or a school set the work, their plan stands: say what the coach could raise with "
+              "them. Never diagnose; soreness that lasts or rates 4 or 5 is for a physio. Never suggest "
+              "one-rep-max tests or estimates, body weight or diet, or comparing swimmers with each other.",
+        watch_for="land load well above a swimmer's usual week, heavy or jumping work the day before a hard "
+                  "swim or in the last days before a gala that matters, the same place sore again and again "
+                  "(shoulders above all), low energy in the pool after land work, land work building at the same "
+                  "time as swim load, strength moving well enough to be worth knowing. One session proves "
+                  "nothing. Ask the physiologist when the swim load is the other half of it.",
+        aliases=("land training adviser", "land adviser", "land training", "strength and conditioning"),
+        name="Marcus",
+    ),
 }
 
 # Who each specialist usually turns to. Suggested, not enforced.
@@ -174,9 +192,10 @@ USUAL_COLLEAGUES = {
     "manager": ("physiologist", "meets"),
     "meets": ("analyst", "manager"),
     "sessions": ("planner", "physiologist"),
+    "land": ("physiologist", "planner"),
 }
 
-ROLE_ORDER = ["physiologist", "analyst", "planner", "manager", "meets", "sessions"]
+ROLE_ORDER = ["physiologist", "analyst", "planner", "manager", "meets", "sessions", "land"]
 
 # Meetings about a draft the Session Writer produced: it does not review itself.
 SELF_AUTHORED = {"session_draft": "sessions"}
@@ -645,6 +664,22 @@ def _default_squad(db: DBSession) -> Optional[str]:
     return rows[0][0] if len(rows) == 1 else None
 
 
+def _active_squad(db: DBSession, subject: Subject) -> list:
+    q = db.query(models.Swimmer).filter(models.Swimmer.active.is_(True))
+    squad = _subject_squad(db, subject)
+    return (q.filter(models.Swimmer.squad == squad) if squad else q).all()
+
+
+def nothing_to_go_on(db: DBSession, subject: Optional[Subject] = None) -> set:
+    """Staff with no data for this, so they aren't brought in unasked: the land training
+    adviser, when nobody in question has shared any land training lately."""
+    from backend.services import land_training
+    ids = None
+    if subject is not None:
+        ids = list(subject.swimmer_ids or []) or [a.id for a in _attendees(db, subject)] or None
+    return set() if land_training.has_shared(db, ids) else {"land"}
+
+
 def role_context(role: str, db: DBSession, subject: Subject) -> str:
     """The slice of real data this specialist looks at."""
     from backend.services import claude_service as cs
@@ -654,7 +689,10 @@ def role_context(role: str, db: DBSession, subject: Subject) -> str:
     sections = []
 
     if role == "physiologist":
-        from backend.services import training_load
+        from backend.services import land_training, training_load
+        # Land work is load too. First, because it is short and must not be cut off.
+        who = [s.id for s in swimmers or attendees or _active_squad(db, subject)]
+        sections.append(_clip(_safe(lambda: land_training.staff_block(land_training.summary(db, who))), 1800))
         profiles = []
         try:
             profiles = training_load.load_profiles(db, swimmers)
@@ -759,6 +797,12 @@ def role_context(role: str, db: DBSession, subject: Subject) -> str:
         hint = {"date": subject.session_date.isoformat(), "squad": subject.squad} if subject.session_date else None
         sections.append(_clip(_safe(cs.build_session_writing_context, db, hint), 3000))
 
+    elif role == "land":
+        from backend.services import land_training
+        sections.append(_safe(land_training.adviser_context, db, swimmers, attendees,
+                              _active_squad(db, subject)) or land_training.NOTHING)
+        sections.append("MEETS AHEAD:\n" + _clip(_safe(cs.build_meets_context, db, 4), 900))
+
     # Anyone who can act on swimmers needs to be able to name them.
     if attendees and role in ("physiologist", "analyst", "planner", "manager"):
         sections.append("EXPECTED (id: name): " + "; ".join(f"{a.id}: {a.name}" for a in attendees[:40]))
@@ -779,7 +823,7 @@ def role_context(role: str, db: DBSession, subject: Subject) -> str:
     direction = _safe(workbooks.job_direction_block, db, role)
     # The coach's season plan for the week (the Season Planner), for the staff who plan around it.
     plan = ""
-    if role in ("planner", "physiologist", "sessions", "manager"):
+    if role in ("planner", "physiologist", "sessions", "manager", "land"):
         from backend.services import season_planner
         on = subject.session_date or subject.week_start or date.today()
         plan = _safe(season_planner.staff_lines, db, subject.squad or _default_squad(db), on)
@@ -848,10 +892,11 @@ Return JSON only, with each focus in fifteen words or fewer:
 {{"speakers": [{{"role": "physiologist", "focus": "what specifically they should look at"}}]}}"""
 
 
-def choose_speakers(topic: str, trigger: str, brief: str, recent: list) -> list:
-    """The chair picks who speaks. Returns [(role, focus)]."""
+def choose_speakers(topic: str, trigger: str, brief: str, recent: list, without: Optional[set] = None) -> list:
+    """The chair picks who speaks, never anyone in ``without``. Returns [(role, focus)]."""
+    without = without or set()
     author = SELF_AUTHORED.get(trigger)
-    roster = "\n".join(f"- {key}: {ROSTER[key].remit}" for key in ROLE_ORDER if key != author)
+    roster = "\n".join(f"- {key}: {ROSTER[key].remit}" for key in ROLE_ORDER if key != author and key not in without)
     system = _CHAIR_SYSTEM.format(roster=roster, max_speakers=MAX_SPEAKERS)
     already = "\n".join(f"- {n.role}: {n.message[:160]}" for n in recent) or "(nothing yet)"
     user = (f"WHAT HAPPENED ({trigger}):\n{topic}\n\nBRIEFING:\n{brief}\n\n"
@@ -868,7 +913,7 @@ def choose_speakers(topic: str, trigger: str, brief: str, recent: list) -> list:
         if not isinstance(item, dict):
             continue
         role = str(item.get("role", "")).strip().lower()
-        if role in ROSTER and role != author and role not in [r for r, _ in chosen]:
+        if role in ROSTER and role != author and role not in without and role not in [r for r, _ in chosen]:
             chosen.append((role, str(item.get("focus") or "")[:300]))
     return chosen[:MAX_SPEAKERS]
 
@@ -1288,7 +1333,8 @@ def convene(
     if forced:
         speakers = [(role, "The coach asked you directly.") for role in forced[:MAX_SPEAKERS + 1]]
     else:
-        speakers = choose_speakers(topic, trigger, brief, _recent_notes(db, subject, thread_id))
+        speakers = choose_speakers(topic, trigger, brief, _recent_notes(db, subject, thread_id),
+                                   nothing_to_go_on(db, subject))
     left_out = set(exclude or [])
     speakers = [(role, focus) for role, focus in speakers if role not in left_out]
     if not speakers:
@@ -1343,7 +1389,7 @@ def convene(
 
     # A colleague who has already spoken has put their view on the table;
     # asking them again repeats it and doubles the wait.
-    if consult and consult[1][0] in {n.role for n in notes}:
+    if consult and consult[1][0] in {n.role for n in notes} | nothing_to_go_on(db, subject):
         consult = None
 
     # One colleague consultation per meeting: the physiologist asking the

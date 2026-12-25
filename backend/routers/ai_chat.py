@@ -1184,7 +1184,7 @@ def _staff_meeting_reply(db: DBSession, *, text: str, thread_id, recent: list, t
     model = FAST_MODEL if route.tier == "fast" and lead == staff_meeting.DESK else MODEL
     effort = PLANNING_EFFORT if lead in ("planner", "sessions") and model == MODEL else None
     # With staff ticked, whoever answers may suggest one more: once per question.
-    can_suggest = [k for k in staff_meeting.ROLE_ORDER if k not in picked] \
+    can_suggest = [k for k in staff_meeting.ROLE_ORDER if k not in picked and k not in staff_meeting.nothing_to_go_on(db)] \
         if picked and not staff_meeting.suggested_since_asked(recent) else []
     lead_tail = list(system_tail)
     if also:
@@ -1305,7 +1305,8 @@ def join_conversation(body: dict = Body(...), db: DBSession = Depends(get_db)):
     short = staff_meeting.second_opinion(
         db, role=role[0], thread_id=thread_id, rows=recent, system_stable=system_stable,
         system_tail=system_tail, invited=role[0] in suggested, spoken=spoken,
-        can_suggest=[] if suggested else [k for k in staff_meeting.ROLE_ORDER if k not in picked])
+        can_suggest=[] if suggested else [k for k in staff_meeting.ROLE_ORDER if k not in picked
+                                             and k not in staff_meeting.nothing_to_go_on(db)])
     if short["choice"] != "full":
         reply_row = models.CoachAIMessage(role="assistant", message=short["reply"], thread_id=thread_id,
                                           speaker=role[0], depth=short["choice"],

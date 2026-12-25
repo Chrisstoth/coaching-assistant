@@ -3,6 +3,7 @@ import { api } from '../api'
 import { setsWords, soreWords } from '../landTraining'
 import { LAND_RATINGS, ratingsText } from '../pages/swimmer/ratings'
 import { dayLabel } from '../swimmerView'
+import LandStats from './LandStats'
 
 const DAY = 24 * 60 * 60 * 1000
 const within = (date, days) => Date.now() - new Date(`${date}T00:00:00`).getTime() < days * DAY
@@ -41,6 +42,7 @@ export default function SharedLandTraining({ swimmerId, firstName }) {
         <span className="text-[11px] text-pool-400">{data.active ? `Shared by ${firstName} · read only` : 'Sharing is off · what you already had'}</span>
       </div>
       {!data.sessions.length && <p className="text-sm text-pool-400">Nothing shared yet. Sessions {firstName} logs from now on show here.</p>}
+      <LandStats stats={data.overview} />
       {week.length > 0 && (
         <p className="text-sm text-pool-200">
           Last 7 days: {week.length} session{week.length === 1 ? '' : 's'} · {total('minutes')} min · land load {total('load')}

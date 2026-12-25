@@ -1990,11 +1990,15 @@ class SwimmerOwnGoal(Base):
     label = Column(String, nullable=False)
     detail = Column(Text, nullable=True)
     by_when = Column(String, nullable=True)                       # "Winter Open", "March", a date in words
-    status = Column(String, nullable=False, default="active")     # active / achieved / dropped
+    status = Column(String, nullable=False, default="active")     # suggested (by a land coach) / active / achieved / dropped
     held = Column(Boolean, nullable=False, default=False)         # failed the message check: the coach doesn't see it
-    # training / racing / meet (a gala the swimmer is aiming at: meet_id says which)
+    # training / racing / meet (a gala the swimmer is aiming at: meet_id says which) / land
     kind = Column(String, nullable=True, default="training")
     meet_id = Column(Integer, ForeignKey("meets.id", ondelete="SET NULL"), nullable=True)
+    # A land goal tied to an exercise, so the log shows how close they are:
+    # {"name": "Pull-ups", "measure": "reps", "value": 10} ("reps" too, for a weight)
+    target = Column(JSON(none_as_null=True), nullable=True)
+    suggested_by = Column(Integer, nullable=True)                 # the land coach who suggested it
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     closed_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -2190,3 +2194,80 @@ class SwimmerLandRoutine(Base):
     set_by = Column(String, nullable=True)
     exercises = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LandPlanShared(Base):
+    """What's coming up in a swimmer's land training, for the coach's AI staff: the
+    facts of the sessions set for them and their land goals. Kept only while the
+    swimmer lets the staff use their land training, like LandTrainingShared."""
+    __tablename__ = "land_plan_shared"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False)                         # set / goal
+    facts = Column(JSON, nullable=False)
+
+
+class LandCoach(Base):
+    """Someone who sets land training: the club's own, or one a swimmer brought. One
+    sign-in (an invite link, kept as a hash, and their PIN), and it opens nothing by
+    itself: they see a swimmer only through an agreed LandCoachLink."""
+    __tablename__ = "land_coaches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False)                         # club / personal
+    invite_hash = Column(String, nullable=False, unique=True, index=True)
+    pin_hash = Column(String, nullable=True)
+    failed_pins = Column(Integer, nullable=False, default=0)
+    status = Column(String, nullable=False, default="active")     # active / locked / revoked
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_seen = Column(DateTime(timezone=True), nullable=True)
+
+
+class LandCoachLink(Base):
+    """One swimmer letting one land coach see their training. On only when the swimmer,
+    a parent (under 18s) and the coach have all agreed. Anyone stopping it clears it."""
+    __tablename__ = "land_coach_links"
+    __table_args__ = (UniqueConstraint("land_coach_id", "swimmer_id", name="uq_land_coach_swimmer"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    land_coach_id = Column(Integer, ForeignKey("land_coaches.id", ondelete="CASCADE"), nullable=False, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    swimmer_at = Column(DateTime(timezone=True), nullable=True)
+    parent_at = Column(DateTime(timezone=True), nullable=True)
+    coach_at = Column(DateTime(timezone=True), nullable=True)
+    shown_note_ids = Column(JSON(none_as_null=True), nullable=True)   # right-now notes the coach chose to show them
+
+
+class LandSetSession(Base):
+    """A land session a land coach set for a swimmer, to do and log against."""
+    __tablename__ = "land_set_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    land_coach_id = Column(Integer, ForeignKey("land_coaches.id", ondelete="CASCADE"), nullable=False, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    date = Column(Date, nullable=True)                            # the day it's meant for, if any
+    title = Column(String, nullable=False)
+    kind = Column(String, nullable=False)
+    minutes = Column(Integer, nullable=True)
+    exercises = Column(JSON, nullable=False, default=list)        # as SwimmerLandSession's
+    note = Column(Text, nullable=True)                            # how to do it: training words only
+    status = Column(String, nullable=False, default="open")       # open / done / skipped
+    paused = Column(Boolean, nullable=False, default=False)       # by the swimmer's coach: hidden from the swimmer
+    done_session_id = Column(Integer, nullable=True)              # what the swimmer logged for it
+    done_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TermsAcceptance(Base):
+    """Who agreed to which version of the terms (services/terms.py), and when. A
+    swimmer's own is in SwimmerRulesAcceptance, with their sign-in."""
+    __tablename__ = "terms_acceptances"
+    __table_args__ = (UniqueConstraint("who", "ref_id", "version", name="uq_terms_acceptance"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    who = Column(String, nullable=False)                          # land_coach / coach
+    ref_id = Column(Integer, nullable=False, default=0)
+    version = Column(String, nullable=False)
+    accepted_at = Column(DateTime(timezone=True), server_default=func.now())

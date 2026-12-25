@@ -12,7 +12,7 @@ from backend.routers import swimmers, sessions, times, meets, ai, periodization,
 from backend.services.meet_links import link_swims_to_meets_on_startup
 from backend.services.relays import move_relays_out_on_startup
 from backend.services.event_normalizer import recanonicalise_events_on_startup
-from backend.routers import auth, benchmarks, season, skills, dashboard, cohorts, planning_agent, qualification_standards, session_presentation, coach_checkins, ai_operations, session_debriefs, staff, lanewatch, swimmer_plans, groups, session_workshops, coach_guidance, session_builder, workbooks, history_import, season_planner, setup, target_sets, current_notes, goals, session_moves, jobs, me, me_notes, me_land, swimmer_access, club_organiser
+from backend.routers import auth, benchmarks, season, skills, dashboard, cohorts, planning_agent, qualification_standards, session_presentation, coach_checkins, ai_operations, session_debriefs, staff, lanewatch, swimmer_plans, groups, session_workshops, coach_guidance, session_builder, workbooks, history_import, season_planner, setup, target_sets, current_notes, goals, session_moves, jobs, me, me_notes, me_land, land_coach, land_coaches, swimmer_access, club_organiser
 from backend.services.ai_operations import recover_interrupted_operations, run_operation_worker
 from backend.auth_dep import verify_token
 
@@ -51,6 +51,10 @@ def _migrate_swimmer_goals():
             conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN kind VARCHAR DEFAULT 'training'"))
         if "meet_id" not in cols:
             conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN meet_id INTEGER"))
+        if "target" not in cols:
+            conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN target JSON"))
+        if "suggested_by" not in cols:
+            conn.execute(text("ALTER TABLE swimmer_own_goals ADD COLUMN suggested_by INTEGER"))
         conn.commit()
     if "swimmer_notes" in insp.get_table_names():
         note_cols = {c["name"] for c in insp.get_columns("swimmer_notes")}
@@ -416,6 +420,8 @@ app.include_router(club_organiser.router, prefix="/club-organiser", tags=["Club 
 app.include_router(me.router, prefix="/me", tags=["Swimmer side"])
 app.include_router(me_notes.router, prefix="/me", tags=["Swimmer side"])
 app.include_router(me_land.router, prefix="/me", tags=["Swimmer side"])
+app.include_router(land_coaches.router, prefix="/land-coaches", tags=["Land coaches"], dependencies=_auth)
+app.include_router(land_coach.router, prefix="/land-coach", tags=["Land coach side"])
 
 
 @app.get("/health")

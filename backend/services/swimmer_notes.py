@@ -134,6 +134,10 @@ def set_sharing(db: DBSession, swimmer: models.Swimmer, kind: str, who: str, on:
             db.query(models.LandTrainingShared).filter(
                 models.LandTrainingShared.swimmer_id == swimmer.id).delete(synchronize_session=False)
     db.add(models.SwimmerSharingEvent(swimmer_id=swimmer.id, kind=kind, who=who, action="on" if on else "off"))
+    if kind in ("land", "land_ai"):                 # goals and set sessions come and go with it
+        from backend.services import swimmer_land
+        db.flush()
+        swimmer_land.sync_plan(db, swimmer)
     db.commit()
     return sharing_state(db, swimmer)
 
