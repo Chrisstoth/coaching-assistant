@@ -161,6 +161,13 @@ export default function HelpGuide() {
         <p><b>Who swims each group</b>: tap the swimmer count on a group (or the button at the top) and tap a group for each swimmer, or fill a group from one of the plan's training groups. If the register is already taken, this is who swam what, and saving moves each swimmer who came into their group on the register too. <b>For…</b> at the very top is who the whole session is for: the squad, one training group, a camp, or swimmers you pick (one or several, e.g. the few who still wanted a session when the pool shut). Picked swimmers make it an <b>extra session</b>: they're marked in on its register straight away, and missing it never counts against anyone's attendance.</p>
       </Section>
 
+      <Section id="import-register" title="Importing a register from Club Organiser">
+        <p>If the register was already taken on Club Organiser, open the past session and tap <b>Import register</b> (it&apos;s on the register too). It reads who is ticked there and marks the same swimmers in and out here. Groups, notes and how they went are left alone.</p>
+        <p>It lists everyone it changed. Check it, then <b>save</b> as usual, or tap <b>Undo the import</b>. If nobody is ticked there, nothing changes.</p>
+        <p>It needs your login connected, and the session and swimmers paired. Anyone not paired is left as they were and named, so you can check them.</p>
+        <Link to="/settings/club-organiser" className="text-xs text-accent-400">Club Organiser settings ›</Link>
+      </Section>
+
       <Section id="moving" title="Moving a plan to another session">
         <p><b>Written sessions</b> (on the Plan page) lists every session you've written. If a plan is on the wrong session, tap <b>Edit</b> and pick the date and session it should be on. Move as many as you like at once.</p>
         <p>Changing the date or time inside a plan doesn't move it to another timetable session. Plans whose date or time doesn't fit the session they're on are pointed out, and the app can pick the right one for you.</p>

@@ -908,6 +908,8 @@ export const api = {
   getClubOrganiserSends: () => request('GET', '/club-organiser/sends'),
   getClubOrganiserSend: (sessionId) => request('GET', `/club-organiser/sends/${sessionId}`),
   retryClubOrganiserSend: (sessionId) => request('POST', `/club-organiser/sends/${sessionId}/retry`, {}),
+  // Who is ticked there for a past session. Reads only; the register page fills itself in from it.
+  readClubOrganiserRegister: (sessionId) => slowRequest('POST', `/club-organiser/register/${sessionId}/read`, {}),
   getClubOrganiserLinks: () => request('GET', '/club-organiser/links'),
   readClubOrganiserRoster: (body) => slowRequest('POST', '/club-organiser/roster', body),
   saveClubOrganiserLinks: (links) => request('POST', '/club-organiser/links', { links }),

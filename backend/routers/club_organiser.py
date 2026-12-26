@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend import models
 from backend.services import (
-    ai_operations, club_organiser, club_organiser_connection, club_organiser_links, club_organiser_send,
-    club_organiser_slots, club_organiser_ticks,
+    ai_operations, club_organiser, club_organiser_connection, club_organiser_import, club_organiser_links,
+    club_organiser_send, club_organiser_slots, club_organiser_ticks,
 )
 from backend.services.club_organiser_links import LinkError
 
@@ -228,3 +228,15 @@ def retry_send(session_id: int, db: Session = Depends(get_db)):
     if result is None:
         raise HTTPException(404, "That session was not found, or no Club Organiser login is stored.")
     return result
+
+
+@router.post("/register/{session_id}/read")
+def read_register(session_id: int, db: Session = Depends(get_db)):
+    """Who is ticked on Club Organiser for a session that has happened. Changes nothing, here or there."""
+    session = db.query(models.Session).filter(models.Session.id == session_id).first()
+    if not session:
+        raise HTTPException(404, "Session not found.")
+    try:
+        return club_organiser_import.read_register(db, session)
+    except club_organiser_import.ImportProblem as exc:
+        raise HTTPException(exc.status, str(exc))

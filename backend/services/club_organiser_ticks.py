@@ -93,7 +93,7 @@ class Site:
         return found
 
     def open_sheet(self, session_no: str) -> dict:
-        """One session's sheet, every page: {token, boxes: {id: {ticked, args}}, title, pages}."""
+        """One session's sheet, every page: {token, boxes: {id: {ticked, args}}, people: {id: name}, title, pages}."""
         reply = self._guard("attendance sheet", self._send(
             "POST", co.SHEET_PATH,
             files={k: (None, v) for k, v in {"section_no": self.section_no, "session_no": session_no,
@@ -104,17 +104,18 @@ class Site:
             raise StepFailed("the sheet had no swimmers: " + co.describe_sheet(reply.text, reply),
                              "The attendance sheet opened but no tick boxes were found on it. The line under "
                              "'Read the sheet' says what the page held.")
-        boxes = dict(page["boxes"])
+        boxes, people = dict(page["boxes"]), dict(page["people"])
         pages = 1
         for n in [p for p in page["pages"] if p != 1][:co.MAX_SHEET_PAGES]:
             extra = co.parse_sheet(self._guard("attendance sheet", self._send(
                 "GET", co.SHEET_PATH, params={"page": str(n)},
                 headers={"Referer": self.base_url + co.SHEET_PATH})).text)
             boxes.update(extra["boxes"])
+            people.update(extra["people"])
             pages += 1
         if not page["token"]:
             raise StepFailed("the sheet had no security token", "The sheet did not show the token a tick needs.")
-        return {"token": page["token"], "boxes": boxes, "title": page["title"], "pages": pages,
+        return {"token": page["token"], "boxes": boxes, "people": people, "title": page["title"], "pages": pages,
                 "session_no": session_no}
 
     def tick(self, sheet: dict, user_id: str) -> bool:

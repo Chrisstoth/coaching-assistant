@@ -6,6 +6,8 @@ import RegisterSavedOverlay from '../components/RegisterSavedOverlay'
 import RegisterTalk from '../components/RegisterTalk'
 import { applyRegisterTalk, buildVocabulary, namesPrompt, resolveHeard } from '../registerTalk'
 import HelpLink from '../components/HelpLink'
+import { applyClubOrganiser, importWords } from '../clubOrganiserImport'
+import { sessionEnded } from '../sessionProximity'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 
 // Names the spoken register has been taught, kept on the phone for when there's no signal.
@@ -403,6 +405,50 @@ export default function Register() {
     startTalk(result.heard.length || result.bulk.length ? said : '')
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The register was already taken on Club Organiser: fill this one in from it.
+  // Nothing is saved until the coach saves, and Undo puts back what was here.
+  const [clubConnected, setClubConnected] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [imported, setImported] = useState(null)   // { lines, before, wasDirty } or { error }
+  useEffect(() => {
+    api.getClubOrganiserConnection().then(c => setClubConnected(Boolean(c.connected))).catch(() => {})
+  }, [])
+  const latest = useRef(null)      // reading takes a few seconds, and the coach may tap meanwhile
+  latest.current = { entries, groupCount, draftDirty }
+  const importRegister = async () => {
+    setImporting(true)
+    setImported(null)
+    try {
+      const read = await api.readClubOrganiserRegister(id)
+      const now = latest.current
+      const result = applyClubOrganiser(now.entries, read, now.groupCount)
+      setImported({ lines: importWords(result), before: result.nobody ? null : now.entries, wasDirty: now.draftDirty })
+      if (!result.nobody) {
+        setSubmitted(null)
+        setPrefilled(false)
+        setDraftDirty(true)
+        setEntries(result.entries)
+      }
+    } catch (err) {
+      setImported({ error: err.message })
+    } finally {
+      setImporting(false)
+    }
+  }
+  const undoImport = () => {
+    setEntries(imported.before)
+    if (!imported.wasDirty) { setDraftDirty(false); localStorage.removeItem(draftKey) }
+    setImported(null)
+  }
+  // Asked for from the session page: read it straight away, once. Not over a register
+  // half filled in here (a reload, say): then the button is there to press.
+  const importAsked = useRef(Boolean(location.state?.importRegister))
+  useEffect(() => {
+    if (!loaded || !importAsked.current) return
+    importAsked.current = false
+    if (!draftDirty) importRegister()
+  }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Was the session swum as written? The staff learn from what was actually swum.
   const [asSwum, setAsSwum] = useState(null)
   useEffect(() => { if (session) setAsSwum(session.as_swum || null) }, [session?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -459,6 +505,7 @@ export default function Register() {
         }))
       )
       localStorage.removeItem(draftKey)
+      setImported(null)
       setDraftDirty(false)
       setDraftRevision(null)
       setGroupCountPending(false)
@@ -678,6 +725,23 @@ export default function Register() {
         />
       )}
 
+      {((clubConnected && sessionEnded(session)) || importing || imported) && !talking && (
+        <div className="mx-3 mt-3 rounded-lg bg-pool-800 border border-pool-700 px-3 py-2.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-pool-300">{importing ? 'Reading Club Organiser…' : 'Already taken on Club Organiser?'}</p>
+            <button type="button" onClick={importRegister} disabled={importing || submitting}
+              className="shrink-0 rounded-lg bg-pool-700 px-3 py-2 text-xs font-semibold text-pool-100 disabled:opacity-50">
+              {imported?.lines ? 'Import again' : 'Import register'}
+            </button>
+          </div>
+          <div role="status" className="space-y-1">
+            {imported?.lines?.map((line, i) => <p key={line} className={`text-xs ${i ? 'text-pool-300' : 'font-semibold text-pool-100'}`}>{line}</p>)}
+            {imported?.error && <p className="text-xs text-red-300">{imported.error}</p>}
+          </div>
+          {imported?.before && <button type="button" onClick={undoImport} className="py-1 text-xs font-semibold text-accent-400">Undo the import</button>}
+        </div>
+      )}
+
       {prefilled && !talking && (
         <p className="mx-3 mt-3 rounded-lg bg-teal-900/30 border border-teal-700/40 px-3 py-2 text-xs text-teal-200">
           Everyone expected is marked in. Tap anyone who isn't here, and anyone else who came.
@@ -861,14 +925,14 @@ export default function Register() {
         <div className="flex gap-2">
           <button
             onClick={() => submit(true, false)}
-            disabled={submitting || !groupCount}
+            disabled={submitting || importing || !groupCount}
             className="flex-1 bg-pool-700 rounded-xl py-3 text-sm font-semibold disabled:opacity-40"
           >
             {submitting ? 'Saving…' : session.status === 'completed' ? 'Update attendance' : 'Save attendance'}
           </button>
           <button
             onClick={() => submit(true, true)}
-            disabled={submitting || !groupCount}
+            disabled={submitting || importing || !groupCount}
             className="flex-1 bg-accent-600 text-on-accent rounded-xl py-3 text-sm font-semibold disabled:opacity-40"
           >
             {!groupCount ? 'Choose session groups first' : submitting ? 'Saving…' : session.status === 'completed' ? 'Reassess observations' : 'Finish + assess'}

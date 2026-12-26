@@ -226,6 +226,7 @@ function Hub({ id }) {
   const [plan, setPlan] = useState(null)
   const [register, setRegister] = useState([])
   const [watch, setWatch] = useState([])
+  const [clubConnected, setClubConnected] = useState(false)   // a Club Organiser login is stored
   const [loadState, setLoadState] = useState('loading')   // loading | waking | failed | missing | ready
   const [attempt, setAttempt] = useState(0)
   const [noteCount, setNoteCount] = useState(0)
@@ -243,12 +244,14 @@ function Hub({ id }) {
         if (!live) return
         setSession(detail)
         setLoadState('ready')
-        const [payload, rows, notes] = await Promise.all([
+        const [payload, rows, notes, club] = await Promise.all([
           api.getBuilderSession(id).catch(() => null),
           api.getRegister(id).catch(() => []),
           api.getCoachingNotes().catch(() => []),
+          api.getClubOrganiserConnection().catch(() => null),
         ])
         if (!live) return
+        setClubConnected(Boolean(club?.connected))
         setPlan(payload)
         setRegister(rows || [])
         setWatch((notes || []).filter(n => n.date_from <= detail.date && n.date_to >= detail.date))
@@ -386,6 +389,17 @@ function Hub({ id }) {
             </span>
             <span className="text-xl text-pool-500" aria-hidden="true">›</span>
           </Link>
+
+          {clubConnected && ended && !taken && (
+            <Link to={`/sessions/${id}/register`} state={{ from: 'session', importRegister: true }}
+              className="flex items-center justify-between rounded-2xl border border-pool-700 bg-pool-800 px-4 py-3.5 active:opacity-80">
+              <span>
+                <span className="block text-sm font-semibold text-pool-100">Import register</span>
+                <span className="block text-xs mt-0.5 text-pool-400">Already taken on Club Organiser? Fill it in from there.</span>
+              </span>
+              <span className="text-xl text-pool-500" aria-hidden="true">›</span>
+            </Link>
+          )}
 
           <TakenByOther sessionId={id} session={session}
             onChange={res => setSession(s => ({ ...s, taken_by_other: res.taken_by_other, taken_by: res.taken_by }))} />
