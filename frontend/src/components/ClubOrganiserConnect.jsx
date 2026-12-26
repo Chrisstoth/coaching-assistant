@@ -1,30 +1,13 @@
 import { useState } from 'react'
 import { api } from '../api'
+import ClubOrganiserSignIn from './ClubOrganiserSignIn'
 
 // Keep the coach's Club Organiser login on the server, so saving a register here can send it
 // to Club Organiser too. The password is checked with a real sign-in before it is kept, is
 // stored encrypted, and is never sent back to this screen.
 export default function ClubOrganiserConnect({ connection, onChanged }) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const input = 'w-full rounded-lg border border-pool-700 bg-pool-900/30 text-pool-100 text-sm px-3 py-2.5'
-
-  const connect = async (event) => {
-    event.preventDefault()
-    if (busy || !username.trim() || !password) return
-    setBusy(true)
-    setError('')
-    try {
-      await api.connectClubOrganiser({ username: username.trim(), password })
-      setPassword('')
-      await onChanged()
-    } catch (e) {
-      setError(e.message)
-    }
-    setBusy(false)
-  }
 
   const disconnect = async () => {
     if (!window.confirm('Forget your Club Organiser login? Registers will stop being sent there until you connect again.')) return
@@ -67,29 +50,14 @@ export default function ClubOrganiserConnect({ connection, onChanged }) {
         )}
 
         {(!connected || refused) && (
-          <form onSubmit={connect} className="space-y-3">
+          <>
             {refused && (
               <p className="text-sm text-red-300 leading-relaxed">
                 Club Organiser refused the saved login, so nothing is being sent. If you changed your password there, enter the new one here.
               </p>
             )}
-            <label className="block">
-              <span className="text-xs text-pool-400">Club Organiser username</span>
-              <input className={input} value={username} onChange={e => setUsername(e.target.value)}
-                autoComplete="off" autoCapitalize="off" spellCheck="false" />
-            </label>
-            <label className="block">
-              <span className="text-xs text-pool-400">Password</span>
-              <input className={input} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off" />
-            </label>
-            <button type="submit" disabled={busy || !username.trim() || !password}
-              className="w-full rounded-lg bg-accent-600 hover:bg-accent-500 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2.5">
-              {busy ? 'Signing in to check…' : 'Check it works and keep it'}
-            </button>
-            <p className="text-xs text-pool-500 leading-relaxed">
-              It signs in once to check the login is right, and keeps it only if that works. Stored encrypted; disconnect any time.
-            </p>
-          </form>
+            <ClubOrganiserSignIn onDone={onChanged} />
+          </>
         )}
         {error && <p className="text-sm text-red-300">{error}</p>}
       </div>

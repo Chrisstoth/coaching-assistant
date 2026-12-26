@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, whenAwake } from '../api'
 import VoiceInput from '../components/VoiceInput'
 import RegisterSavedOverlay from '../components/RegisterSavedOverlay'
 import RegisterTalk from '../components/RegisterTalk'
 import { applyRegisterTalk, buildVocabulary, namesPrompt, resolveHeard } from '../registerTalk'
-import HelpLink from '../components/HelpLink'
+import ClubOrganiserSignIn from '../components/ClubOrganiserSignIn'
 import { applyClubOrganiser, importWords } from '../clubOrganiserImport'
 import { sessionEnded } from '../sessionProximity'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
@@ -406,20 +406,17 @@ export default function Register() {
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The register was already taken on Club Organiser: fill this one in from it.
-  // Nothing is saved until the coach saves, and Undo puts back what was here.
-  const [clubConnected, setClubConnected] = useState(false)
+  // Nothing is saved until the coach saves, and Undo puts back what was here. The button is
+  // on every past session: if there's no login, it asks for one here and then carries on.
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState(null)   // { lines, before, wasDirty } or { error }
-  useEffect(() => {
-    api.getClubOrganiserConnection().then(c => setClubConnected(Boolean(c.connected))).catch(() => {})
-  }, [])
   const latest = useRef(null)      // reading takes a few seconds, and the coach may tap meanwhile
   latest.current = { entries, groupCount, draftDirty }
   const importRegister = async () => {
     setImporting(true)
     setImported(null)
     try {
-      const read = await api.readClubOrganiserRegister(id)
+      const read = await whenAwake(() => api.readClubOrganiserRegister(id), { attempts: 2 })
       const now = latest.current
       const result = applyClubOrganiser(now.entries, read, now.groupCount)
       setImported({ lines: importWords(result), before: result.nobody ? null : now.entries, wasDirty: now.draftDirty })
@@ -430,7 +427,7 @@ export default function Register() {
         setEntries(result.entries)
       }
     } catch (err) {
-      setImported({ error: err.message })
+      setImported({ error: err.message, signIn: err.status === 428 })
     } finally {
       setImporting(false)
     }
@@ -634,7 +631,6 @@ export default function Register() {
               Talk
             </button>
           )}
-          <HelpLink topic="loop" label="Why the register matters" />
         </div>
       </div>
 
@@ -725,7 +721,7 @@ export default function Register() {
         />
       )}
 
-      {((clubConnected && sessionEnded(session)) || importing || imported) && !talking && (
+      {(sessionEnded(session) || importing || imported) && !talking && (
         <div className="mx-3 mt-3 rounded-lg bg-pool-800 border border-pool-700 px-3 py-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-pool-300">{importing ? 'Reading Club Organiser…' : 'Already taken on Club Organiser?'}</p>
@@ -736,8 +732,18 @@ export default function Register() {
           </div>
           <div role="status" className="space-y-1">
             {imported?.lines?.map((line, i) => <p key={line} className={`text-xs ${i ? 'text-pool-300' : 'font-semibold text-pool-100'}`}>{line}</p>)}
-            {imported?.error && <p className="text-xs text-red-300">{imported.error}</p>}
+            {imported?.error && !imported.signIn && (
+              <p className="text-xs text-red-300">{imported.error}{' '}
+                <Link to="/settings/club-organiser" className="underline">Club Organiser settings</Link>
+              </p>
+            )}
           </div>
+          {imported?.signIn && (
+            <div className="space-y-3 border-t border-pool-700 pt-2.5">
+              <p className="text-sm font-semibold text-pool-100" role="alert">{imported.error}</p>
+              <ClubOrganiserSignIn label="Sign in and import" onDone={importRegister} />
+            </div>
+          )}
           {imported?.before && <button type="button" onClick={undoImport} className="py-1 text-xs font-semibold text-accent-400">Undo the import</button>}
         </div>
       )}

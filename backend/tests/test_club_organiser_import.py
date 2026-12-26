@@ -51,7 +51,7 @@ class ImportTests(unittest.TestCase):
 
     def test_a_refused_password_is_never_tried_again(self):
         self.fake.flags["reject_login"] = True
-        self.assertIn("Reconnect", str(self.problem()))
+        self.assertEqual(self.problem().status, importer.NEEDS_SIGN_IN)
         self.assertEqual(connection.status(self.db)["status"], "refused")
         seen = self.fake.requests_seen
         self.problem()
@@ -71,7 +71,8 @@ class ImportTests(unittest.TestCase):
         self.assertIn("paired", str(self.problem()))
         self.db.rollback()
         connection.disconnect(self.db)
-        self.assertIn("Connect", str(self.problem()))
+        problem = self.problem()
+        self.assertEqual((problem.status, "not signed in" in str(problem)), (importer.NEEDS_SIGN_IN, True))
         self.assertEqual(self.fake.requests_seen, seen)
 
     def test_a_day_club_organiser_does_not_list(self):

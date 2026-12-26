@@ -164,7 +164,7 @@ export default function HelpGuide() {
       <Section id="import-register" title="Importing a register from Club Organiser">
         <p>If the register was already taken on Club Organiser, open the past session and tap <b>Import register</b> (it&apos;s on the register too). It reads who is ticked there and marks the same swimmers in and out here. Groups, notes and how they went are left alone.</p>
         <p>It lists everyone it changed. Check it, then <b>save</b> as usual, or tap <b>Undo the import</b>. If nobody is ticked there, nothing changes.</p>
-        <p>It needs your login connected, and the session and swimmers paired. Anyone not paired is left as they were and named, so you can check them.</p>
+        <p>If you&apos;re not signed in to Club Organiser, it asks for your login and then carries on. You only do that once. The session and swimmers need to be paired. Anyone not paired is left as they were and named, so you can check them.</p>
         <Link to="/settings/club-organiser" className="text-xs text-accent-400">Club Organiser settings ›</Link>
       </Section>
 

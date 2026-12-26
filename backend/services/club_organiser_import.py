@@ -22,6 +22,7 @@ from backend.services.club_organiser import StepFailed
 from backend.services.club_organiser_send import UNSENT_NOTE
 from backend.services.club_organiser_ticks import Site
 
+NEEDS_SIGN_IN = 428       # the register asks for the login there and then. Never 401: that signs the coach out of the app
 SENDING_FOR = timedelta(minutes=5)      # a send still "going" after this has stalled
 
 
@@ -46,9 +47,9 @@ def read_register(db: DBSession, session: models.Session, *, site_factory: Calla
                   today: Optional[date] = None) -> dict:
     creds = connection.credentials(db)
     if not creds:
-        raise ImportProblem("Connect your Club Organiser login in Settings first.")
+        raise ImportProblem("You're not signed in to Club Organiser yet. Sign in and the import carries on.", NEEDS_SIGN_IN)
     if creds["status"] == "refused":
-        raise ImportProblem("Club Organiser refused the saved sign-in. Reconnect it in Settings.")
+        raise ImportProblem("Club Organiser refused the saved login. Sign in again and the import carries on.", NEEDS_SIGN_IN)
     if session.date > (today or co._today()):
         raise ImportProblem("That session hasn't happened yet, so there is no register to import.")
     slot = (db.query(models.ClubOrganiserSlot).filter(
@@ -71,7 +72,7 @@ def read_register(db: DBSession, session: models.Session, *, site_factory: Calla
     except StepFailed as exc:
         if exc.kind in ("credentials", "verification"):
             connection.mark_refused(db)         # never try the password again until reconnected
-            raise ImportProblem(exc.diagnosis + " Reconnect in Settings.")
+            raise ImportProblem("Club Organiser refused the saved login. Sign in again and the import carries on.", NEEDS_SIGN_IN)
         raise ImportProblem(exc.diagnosis, 502)
     finally:
         site.close()
