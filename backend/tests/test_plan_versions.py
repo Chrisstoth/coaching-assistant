@@ -93,7 +93,7 @@ class PlanVersionTests(unittest.TestCase):
         self.assertIn("version for those who did Mon PM and Tue PM", lines)
         self.assertIn("(nobody this time)", lines)
 
-    def test_the_builder_opens_the_session_already_split(self):
+    def test_the_session_opens_with_no_groups_and_offers_them_split_into_versions(self):
         http = TestClient(app)
         with http:
             token = http.post("/auth/login", json={"password": "test-password"}).json()["token"]
@@ -101,13 +101,14 @@ class PlanVersionTests(unittest.TestCase):
             out = http.post("/session-builder/sessions", json={"date": WED.isoformat(), "pool_slot_id": self.slots[2]}, headers=h)
             self.assertEqual(out.status_code, 201, out.text)
             body = out.json()
-            groups = (body.get("session") or body.get("builder") or body)["groups"]
+            self.assertEqual((body.get("session") or body.get("builder") or body)["groups"], [], "none added for the coach")
+            offered = http.get(f"/session-builder/plan-groups?on={WED.isoformat()}&squad=Silver 1&session_id={body['id']}", headers=h).json()
+            groups = offered
             self.assertEqual([(g["name"], g["swimmer_ids"]) for g in groups],
                              [("Regionals", [self.ali]), ("Regionals · did Mon PM and Tue PM", [self.sam])])
             actual = http.get(f"/season-planner/Silver 1/actuals?date_from={MON}&date_to={WED}", headers=h).json()
             self.assertEqual(actual["usual"][f"app{self.ali}"], sorted([self.slots[0], self.slots[2]]))
             self.assertEqual([s["slot"] for s in actual["sessions"]], [self.slots[2]], "the session just written")
-
 
     def test_versions_set_once_on_the_timetable_and_groups_that_copy_another(self):
         with SessionLocal() as db:

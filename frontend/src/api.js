@@ -366,6 +366,7 @@ export const api = {
   newBuilderSession: (data) => request('POST', '/session-builder/sessions', data),
   getBuilderSession: (id) => request('GET', `/session-builder/sessions/${id}`),
   saveBuilderSession: (id, session, audience) => request('PUT', `/session-builder/sessions/${id}`, audience === undefined ? { session } : { session, audience }),
+  getBuilderLastWeek: (id, pick) => request('GET', `/session-builder/sessions/${id}/last-week${pick ? `?pick=${pick}` : ''}`),
   copyBuilderSessionToNextWeek: (id) => request('POST', `/session-builder/sessions/${id}/copy-next-week`),
   // Written sessions, and moving a plan to another session
   getWrittenSessions: (range = {}) => {
@@ -378,7 +379,7 @@ export const api = {
   getBuilderSwimmers: (id) => request('GET', `/session-builder/sessions/${id}/swimmers`),
   saveBuilderGroupSwimmers: (id, session) => request('PUT', `/session-builder/sessions/${id}/group-swimmers`, { session }),
   setBuilderAudience: (id, audience) => request('PUT', `/session-builder/sessions/${id}/audience`, audience),
-  getPlanGroups: (on, squad) => request('GET', `/session-builder/plan-groups?on=${on}${squad ? `&squad=${encodeURIComponent(squad)}` : ''}`),
+  getPlanGroups: (on, squad, sessionId) => request('GET', `/session-builder/plan-groups?on=${on}${squad ? `&squad=${encodeURIComponent(squad)}` : ''}${sessionId ? `&session_id=${sessionId}` : ''}`),
   getBuilderSettings: () => request('GET', '/session-builder/settings'),
   reviewBuilderSession: (id, session) => request('POST', `/session-builder/sessions/${id}/review`, { session }),
   getBuilderComments: (id) => request('GET', `/session-builder/sessions/${id}/comments`),

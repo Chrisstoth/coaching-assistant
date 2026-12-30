@@ -73,7 +73,11 @@ let done = {};
 const poolScroll = new Map();   // group → where its sets sat on screen when the coach left it
 const doneStore = () => 'sb.pool.done.' + (cur.id || 'new');
 // by the group's name: an older session's groups get new ids each time it opens
-const doneKey = id => (curGroup ? groupName(S(), curGroup) : '') + '|' + id;
+// ctxGroup: the group a split-screen pane is drawing or being tapped for (null: the one chosen above)
+let ctxGroup = null, poolSplit = false, splitPick = ['', '']
+try { poolSplit = globalThis.localStorage.getItem('sb.poolSplit') === '1' } catch (e) { /* fine */ }
+const paneScroll = new Map()    // group → how far down its pane was, in split screen
+const doneKey = id => { const g = ctxGroup != null ? ctxGroup : curGroup; return (g ? groupName(S(), g) : '') + '|' + id };
 function loadDone(){ try { done = JSON.parse(globalThis.localStorage.getItem(doneStore()) || '{}') || {}; } catch (e) { done = {}; } }
 function saveDone(){ try { globalThis.localStorage.setItem(doneStore(), JSON.stringify(done)); } catch (e) { /* private window: ticks last until the page closes */ } }
 const sel = new Set();
@@ -385,6 +389,29 @@ function renderMeta(){
   renderGroupsEdit();
   $('#m-effsys').value = EFF_SYS; $('#scaleChart').innerHTML = scaleChartHTML();
   updateBarTitle();
+  // Once the details are filled in they only take room: open them while there is something to fill.
+  if (detailsOpen === null) {
+    let saved = null; try { saved = localStorage.getItem('sb.detailsOpen') } catch { /* fine */ }
+    detailsOpen = saved === '1' ? true : saved === '0' ? false : !(s.venue || s.coach)
+  }
+  setDetailsOpen(detailsOpen)
+}
+// The session's details (date, pool, coach, scale…) fold away to one line; the aims and the PDF notes stay.
+let detailsOpen = null
+function metaSummary(){
+  const s = S(); if (!s) return ''
+  const d = s.date ? new Date(s.date + 'T12:00:00') : null
+  const when = [d && !isNaN(d) ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '', s.start && s.end ? `${s.start}–${s.end}` : s.start || '', s.start ? '' : s.slot]
+  return [...when, s.venue, s.coach, s.weekKey ? 'Week ' + s.weekKey : '', sysDef(EFF_SYS) ? sysDef(EFF_SYS).name : ''].filter(Boolean).join(' · ')
+}
+function updateMetaSummary(){ const el = $('#metaSum'); if (el) el.textContent = metaSummary() }
+function setDetailsOpen(open, remember){
+  detailsOpen = open
+  const box = $('#metaDetails'), btn = $('#detailsBtn'), sum = $('#metaSum'); if (!box || !btn) return
+  box.hidden = !open; sum.hidden = open; btn.setAttribute('aria-expanded', String(open)); btn.classList.toggle('shut', !open)
+  btn.firstChild.textContent = open ? 'Hide details' : 'Details'
+  if (!open) updateMetaSummary()
+  if (remember) { try { localStorage.setItem('sb.detailsOpen', open ? '1' : '0') } catch { /* fine */ } }
 }
 function updateBarTitle(){ const s = S(); $('#barTitle').textContent = s ? displayTitle(s) + (s.slot ? ' · ' + s.slot : '') : ''; }
 
@@ -481,24 +508,63 @@ function poolItems(items){
     return `<div class="pl${dp ? ' has-parts' : ''}${nc(n)}${dc(n)}" ${nid(n)}>${poolTick(n.id, 'Set')}<span class="pq">${q}</span><span class="pd">${esc(dp ? dp.prefix : plainDesc(n.desc))}</span><span class="pi">${esc(poolTiming(lineTiming(n)))}</span>${n.eff ? `<span class="pe" style="background:${effBg(e)};color:${effInk(e)}">${esc(effFromCanon(n.eff))}</span>` : '<span></span>'}</div>` + parts;
   }).join('');
 }
-function renderPool(){
-  const all = S(), s = sessionForGroup(all, curGroup || null), tots = totalsFor(s);
-  const kick = [s.date ? new Date(s.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '', s.slot, s.start && s.end ? `${s.start}–${s.end}` : ''].filter(Boolean).join(' · ');
-  const aims = (s.aims || []).filter(a => a && a.trim());
-  $('#pool').innerHTML =
-    ((all.groups || []).length ? `<div class="ptabs-slot"><nav class="gtabs ptabs" aria-label="Groups">` + `<button type="button" data-act="tab" data-gid="" aria-pressed="${!curGroup}">All groups</button>` + all.groups.map(g => `<button type="button" data-act="tab" data-gid="${g.id}" aria-pressed="${curGroup === g.id}" style="--gc:${groupColor(all, g.id)}"><i></i>${esc(g.name)}</button>`).join('') + `</nav></div>` : '') +
-    `<header class="phead"><div class="pkicker">${esc(kick)}${s._group ? ' · ' + esc(s._group) : ''}</div><h1>${esc(displayTitle(s))}</h1>` +
-    `<div class="pmeta">${esc([s.venue, s.weekKey ? 'Week ' + s.weekKey : '', s.coach].filter(Boolean).join(' · '))}</div>` +
-    (aims.length ? `<ul class="paims">${aims.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : '') + `</header>` +
-    `<div class="ptots">${tots.map(t => `<div><span>${esc(groupLabel(t.g))}</span><b>${fmtDist(t.dist)} m</b><em>${timeText(t)}</em></div>`).join('')}</div>` +
-    `<div class="prun">` + s.blocks.map(b => {
+// The blocks of a session (or one group's share of it) as they read poolside, with the clear-ticks button.
+function poolRun(all, s){
+  return `<div class="prun">` + s.blocks.map(b => {
       const st = statsOf(b.items), gn = s._group ? [] : blockGroupNames(all, b);
       if (b.kind === 'notes') return hasNoteText(b) ? `<section class="pblock pnotes"><div class="pbh"><h2>${esc(b.name || 'Notes')}</h2>${gn.length ? `<span class="pchips">${gn.map(x => `<span class="pchip">${esc(x)}</span>`).join('')}</span>` : ''}</div><div class="pnote">${esc(String(b.text).trim())}</div></section>` : '';
       return `<section class="pblock${done[doneKey(b.id)] ? ' done' : ''}"><div class="pbh">${poolTick(b.id, b.name || 'Block')}<h2>${esc(b.name || 'Block')}</h2>${gn.length ? `<span class="pchips">${gn.map(n => `<span class="pchip">${esc(n)}</span>`).join('')}</span>` : ''}<span class="ptot">${fmtDist(st.dist)} m · ${timeText(st)}</span>${opts.onExportSet && (b.items || []).length ? `<button type="button" class="pwatch" data-watch="${esc(b.id)}" aria-label="Send ${esc(b.name || 'this block')} to the LaneWatch stopwatch" title="Send to LaneWatch stopwatch">${ICON.watch}</button>` : ''}</div>${poolItems(b.items) || '<div class="pl"><span></span><span></span><span class="pd" style="color:var(--muted)">No sets yet</span></div>'}</section>`;
     }).join('') + `</div>` +
     (Object.keys(done).some(k => k.startsWith(doneKey(''))) ? `<div class="pclear"><button type="button" class="btn quiet" data-done-clear>Clear ticks${s._group ? ' for ' + esc(s._group) : ''}</button></div>` : '');
+}
+function renderPool(){
+  ctxGroup = null
+  const all = S()
+  if (poolSplit && (all.groups || []).length >= 2) return renderSplit(all)
+  const pool = $('#pool'); pool.classList.remove('split'); pool.style.top = pool.style.bottom = ''
+  const s = sessionForGroup(all, curGroup || null), tots = totalsFor(s);
+  const kick = [s.date ? new Date(s.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '', s.slot, s.start && s.end ? `${s.start}–${s.end}` : ''].filter(Boolean).join(' · ');
+  const aims = (s.aims || []).filter(a => a && a.trim());
+  pool.innerHTML =
+    ((all.groups || []).length ? `<div class="ptabs-slot"><nav class="gtabs ptabs" aria-label="Groups">` + `<button type="button" data-act="tab" data-gid="" aria-pressed="${!curGroup}">All groups</button>` + all.groups.map(g => `<button type="button" data-act="tab" data-gid="${g.id}" aria-pressed="${curGroup === g.id}" style="--gc:${groupColor(all, g.id)}"><i></i>${esc(g.name)}</button>`).join('') + ((all.groups || []).length >= 2 ? `<button type="button" class="psplit-on" data-act="split-on" title="Show two groups at once, one above the other">Split screen</button>` : '') + `</nav></div>` : '') +
+    `<header class="phead"><div class="pkicker">${esc(kick)}${s._group ? ' · ' + esc(s._group) : ''}</div><h1>${esc(displayTitle(s))}</h1>` +
+    `<div class="pmeta">${esc([s.venue, s.weekKey ? 'Week ' + s.weekKey : '', s.coach].filter(Boolean).join(' · '))}</div>` +
+    (aims.length ? `<ul class="paims">${aims.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : '') + `</header>` +
+    `<div class="ptots">${tots.map(t => `<div><span>${esc(groupLabel(t.g))}</span><b>${fmtDist(t.dist)} m</b><em>${timeText(t)}</em></div>`).join('')}</div>` +
+    poolRun(all, s);
   pinTabs();
 }
+/* Split screen: two groups at once, one above the other, each scrolling on its own. It fills
+   the screen under the app's header (and above its bottom bar), so nothing else scrolls. */
+function renderSplit(all){
+  const groups = all.groups, ids = groups.map(g => g.id)
+  // keep the groups each half was showing; start with the first two
+  splitPick = splitPick.map((g, i) => (ids.includes(g) ? g : ids[i] || ids[0]))
+  const pool = $('#pool')
+  const before = [0, 1].map(i => { const el = pool.querySelector(`[data-pscroll="${i}"]`); return el ? el.scrollTop : null })
+  const pane = (gid, i) => {
+    ctxGroup = gid
+    const s = sessionForGroup(all, gid), tots = totalsFor(s)
+    const html = `<section class="ppane" data-pane="${i}" data-gid="${esc(gid)}" style="--gc:${groupColor(all, gid)}">` +
+      `<nav class="gtabs ppane-tabs" aria-label="Group for the ${i ? 'bottom' : 'top'} half">` +
+      groups.map(g => `<button type="button" data-act="pane-group" data-pane="${i}" data-gid="${g.id}" aria-pressed="${g.id === gid}" style="--gc:${groupColor(all, g.id)}"><i></i>${esc(g.name)}</button>`).join('') + `</nav>` +
+      `<div class="ppane-scroll" data-pscroll="${i}"><div class="ptots">${tots.map(x => `<div><span>${esc(groupLabel(x.g))}</span><b>${fmtDist(x.dist)} m</b><em>${timeText(x)}</em></div>`).join('')}</div>${poolRun(all, s)}</div></section>`
+    ctxGroup = null
+    return html
+  }
+  pool.classList.add('split')
+  pool.innerHTML = `<div class="psplit-bar"><b>${esc(displayTitle(all))}</b><button type="button" class="btn quiet" data-act="split-off">Exit split screen</button></div>` + pane(splitPick[0], 0) + pane(splitPick[1], 1)
+  fitSplit()
+  before.forEach((y, i) => { const el = pool.querySelector(`[data-pscroll="${i}"]`); if (el && y != null) el.scrollTop = y })
+}
+// under the app's header, above its bottom bar if it has one
+function fitSplit(){
+  const pool = $('#pool'); if (!pool || !pool.classList.contains('split')) return
+  const bar = globalThis.document.querySelector('nav.fixed.bottom-0')
+  pool.style.top = (opts.pinTop || 0) + 'px'
+  pool.style.bottom = (bar ? bar.offsetHeight : 0) + 'px'
+}
+window.addEventListener('resize', fitSplit, { passive: true });
 /* The element that actually scrolls the page (the app scrolls its <main>, not the window). */
 function scrollerOf(el){
   for (let p = el.parentElement; p; p = p.parentElement) {
@@ -815,12 +881,40 @@ function opFork(id, gid){
   l.arr.splice(l.index + 1, 0, c);
   renderBlocks(); refreshTotals(); markDirty(); toast(`${groupName(S(), gid)} now has its own copy. Changes to it won’t affect the other groups.`);
 }
-function addGroup(){
+function addGroup(plan){
   const s = S(); s.groups = s.groups || [];
-  pushUndo(); const g = { id: 'g' + uid(), name: `Group ${s.groups.length + 1}` }; s.groups.push(g);
+  pushUndo();
+  // a training group from the squad arrives with its name and swimmers; otherwise a blank one to type into
+  const g = plan ? { id: 'g' + uid(), name: plan.name, training_group_id: plan.training_group_id, swimmer_ids: plan.swimmer_ids.slice() }
+    : { id: 'g' + uid(), name: `Group ${s.groups.length + 1}` };
+  s.groups.push(g);
   renderGroupsEdit(); renderBlocks(); refreshTotals(); markDirty();
-  const el = $(`#g-${g.id}`); if (el) { el.focus(); el.select(); }
+  const el = $(`#g-${g.id}`); if (el && !plan) { el.focus(); el.select(); }
 }
+/* + Add group: the squad's groups to choose from (the ones nobody is in right now are left out by the
+   app), or type your own. With no groups to offer it goes straight to a blank one. */
+let planOffer = [];
+async function openAddGroup(btn){
+  if (!opts.planGroups) return addGroup();
+  if (!pop.hidden && pop.dataset.for === 'add-group') return closeMenu();
+  let list = [];
+  try { list = (await opts.planGroups()) || []; } catch (e) { list = []; }
+  const s = S(), have = s.groups || [];
+  planOffer = list.filter(p => p.swimmer_ids && p.swimmer_ids.length && !have.some(g => g.name === p.name));
+  if (!planOffer.length) return addGroup();
+  pop.innerHTML = `<div class="phead">Add a group</div>` +
+    planOffer.map((p, i) => `<button data-addg="${i}">${esc(p.name)}<kbd>${p.swimmer_ids.length} swimmer${p.swimmer_ids.length === 1 ? '' : 's'}</kbd></button>`).join('') +
+    `<hr><button data-addg="own">Type my own</button>`;
+  pop.dataset.for = 'add-group'; pop.hidden = false;
+  const r = btn.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let top = r.bottom + 4; if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 4);
+  pop.style.top = top + 'px'; pop.style.left = clamp(r.left, 8, window.innerWidth - pw - 8) + 'px';
+}
+pop.addEventListener('click', e => {
+  const b = e.target.closest('button[data-addg]'); if (!b) return;
+  closeMenu(); const v = b.dataset.addg;
+  addGroup(v === 'own' ? null : planOffer[+v]);
+});
 function deleteGroup(gid){
   const s = S(), name = groupName(s, gid);
   pushUndo();
@@ -1106,7 +1200,19 @@ document.addEventListener('click', e => {
     }
     return;
   }
-  if (act === 'add-group') return addGroup();
+  if (act === 'split-on' || act === 'split-off') {
+    poolSplit = act === 'split-on'
+    try { globalThis.localStorage.setItem('sb.poolSplit', poolSplit ? '1' : '0') } catch (err) { /* fine */ }
+    renderPool(); window.scrollTo(0, 0); return
+  }
+  if (act === 'pane-group') {
+    const i = +b.dataset.pane, el = $(`#pool [data-pscroll="${i}"]`)
+    if (el) paneScroll.set(splitPick[i], el.scrollTop)          // back to this place if the group comes back
+    splitPick[i] = b.dataset.gid; renderPool()
+    const now = $(`#pool [data-pscroll="${i}"]`); if (now) now.scrollTop = paneScroll.get(splitPick[i]) || 0
+    return
+  }
+  if (act === 'add-group') return openAddGroup(b);
   if (act === 'del-group') return deleteGroup(b.dataset.gid);
   if (act === 'who') { if (opts.onWho) opts.onWho(b.dataset.gid); return; }
   if (act === 'gpick') { if (!pop.hidden && pop.dataset.for === b.dataset.for) closeMenu(); else openGroupPicker(b, b.dataset.for); return; }
@@ -1120,7 +1226,8 @@ document.addEventListener('click', e => {
   if (act === 'copy') return copyText();
   if (act === 'pdf') return pdfMenu(b);
   if (act === 'close-modal') { $('#textModal').hidden = true; return; }
-  if (act === 'copy-week') { flushNow(); if (opts.copyNextWeek) opts.copyNextWeek(); return; }
+  if (act === 'last-week') { if (opts.onLastWeek) opts.onLastWeek(); return; }
+  if (act === 'toggle-details') { setDetailsOpen(!detailsOpen, true); return; }
 });
 
 /* ---------- copy / export ---------- */
@@ -1298,14 +1405,20 @@ window.addEventListener('pagehide', flushNow);
   /* ---------- poolside: tick off what's been swum ---------- */
   const onTick = e => {
     if (view !== 'pool' || !e.target.closest) return
-    if (e.target.closest('#pool [data-done-clear]')) {
+    const paneOf = el => { const p = el.closest('[data-pane]'); return p ? p.dataset.gid : null }   // split screen: that half's group
+    const clear = e.target.closest('#pool [data-done-clear]')
+    if (clear) {
       if (!globalThis.confirm('Clear the ticks on this session?')) return
+      ctxGroup = paneOf(clear)
       const scope = doneKey('')
+      ctxGroup = null
       for (const k of Object.keys(done)) if (k.startsWith(scope)) delete done[k]
       saveDone(); renderPool(); return
     }
     const b = e.target.closest('#pool [data-done]'); if (!b || !root.contains(b)) return
+    ctxGroup = paneOf(b)
     const key = doneKey(b.dataset.done)
+    ctxGroup = paneOf(b)
     if (b.dataset.r) {
       // tapping the last round ticked takes it back; any other marks that many times through done
       const r = +b.dataset.r, l = locate(b.dataset.done), k = l ? roundsDone(l.node) : 0
@@ -1313,6 +1426,7 @@ window.addEventListener('pagehide', flushNow);
       if (next) done[key] = next; else delete done[key]
     } else if (done[key]) delete done[key]
     else done[key] = true
+    ctxGroup = null
     saveDone(); renderPool()
   }
   root.addEventListener('click', onTick); listeners.push([root, 'click', onTick, undefined])

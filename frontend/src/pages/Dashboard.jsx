@@ -91,7 +91,7 @@ function NowLine({ onHide, showHide }) {
   )
 }
 
-function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, onHideEarlier, onOpen, onRegister, onDismiss, onCancel, busyKey, busyLabel = 'Opening…', error, onRetry }) {
+function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, onHideEarlier, onOpen, onRegister, onFinish, onDismiss, onCancel, busyKey, busyLabel = 'Opening…', error, onRetry }) {
   if (sessions.length === 0 && earlier.length === 0) {
     return (
       <section className="space-y-2.5">
@@ -142,6 +142,11 @@ function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, o
           const finished = sessionEnded(session)
           const covered = Boolean(session.taken_by_other)
           const chaseRegister = finished && !session.registered && !covered
+          // A session that has been and gone, with a record to talk about: Open, Debrief, and then
+          // either the register (not taken yet) or skip-the-debrief-and-complete.
+          const wrapUp = finished && Boolean(session.session_id) && !covered
+          const debriefDone = session.debrief_status === 'committed'
+          const debriefOff = debriefDone || session.debrief_skipped
           const busy = busyKey && busyKey.startsWith(`${key}:`)
           return (
             <Fragment key={key}>
@@ -202,19 +207,40 @@ function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, o
                 <button onClick={() => onOpen(session)} disabled={busy} className="desk-btn desk-btn--primary">
                   {busyKey === `${key}:open` ? busyLabel : <><DeskIcon name="open" />Open</>}
                 </button>
-                <button onClick={() => onRegister(session)} disabled={busy}
-                  className={`desk-btn ${chaseRegister ? 'desk-btn--warn' : session.registered ? 'desk-btn--done' : ''}`}>
-                  {busyKey === `${key}:register` ? busyLabel : <><DeskIcon name={session.registered ? 'done' : 'register'} />Register</>}
-                </button>
-                {written ? (
-                  <Link to={`/builder/${session.session_id}?view=pool`} className="desk-btn">
-                    <DeskIcon name="pool" />Poolside
-                  </Link>
+                {wrapUp ? (
+                  <>
+                    <Link to={`/debrief?session=${session.session_id}`} className={`desk-btn ${debriefDone ? 'desk-btn--done' : ''}`}>
+                      <DeskIcon name={debriefDone ? 'done' : 'write'} />Debrief
+                    </Link>
+                    {!session.registered || debriefOff ? (
+                      <button onClick={() => onRegister(session)} disabled={busy}
+                        className={`desk-btn ${!session.registered ? 'desk-btn--warn' : 'desk-btn--done'}`}>
+                        {busyKey === `${key}:register` ? busyLabel : <><DeskIcon name={session.registered ? 'done' : 'register'} />Register</>}
+                      </button>
+                    ) : (
+                      <button onClick={() => onFinish(session)} disabled={busy} title="Skip the debrief and mark this session complete"
+                        aria-label="Skip debrief and complete" className="desk-btn">
+                        {busyKey === `${key}:finish` ? 'Saving…' : <><DeskIcon name="hide" />Skip &amp; complete</>}
+                      </button>
+                    )}
+                  </>
                 ) : (
-                  <Link to={session.session_id ? `/builder/${session.session_id}` : `/builder/new?date=${session.date}&slot=${session.slot_id || ''}`}
-                    className="desk-btn">
-                    <DeskIcon name="write" />Write it
-                  </Link>
+                  <>
+                    <button onClick={() => onRegister(session)} disabled={busy}
+                      className={`desk-btn ${chaseRegister ? 'desk-btn--warn' : session.registered ? 'desk-btn--done' : ''}`}>
+                      {busyKey === `${key}:register` ? busyLabel : <><DeskIcon name={session.registered ? 'done' : 'register'} />Register</>}
+                    </button>
+                    {written ? (
+                      <Link to={`/builder/${session.session_id}?view=pool`} className="desk-btn">
+                        <DeskIcon name="pool" />Poolside
+                      </Link>
+                    ) : (
+                      <Link to={session.session_id ? `/builder/${session.session_id}` : `/builder/new?date=${session.date}&slot=${session.slot_id || ''}`}
+                        className="desk-btn">
+                        <DeskIcon name="write" />Write it
+                      </Link>
+                    )}
+                  </>
                 )}
               </div>
             </article>
@@ -1755,6 +1781,24 @@ export default function Dashboard() {
   const openRegister = item => openSessionPage(item, 'register')
   const openSession = item => openSessionPage(item, 'open')
 
+  // Done with a finished session without debriefing it: it's marked complete and Home stops asking.
+  const finishWithoutDebrief = async (item) => {
+    const key = `${item.date}-${item.session_id}`
+    setBusySessionKey(`${key}:finish`)
+    try {
+      const res = await api.finishSession(item.session_id, false)
+      setCalendar(previous => previous.map(day => ({
+        ...day,
+        items: (day.items || []).map(row => (row.session_id === item.session_id
+          ? { ...row, status: res.status, debrief_skipped: res.debrief_skipped } : row)),
+      })))
+      setAwaitingDebrief(prev => prev.filter(row => row.session_id !== item.session_id))
+    } catch (error) {
+      alert(`Could not complete that session: ${error.message}`)
+    }
+    setBusySessionKey('')
+  }
+
   const dismissSession = async (item) => {
     if (!window.confirm(`Remove ${item.title || item.label || 'this session'} from the home session desk?`)) return
     try {
@@ -1826,6 +1870,7 @@ export default function Dashboard() {
               onHideEarlier={() => { setWant(0); setJumpSince('') }}
               onOpen={openSession}
               onRegister={openRegister}
+              onFinish={finishWithoutDebrief}
               onDismiss={dismissSession}
               onCancel={setCancelTarget}
               busyKey={busySessionKey}

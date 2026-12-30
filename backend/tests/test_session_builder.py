@@ -1,6 +1,7 @@
 """Sessions written in the Session Builder feed the register and the load counter.
 
-A new session starts from the season plan's groups on that date; saving it
+A new session starts with no groups (the coach picks the squad's groups or types
+their own); saving it
 works out each group's swimmers, sets and metres per training zone in code.
 """
 import json
@@ -60,21 +61,38 @@ class SessionBuilderTests(unittest.TestCase):
         token = http.post("/auth/login", json={"password": "test-password"}).json()["token"]
         return http, {"Authorization": f"Bearer {token}"}
 
-    def test_a_new_session_starts_with_the_plans_groups_and_their_swimmers(self):
+    def test_a_new_session_starts_with_no_groups_added_for_the_coach(self):
         http, h = self.client()
         with http:
             r = http.post("/session-builder/sessions", headers=h,
                           json={"date": MONDAY.isoformat(), "pool_slot_id": self.slot_id})
             self.assertEqual(r.status_code, 201, r.text)
             s = r.json()["session"]
-            self.assertEqual([g["name"] for g in s["groups"]], ["Girls", "Boys"], "in the plan's order")
-            girls = next(g for g in s["groups"] if g["name"] == "Girls")
-            self.assertEqual(sorted(girls["swimmer_ids"]), sorted([self.swimmers["Ruby"], self.swimmers["Ava"]]))
+            self.assertEqual(s["groups"], [], "the coach chooses groups; none are added")
             self.assertEqual([b["name"] for b in s["blocks"]], ["Warm up", "Main set", "Swim down"])
             self.assertEqual((s["start"], s["end"], s["slot"]), ("05:30", "07:00", "AM"))
             again = http.post("/session-builder/sessions", headers=h,
                               json={"date": MONDAY.isoformat(), "pool_slot_id": self.slot_id})
             self.assertEqual(again.json()["id"], r.json()["id"], "the slot's session is reopened, not duplicated")
+
+    def test_the_groups_on_offer_are_the_squads_that_have_swimmers_in_them(self):
+        with SessionLocal() as db:
+            old = models.TrainingGroup(name="Old group", squad="Silver 1")
+            other = models.TrainingGroup(name="Other squad group", squad="Gold")
+            db.add_all([old, other])
+            db.flush()
+            s = models.Swimmer(name="Max", squad="Silver 1", active=True)
+            db.add(s)
+            db.flush()
+            db.add(models.GroupMembership(swimmer_id=s.id, group_id=old.id,
+                                          date_from=date(2026, 1, 1), date_to=date(2026, 6, 30)))
+            db.commit()
+        http, h = self.client()
+        with http:
+            got = http.get(f"/session-builder/plan-groups?on={MONDAY.isoformat()}&squad=Silver 1", headers=h).json()
+        self.assertEqual([g["name"] for g in got], ["Girls", "Boys"], "the expired group and other squads' are left out")
+        girls = next(g for g in got if g["name"] == "Girls")
+        self.assertEqual(sorted(girls["swimmer_ids"]), sorted([self.swimmers["Ruby"], self.swimmers["Ava"]]))
 
     def test_saving_works_out_each_groups_sets_and_zone_metres(self):
         http, h = self.client()
@@ -129,6 +147,11 @@ class SessionBuilderTests(unittest.TestCase):
         with http:
             first = http.post("/session-builder/sessions", headers=h,
                               json={"date": MONDAY.isoformat(), "pool_slot_id": self.slot_id}).json()
+            with SessionLocal() as db:
+                plan = {p["name"]: p for p in B.plan_groups(db, MONDAY, "Silver 1")}
+            b = first["session"]
+            b["groups"] = [plan["Girls"], plan["Boys"]]          # the coach added both training groups
+            http.put(f"/session-builder/sessions/{first['id']}", headers=h, json={"session": b})
             with SessionLocal() as db:   # Leo moves to the girls' group from the following Monday
                 m = db.query(models.GroupMembership).filter_by(swimmer_id=self.swimmers["Leo"]).one()
                 m.date_to = date(2026, 10, 11)
@@ -205,8 +228,14 @@ class SessionBuilderTests(unittest.TestCase):
     def test_the_register_offers_each_swimmers_expected_group_and_records_how_it_went(self):
         http, h = self.client()
         with http:
-            sid = http.post("/session-builder/sessions", headers=h,
-                            json={"date": MONDAY.isoformat(), "pool_slot_id": self.slot_id}).json()["id"]
+            made = http.post("/session-builder/sessions", headers=h,
+                             json={"date": MONDAY.isoformat(), "pool_slot_id": self.slot_id}).json()
+            sid = made["id"]
+            with SessionLocal() as db:
+                plan = {p["name"]: p for p in B.plan_groups(db, MONDAY, "Silver 1")}
+            b = made["session"]
+            b["groups"] = [plan["Girls"], plan["Boys"]]          # the coach added both training groups
+            http.put(f"/session-builder/sessions/{sid}", headers=h, json={"session": b})
             reg = {r["swimmer_id"]: r for r in http.get(f"/sessions/{sid}/register", headers=h).json()}
             self.assertEqual(reg[self.swimmers["Ruby"]]["group_planned"], 1, "Girls are the session's first group")
             self.assertEqual(reg[self.swimmers["Leo"]]["group_planned"], 2)
@@ -362,6 +391,76 @@ class SessionBuilderTests(unittest.TestCase):
             self.assertFalse(http.get(f"/sessions/{sid}", headers=h).json()["extra_session"])
             with SessionLocal() as db:
                 self.assertEqual(build_attendance_stats(ava, db)["overall_total"], 1)
+
+    def test_a_session_off_the_timetable_can_start_for_swimmers_or_a_camp(self):
+        leo, ruby, ava = self.swimmers["Leo"], self.swimmers["Ruby"], self.swimmers["Ava"]
+        http, h = self.client()
+        with http:
+            r = http.post("/session-builder/sessions", headers=h, json={
+                "date": MONDAY.isoformat(),
+                "audience": {"kind": "swimmer", "label": "Leo", "swimmer_ids": [leo], "training_group_ids": []}})
+            self.assertEqual(r.status_code, 201, r.text)
+            sid = r.json()["id"]
+            self.assertTrue(http.get(f"/sessions/{sid}", headers=h).json()["extra_session"])
+            reg = {x["swimmer_id"]: x for x in http.get(f"/sessions/{sid}/register", headers=h).json()}
+            self.assertTrue(reg[leo]["attended"], "picked at the start, so already marked in")
+
+            # A camp with some of the squad in it: they are marked in, nobody else is counted absent.
+            camp = http.post("/session-builder/sessions", headers=h, json={
+                "date": MONDAY.isoformat(),
+                "audience": {"kind": "camp", "label": "Lanzarote", "swimmer_ids": [ruby], "training_group_ids": []}}).json()
+            self.assertEqual(camp["audience"]["label"], "Lanzarote")
+            self.assertTrue(http.get(f"/sessions/{camp['id']}", headers=h).json()["extra_session"])
+            reg = {x["swimmer_id"]: x for x in http.get(f"/sessions/{camp['id']}/register", headers=h).json()}
+            self.assertTrue(reg[ruby]["attended"])
+            self.assertIsNone(reg[ava]["attended"])
+
+            # A camp with nobody named stays an ordinary session.
+            bare = http.post("/session-builder/sessions", headers=h, json={
+                "date": MONDAY.isoformat(), "audience": {"kind": "camp", "label": "Open water"}}).json()
+            self.assertFalse(http.get(f"/sessions/{bare['id']}", headers=h).json()["extra_session"])
+
+            bad = http.post("/session-builder/sessions", headers=h, json={
+                "date": MONDAY.isoformat(), "audience": {"kind": "team"}})
+            self.assertEqual(bad.status_code, 422)
+
+    def test_last_week_is_the_same_slot_a_week_earlier(self):
+        http, h = self.client()
+        with http:
+            def start(day):
+                return http.post("/session-builder/sessions", headers=h,
+                                 json={"date": day.isoformat(), "pool_slot_id": self.slot_id}).json()
+            first = start(MONDAY)
+            this = start(date(2026, 10, 12))
+            empty = http.get(f"/session-builder/sessions/{this['id']}/last-week", headers=h).json()
+            self.assertIsNone(empty["session"], "last week's blocks are empty, so there is nothing to read")
+
+            b = first["session"]
+            b["blocks"][0]["items"] = N.parse_text("400 easy\n8 x 50 kick (1:00)")
+            http.put(f"/session-builder/sessions/{first['id']}", headers=h, json={"session": b})
+            got = http.get(f"/session-builder/sessions/{this['id']}/last-week", headers=h).json()
+            self.assertEqual(got["session"]["id"], first["id"])
+            self.assertTrue(got["session"]["week_ago"])
+            self.assertTrue(any("kick" in line for blk in got["session"]["sheet"]["blocks"] for line in blk["lines"]))
+            self.assertEqual([e["id"] for e in got["earlier"]], [first["id"]])
+            # the first session has nothing before it
+            self.assertIsNone(http.get(f"/session-builder/sessions/{first['id']}/last-week", headers=h).json()["session"])
+
+    def test_the_calendar_says_whether_a_finished_session_was_debriefed_or_skipped(self):
+        http, h = self.client()
+        with http:
+            sid = http.post("/session-builder/sessions", headers=h,
+                            json={"date": MONDAY.isoformat(), "pool_slot_id": self.slot_id}).json()["id"]
+
+            def item():
+                days = http.get(f"/sessions/calendar?week_start={MONDAY.isoformat()}", headers=h).json()
+                return next(i for d in days for i in d["items"] if i.get("session_id") == sid)
+
+            self.assertFalse(item()["debrief_skipped"])
+            self.assertIsNone(item()["debrief_status"])
+            done = http.post(f"/sessions/{sid}/finish", headers=h, json={"debrief": False}).json()
+            self.assertEqual(done["status"], "completed")
+            self.assertTrue(item()["debrief_skipped"])
 
 
 if __name__ == "__main__":

@@ -145,6 +145,9 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
   const [adding, setAdding] = useState(false)
   const [swimmers, setSwimmers] = useState(null)
   const [flash, setFlash] = useState('')
+  // Tucked away to one line unless opened; the choice stays on this device.
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('rightNow.open') === '1' } catch { return false } })
+  const toggle = () => setOpen(o => { const v = !o; try { localStorage.setItem('rightNow.open', v ? '1' : '0') } catch { /* fine */ } return v })
 
   const load = () => api.getCurrentNotesForSession(sessionId).then(setData).catch(() => setData(d => d || { injuries: [], other: [] }))
   useEffect(() => { setData(null); load() }, [sessionId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -177,15 +180,32 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
     </ul>
   )
 
+  const shown = open || adding
+  const summary = [
+    injuries.length ? [`${injuries.length} injured or ill`, 'text-red-300'] : null,
+    away.length ? [`${away.length} away`, 'text-amber-200'] : null,
+    other.length ? [`${other.length} other note${other.length === 1 ? '' : 's'}`, 'text-amber-200'] : null,
+  ].filter(Boolean)
+
   return (
     <section className={`${className || 'builder-gut py-2 bg-pool-900 border-b border-pool-800'} text-xs space-y-1.5`} aria-label="Right now">
       <div className="flex items-center gap-2">
-        <p className="font-semibold uppercase tracking-wide text-[10px] text-pool-400">
-          Right now{data.scope === 'squad' && count ? ' · squad' : ''}
-        </p>
-        {!count && !adding && <p className="text-pool-500">No injuries, notes or anyone away for these swimmers.</p>}
-        {!adding && <button type="button" onClick={startAdd} className="ml-auto text-accent-400 font-semibold">+ Add</button>}
+        <button type="button" onClick={toggle} aria-expanded={shown} disabled={adding}
+          className="flex items-center gap-2 min-h-0 min-w-0 py-1 text-left">
+          <span className={`text-pool-400 text-[10px] transition-transform ${shown ? 'rotate-90' : ''}`} aria-hidden="true">▶</span>
+          <span className="font-semibold uppercase tracking-wide text-[10px] text-pool-400">
+            Right now{data.scope === 'squad' && count ? ' · squad' : ''}
+          </span>
+          {!shown && summary.length > 0 && (
+            <span className="font-semibold">
+              {summary.map(([text, tone], i) => <span key={text} className={tone}>{i ? <span className="text-pool-600"> · </span> : ''}{text}</span>)}
+            </span>
+          )}
+          {!count && <span className="font-normal text-pool-500">Nobody injured, away or noted.</span>}
+        </button>
+        {!adding && <button type="button" onClick={startAdd} className="ml-auto text-accent-400 font-semibold min-h-0 py-1">+ Add</button>}
       </div>
+      {shown && <div className="space-y-1.5">
       {injuries.length > 0 && (
         <div>
           <p className="text-[10px] font-semibold text-red-300/90 mb-0.5">Injured or ill</p>
@@ -218,6 +238,7 @@ export default function RightNow({ sessionId, poolside = false, className = '' }
         swimmers === null ? <p className="text-pool-400">Loading the squad…</p>
           : <NoteForm swimmers={swimmers} sessionDate={data.date} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); load() }} />
       )}
+      </div>}
     </section>
   )
 }

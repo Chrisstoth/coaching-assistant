@@ -106,12 +106,19 @@ def new_session(body: NewSession, db: DBSession = Depends(get_db)):
         squad=body.squad or (slot.squad if slot else None),
         start_time=body.start_time or (slot.time if slot else None),
         end_time=body.end_time or (slot.end_time if slot else None),
-        course=slot.course if slot else None, status="active", source="builder", audience=body.audience,
+        course=slot.course if slot else None, status="active", source="builder",
     )
     db.add(s)
     db.flush()
     link_session(s, db)
     B.apply_builder(db, s, B.blank_builder(db, s))
+    if body.audience:
+        # through set_audience, so swimmers picked for it are marked in on the register
+        kind = body.audience.get("kind")
+        if kind not in ("squad", "group", "camp", "swimmer"):
+            raise HTTPException(status_code=422, detail="Choose squad, group, camp or swimmer")
+        B.set_audience(db, s, body.audience)
+        db.commit()
     return B.payload(db, s)
 
 
@@ -171,10 +178,19 @@ def copy_next_week(session_id: int, db: DBSession = Depends(get_db)):
     return B.payload(db, new)
 
 
+@router.get("/sessions/{session_id}/last-week")
+def get_last_week(session_id: int, pick: Optional[int] = None, db: DBSession = Depends(get_db)):
+    """The session written before this one, to read alongside while writing it."""
+    return B.last_week(db, _get(db, session_id), pick)
+
+
 @router.get("/plan-groups")
-def get_plan_groups(on: date, squad: Optional[str] = None, db: DBSession = Depends(get_db)):
-    """The season plan's training groups on a date, to add to a session."""
-    return B.plan_groups(db, on, squad)
+def get_plan_groups(on: date, squad: Optional[str] = None, session_id: Optional[int] = None,
+                    db: DBSession = Depends(get_db)):
+    """The squad's training groups on a date that have swimmers in them, to offer when adding a group.
+    With a session, a group the season plan gives versions to comes split into them."""
+    groups = B.plan_groups(db, on, squad, only_in_use=True)
+    return B.split_by_versions(db, _get(db, session_id), groups) if session_id else groups
 
 
 @router.post("/parse")

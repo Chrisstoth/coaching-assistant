@@ -34,13 +34,36 @@ function swimmersLabel(names) {
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} others`
 }
 
+// Tap each swimmer who is in: a name list, with a find box once the squad is long.
+function SwimmerChips({ swimmers, picked, onToggle, field }) {
+  const [find, setFind] = useState('')
+  const q = find.trim().toLowerCase()
+  const listed = swimmers.filter(s => !q || String(s.name || '').toLowerCase().includes(q))
+  return (
+    <div className="space-y-2">
+      {swimmers.length > 12 && <input className={field} value={find} onChange={e => setFind(e.target.value)} placeholder="Find a swimmer…" />}
+      <div className="flex gap-1.5 flex-wrap max-h-56 overflow-y-auto" role="group" aria-label="Swimmers">
+        {listed.map(s => {
+          const on = picked.includes(String(s.id))
+          return (
+            <button key={s.id} type="button" aria-pressed={on} onClick={() => onToggle(String(s.id))}
+              className={`rounded px-2.5 py-1.5 border ${on ? 'bg-accent-600 border-accent-600 text-on-accent font-semibold' : 'bg-pool-700 border-pool-600 text-pool-300'}`}>
+              {on ? '✓ ' : ''}{s.name}
+            </button>
+          )
+        })}
+        {!listed.length && <span className="text-pool-500">No swimmer matches “{find}”.</span>}
+      </div>
+    </div>
+  )
+}
+
 function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
   const a = payload.audience || { kind: 'squad' }
   const [kind, setKind] = useState(a.kind || 'squad')
   const [label, setLabel] = useState(a.label || '')
   const [groupId, setGroupId] = useState((a.training_group_ids || [])[0] || '')
-  const [picked, setPicked] = useState(a.kind === 'swimmer' ? (a.swimmer_ids || []).map(String) : [])
-  const [find, setFind] = useState('')
+  const [picked, setPicked] = useState(a.kind === 'swimmer' || a.kind === 'camp' ? (a.swimmer_ids || []).map(String) : [])
   const [groups, setGroups] = useState([])
   const [swimmers, setSwimmers] = useState([])
   const [busy, setBusy] = useState(false)
@@ -60,15 +83,13 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
 
   const chosen = picked.map(id => swimmers.find(s => String(s.id) === id)).filter(Boolean)
   const toggle = id => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]))
-  const q = find.trim().toLowerCase()
-  const listed = swimmers.filter(s => !q || String(s.name || '').toLowerCase().includes(q))
 
   const save = async () => {
     setBusy(true)
     const group = groups.find(g => String(g.training_group_id) === String(groupId))
     const body = { kind, label: null, training_group_ids: [], swimmer_ids: [] }
     if (kind === 'group' && group) Object.assign(body, { label: group.name, training_group_ids: [group.training_group_id], swimmer_ids: group.swimmer_ids })
-    if (kind === 'camp') Object.assign(body, { label: label.trim() || 'Camp' })
+    if (kind === 'camp') Object.assign(body, { label: label.trim() || 'Camp', swimmer_ids: chosen.map(s => s.id) })
     if (kind === 'swimmer' && chosen.length) Object.assign(body, { label: label.trim() || swimmersLabel(chosen.map(s => s.name)), swimmer_ids: chosen.map(s => s.id) })
     try { const res = await api.setBuilderAudience(payload.id, body); onSaved(res.audience) } finally { setBusy(false) }
   }
@@ -79,7 +100,7 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
       <p className="text-pool-400">Who the whole session is for.{hasGroups && <> To say who swims each of its groups, use{' '}
         <button type="button" onClick={onWho} className="text-accent-400 font-semibold">Who swims each group</button>.</>}</p>
       <div className="flex gap-1.5 flex-wrap">
-        {[['squad', 'Whole squad'], ['group', 'One training group'], ['camp', 'A camp'], ['swimmer', 'Select swimmers']].map(([k, t]) => (
+        {[['squad', 'Whole squad'], ['group', 'One training group'], ['camp', 'A camp or activity'], ['swimmer', 'Select swimmers']].map(([k, t]) => (
           <button key={k} onClick={() => setKind(k)}
             className={`rounded px-3 py-1.5 font-semibold ${kind === k ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{t}</button>
         ))}
@@ -96,31 +117,102 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
             {chosen.length ? <><b className="text-pool-100">{chosen.length} picked:</b> {chosen.map(s => s.name).join(', ')}</> : 'Tap each swimmer the session is for.'}
           </p>
           <p className="text-pool-500">An extra session: they&apos;re marked in on the register, and missing it never counts against anyone&apos;s attendance.</p>
-          {swimmers.length > 12 && (
-            <input className={field} value={find} onChange={e => setFind(e.target.value)} placeholder="Find a swimmer…" />
-          )}
-          <div className="flex gap-1.5 flex-wrap max-h-56 overflow-y-auto" role="group" aria-label="Swimmers">
-            {listed.map(s => {
-              const on = picked.includes(String(s.id))
-              return (
-                <button key={s.id} type="button" aria-pressed={on} onClick={() => toggle(String(s.id))}
-                  className={`rounded px-2.5 py-1.5 border ${on ? 'bg-accent-600 border-accent-600 text-on-accent font-semibold' : 'bg-pool-700 border-pool-600 text-pool-300'}`}>
-                  {on ? '✓ ' : ''}{s.name}
-                </button>
-              )
-            })}
-            {!listed.length && <span className="text-pool-500">No swimmer matches “{find}”.</span>}
-          </div>
+          <SwimmerChips swimmers={swimmers} picked={picked} onToggle={toggle} field={field} />
         </div>
       )}
       {(kind === 'camp' || kind === 'swimmer') && (
         <input className={field} value={label} onChange={e => setLabel(e.target.value)}
-          placeholder={kind === 'camp' ? 'Camp name, e.g. Lanzarote camp' : 'Optional name, e.g. Pool shut extra or Manchester para camp'} />
+          placeholder={kind === 'camp' ? 'Camp or activity, e.g. Lanzarote camp' : 'Optional name, e.g. Pool shut extra or Manchester para camp'} />
+      )}
+      {kind === 'camp' && (
+        <div className="space-y-2">
+          <p className="text-pool-300">
+            {chosen.length ? <><b className="text-pool-100">{chosen.length} in it:</b> {chosen.map(s => s.name).join(', ')}</> : 'Optional: tap anyone from the squad who is in it.'}
+          </p>
+          <SwimmerChips swimmers={swimmers} picked={picked} onToggle={toggle} field={field} />
+        </div>
       )}
       <div className="flex gap-2 justify-end">
         <button onClick={onClose} className="px-3 py-1.5 text-pool-400">Cancel</button>
         <button onClick={save} disabled={busy || (kind === 'group' && !groupId) || (kind === 'swimmer' && !chosen.length)}
           className="px-3 py-1.5 rounded bg-accent-600 text-on-accent font-semibold disabled:opacity-40">Save</button>
+      </div>
+    </div>
+  )
+}
+
+/* A session that isn't a timetable slot: who is it for? A squad (each one, once the club has
+   more than one), some swimmers (an individual or a few), or a camp or activity that may
+   have some of the squad in it. */
+function OutsideForm({ busy, onStart, onCancel }) {
+  const [squads, setSquads] = useState(null)
+  const [swimmers, setSwimmers] = useState([])
+  const [choice, setChoice] = useState(null)       // 'squad:<name>' | 'swimmer' | 'camp'
+  const [label, setLabel] = useState('')
+  const [picked, setPicked] = useState([])
+
+  useEffect(() => {
+    let live = true
+    Promise.all([api.getPlannerSquads().catch(() => []), api.getSwimmers().catch(() => [])]).then(([planned, list]) => {
+      if (!live) return
+      const current = (list || []).filter(s => s.status !== 'left')
+      setSwimmers(current)
+      const names = [...new Set([...(planned || []), ...current.map(s => s.squad)].filter(Boolean))].sort()
+      setSquads(names)
+      if (names.length < 2) setChoice(c => c || 'squad:')   // one squad: no need to say which
+    })
+    return () => { live = false }
+  }, [])
+
+  const field = 'w-full bg-pool-700 border border-pool-600 rounded px-2 py-1.5 text-xs text-pool-100'
+  const options = squads === null ? [] : [
+    ...(squads.length >= 2 ? squads.map(n => [`squad:${n}`, `${n} squad`]) : [['squad:', 'The squad']]),
+    ['swimmer', 'Select swimmers'],
+    ['camp', 'A camp or activity'],
+  ]
+  const toggle = id => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]))
+  const chosen = picked.map(id => swimmers.find(s => String(s.id) === id)).filter(Boolean)
+  const ready = choice && (choice !== 'swimmer' || chosen.length)
+
+  const go = () => {
+    if (choice.startsWith('squad:')) return onStart({ squad: choice.slice(6) || null, audience: null })
+    const base = { training_group_ids: [], swimmer_ids: chosen.map(s => s.id) }
+    if (choice === 'camp') return onStart({ squad: null, audience: { kind: 'camp', label: label.trim() || 'Camp', ...base } })
+    onStart({ squad: null, audience: { kind: 'swimmer', label: label.trim() || swimmersLabel(chosen.map(s => s.name)), ...base } })
+  }
+
+  return (
+    <div className="bg-pool-800 rounded-md px-4 py-3 space-y-3 text-xs">
+      <p className="text-sm font-medium text-pool-100">Who is this session for?</p>
+      {squads === null && <p className="text-pool-400">Loading…</p>}
+      <div className="flex gap-1.5 flex-wrap">
+        {options.map(([k, text]) => (
+          <button key={k} type="button" onClick={() => setChoice(k)} aria-pressed={choice === k}
+            className={`rounded px-3 py-1.5 font-semibold ${choice === k ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{text}</button>
+        ))}
+      </div>
+      {choice === 'swimmer' && (
+        <div className="space-y-2">
+          <p className="text-pool-300">{chosen.length ? <><b className="text-pool-100">{chosen.length} picked:</b> {chosen.map(s => s.name).join(', ')}</> : 'Tap one swimmer, or several.'}</p>
+          <p className="text-pool-500">An extra session: they&apos;re marked in on the register, and missing it never counts against anyone&apos;s attendance.</p>
+          <SwimmerChips swimmers={swimmers} picked={picked} onToggle={toggle} field={field} />
+        </div>
+      )}
+      {choice === 'camp' && (
+        <div className="space-y-2">
+          <p className="text-pool-500">Training that sits apart from the squad. Name it, and pick anyone from the squad who is in it.</p>
+          <p className="text-pool-300">{chosen.length ? <><b className="text-pool-100">{chosen.length} in it:</b> {chosen.map(s => s.name).join(', ')}</> : 'Nobody picked yet (optional).'}</p>
+          <SwimmerChips swimmers={swimmers} picked={picked} onToggle={toggle} field={field} />
+        </div>
+      )}
+      {(choice === 'camp' || choice === 'swimmer') && (
+        <input className={field} value={label} onChange={e => setLabel(e.target.value)}
+          placeholder={choice === 'camp' ? 'Camp or activity, e.g. Lanzarote camp' : 'Optional name, e.g. Pool shut extra'} />
+      )}
+      <div className="flex gap-2 justify-end">
+        <button type="button" onClick={onCancel} className="px-3 py-1.5 text-pool-400">Cancel</button>
+        <button type="button" onClick={go} disabled={busy || !ready}
+          className="px-3 py-1.5 rounded bg-accent-600 text-on-accent font-semibold disabled:opacity-40">Start writing</button>
       </div>
     </div>
   )
@@ -144,10 +236,11 @@ function NewSession() {
     return () => { live = false }
   }, [date])
 
-  const start = async (slot) => {
+  const [outside, setOutside] = useState(false)
+  const start = async (slot, who = {}) => {
     setBusy(true); setError('')
     try {
-      const res = await api.newBuilderSession({ date, pool_slot_id: slot ? slot.slot_id : null })
+      const res = await api.newBuilderSession({ date, pool_slot_id: slot ? slot.slot_id : null, ...who })
       navigate(`/builder/${res.id}`, { replace: true })
     } catch (e) {
       setError(e.message || 'Could not start the session.')
@@ -183,10 +276,14 @@ function NewSession() {
           </button>
         ))}
         {slots && !slots.length && <p className="text-sm text-pool-400">No timetable sessions on this day.</p>}
-        <button disabled={busy} onClick={() => start(null)}
-          className="w-full text-left border border-dashed border-pool-600 rounded-md px-4 py-3 text-sm text-pool-300 disabled:opacity-50">
-          A session outside the timetable (a camp, an extra session…)
-        </button>
+        {outside
+          ? <OutsideForm busy={busy} onStart={who => start(null, who)} onCancel={() => setOutside(false)} />
+          : (
+            <button disabled={busy} onClick={() => setOutside(true)}
+              className="w-full text-left border border-dashed border-pool-600 rounded-md px-4 py-3 text-sm text-pool-300 disabled:opacity-50">
+              A session outside the timetable (another squad, swimmers, a camp or activity…)
+            </button>
+          )}
       </div>
       {error && <p className="text-sm text-red-400">{error}</p>}
       <p className="text-xs text-pool-500">Once it's open, "Draft with Jess" writes it from a brief, and the staff comment as you go.</p>
@@ -211,6 +308,66 @@ function openInPool(asked, session) {
   const phone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 640px)').matches
   const written = (session?.blocks || []).some(b => (b.items || []).length)
   return Boolean(phone && written && session?.date === toIso(new Date()))
+}
+
+/* The session before this one, to read alongside while writing. A panel over the side of the
+   page: closing it leaves the page, and your place in it, as it was. Read only. */
+function LastWeekPanel({ sessionId, onClose }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [pick, setPick] = useState(null)
+
+  useEffect(() => {
+    let live = true
+    setError('')
+    api.getBuilderLastWeek(sessionId, pick).then(d => { if (live) setData(d) }).catch(e => { if (live) setError(e.message || 'Could not open it.') })
+    return () => { live = false }
+  }, [sessionId, pick])
+
+  const shown = data?.session
+  const sheet = shown?.sheet
+  const when = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  return (
+    <aside className="fixed right-0 top-12 bottom-0 z-[65] w-full sm:max-w-md bg-pool-900 border-l border-pool-700 shadow-2xl shadow-black/50 flex flex-col"
+      role="complementary" aria-label="Last week's session">
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-pool-700">
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-pool-100">{shown?.week_ago ? 'Last week' : 'Before this one'}</p>
+          {shown && <p className="text-xs text-pool-400 truncate">{when(shown.date)}{shown.squad ? ` · ${shown.squad}` : ''}</p>}
+        </div>
+        {data?.earlier?.length > 1 && (
+          <select aria-label="Another earlier session" value={shown?.id || ''} onChange={e => setPick(Number(e.target.value))}
+            className="bg-pool-700 border border-pool-600 rounded px-2 py-1 text-xs text-pool-100 max-w-[9rem]">
+            {data.earlier.map(s => <option key={s.id} value={s.id}>{when(s.date)}</option>)}
+          </select>
+        )}
+        <button type="button" onClick={onClose} className="text-sm font-semibold text-accent-300 px-2">Close</button>
+      </div>
+      <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-4">
+        {!data && !error && <p className="text-sm text-pool-500">Opening…</p>}
+        {error && <p className="text-sm text-red-300">{error}</p>}
+        {data && !shown && <p className="text-sm text-pool-400">Nothing written before this session in the same slot yet.</p>}
+        {shown && !shown.week_ago && <p className="text-xs text-amber-300">Nothing was written for exactly a week before, so this is the nearest earlier one.</p>}
+        {sheet && <h2 className="text-base font-semibold text-pool-100">{sheet.title}</h2>}
+        {sheet?.aims.map(aim => <p key={aim} className="text-sm text-pool-300">Aim: {aim}</p>)}
+        {sheet?.blocks.map((block, i) => (
+          <section key={i}>
+            <div className="flex items-baseline gap-2 border-b border-pool-700 pb-1 mb-1.5">
+              <h3 className="text-sm font-bold uppercase text-pool-100">{block.name}</h3>
+              {block.groups && <span className="text-xs text-accent-300">{block.groups}</span>}
+              <span className="ml-auto text-xs text-pool-400 whitespace-nowrap">{block.metres && `${block.metres} m`}{block.time && ` · ${block.time}`}</span>
+            </div>
+            {block.lines.map((line, j) => <p key={j} className="text-sm leading-6 text-pool-200 whitespace-pre-wrap">{line}</p>)}
+          </section>
+        ))}
+        {sheet && (
+          <div className="border-t border-pool-700 pt-2">
+            {sheet.totals.map(x => <p key={x.group} className="text-sm font-semibold text-pool-100">{x.group}: {x.metres} m · {x.time}</p>)}
+          </div>
+        )}
+      </div>
+    </aside>
+  )
 }
 
 /* A note made poolside: about the session, or the set that was tapped. */
@@ -262,6 +419,7 @@ function Builder({ id }) {
   const [noteFor, setNoteFor] = useState(null)          // null, or { set_ref } while the note sheet is open
   const [noteGroups, setNoteGroups] = useState([])
   const [noteSwimmers, setNoteSwimmers] = useState(null)
+  const [lastWeek, setLastWeek] = useState(false)
   const [exportFor, setExportFor] = useState(null)      // null, or { session, blockId, groupId } while sending a set to the stopwatch
   const noted = useRef(new Set())
   const flashTimer = useRef(null)
@@ -398,15 +556,12 @@ function Builder({ id }) {
       onComment: (c, action) => onCommentRef.current(c, action),
       onLooseComments: setLoose,
       onWho: gid => onWhoRef.current(gid),
+      // the squad's groups to pick from when adding one (none are added for you)
+      planGroups: () => api.getPlanGroups(builderRef.current ? builderRef.current.getSession().date : payload.session.date, squad, payload.id),
       onView: v => setView(v),
       onPoolNote: ref => onPoolNoteRef.current(ref),
       onExportSet: (blockId, groupId) => { const b = builderRef.current; if (b) setExportFor({ session: b.getSession(), blockId, groupId }) },
-      copyNextWeek: async () => {
-        try {
-          const next = await api.copyBuilderSessionToNextWeek(payload.id)
-          navigate(`/builder/${next.id}`)
-        } catch (e) { window.alert(e.message || 'Could not copy the session.') }
-      },
+      onLastWeek: () => setLastWeek(o => !o),
     })
     builderRef.current = builder
     setGroupCount(builder.groups().length)
@@ -422,20 +577,31 @@ function Builder({ id }) {
   const onWhoRef = useRef(openWho); onWhoRef.current = openWho
   const onPoolNoteRef = useRef(openNote); onPoolNoteRef.current = openNote
   const toggleLive = () => { const v = !live; setLive(v); try { localStorage.setItem('sb.liveComments', v ? 'on' : 'off') } catch { /* fine */ } }
+  const ownAudience = Boolean(payload?.audience && (payload.audience.kind !== 'squad' || payload.audience.label))
+  const showFor = ownAudience || !payload?.pool_slot
+  const headParts = payload ? [
+    showFor ? '' : (payload.squad ? `${payload.squad} squad` : ''),
+    payload.cycle_code ? `Week ${payload.cycle_code}` : '',
+    payload.pool_slot ? (payload.pool_slot.label || payload.pool_slot.time) : '',
+  ].filter(Boolean) : []
   const openCount = comments.filter(c => c.status === 'open').length
 
   if (error) return <div className="p-4 text-sm text-red-400">{error} <Link className="underline" to="/sessions">Back to sessions</Link></div>
   return (
-    <div className="min-h-full" ref={top}>
+    <div className={`min-h-full ${lastWeek ? 'lg:pr-[28rem]' : ''}`} ref={top}>
       {payload && (
         <div className="flex items-center justify-between gap-3 builder-gut py-2 bg-pool-900 border-b border-pool-800 text-xs">
           <div className="flex items-center gap-3 min-w-0">
             <button type="button" onClick={goBack} className="text-pool-400 text-xl leading-none" aria-label="Back">‹</button>
             <span className="truncate text-pool-300">
-              For <button onClick={() => setPicking(p => !p)} className="font-bold text-pool-100 underline decoration-dotted underline-offset-2">{audienceText(payload)}</button>
-              {payload.cycle_code ? ` · Week ${payload.cycle_code}` : ''}
-              {payload.pool_slot ? ` · ${payload.pool_slot.label || payload.pool_slot.time}` : ''}
+              {/* A session started from a timetable slot already belongs to that slot's squad: say who
+                  it is for only when it is something else (a camp, picked swimmers, or off the timetable). */}
+              {showFor && <>For <button onClick={() => setPicking(p => !p)} className="min-h-0 min-w-0 font-bold text-pool-100 underline decoration-dotted underline-offset-2">{audienceText(payload)}</button></>}
+              {headParts.map((part, i) => <span key={part}>{showFor || i ? ' · ' : ''}{part}</span>)}
             </span>
+            {!ownAudience && payload.pool_slot && (
+              <button type="button" onClick={() => setPicking(p => !p)} className="min-h-0 min-w-0 shrink-0 text-pool-500 underline decoration-dotted underline-offset-2">Not the usual group?</button>
+            )}
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {payload.status !== 'cancelled' && (
@@ -445,7 +611,7 @@ function Builder({ id }) {
                 {ready ? 'Ready ✓' : 'Mark ready'}
               </button>
             )}
-            <Link to={`/sessions/${payload.id}/register`} className="text-accent-400 font-semibold">Register</Link>
+            <Link to={`/sessions/${payload.id}/register`} className="inline-flex items-center text-accent-400 font-semibold">Register</Link>
           </div>
         </div>
       )}
@@ -466,6 +632,7 @@ function Builder({ id }) {
         <PoolNoteSheet sessionId={payload.id} swimmers={noteSwimmers || []} setGroups={noteGroups} presetSet={noteFor.set_ref}
           onSaved={noteSaved} onClose={() => setNoteFor(null)} />
       )}
+      {payload && lastWeek && <LastWeekPanel sessionId={payload.id} onClose={() => setLastWeek(false)} />}
       {payload && exportFor && (
         <LaneWatchSetSheet session={exportFor.session} blockId={exportFor.blockId} groupId={exportFor.groupId} onClose={() => setExportFor(null)} />
       )}

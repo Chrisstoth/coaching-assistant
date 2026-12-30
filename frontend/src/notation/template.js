@@ -1,8 +1,8 @@
 /* The Session Builder's page skeleton (from the artifact), without its library
-   drawer, backup files and Excel buttons; "Copy to next week" sits in the bar. */
+   drawer, backup files and Excel buttons; "Last week" sits in the bar. */
 const ICON_COPY = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M10.5 5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5H5"/></svg>'
 const ICON_PDF = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 1.8h5.5L13 5.3v8.9H4z"/><path d="M9.5 1.8v3.5H13"/></svg>'
-const ICON_NEXT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 8h10M9 4.5 12.5 8 9 11.5"/></svg>'
+const ICON_BACK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13.5 8h-10M7 4.5 3.5 8 7 11.5"/></svg>'
 const ICON_PLUS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3v10M3 8h10"/></svg>'
 const ICON_NOTES = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 8h5M5.5 10.8h3.5"/></svg>'
 
@@ -22,7 +22,7 @@ export const BUILDER_TEMPLATE = `
       </div>
       <button class="bbtn" type="button" data-act="copy" id="copyBtn">${ICON_COPY}Copy text</button>
       <button class="bbtn" type="button" data-act="pdf" id="pdfBtn">${ICON_PDF}PDF</button>
-      <button class="bbtn" type="button" data-act="copy-week" id="nextWeekBtn" title="Copy this session to the same slot next week">${ICON_NEXT}Next week</button>
+      <button class="bbtn" type="button" data-act="last-week" id="lastWeekBtn" title="Look at last week's session while you write this one">${ICON_BACK}Last week</button>
     </nav>
   </div>
 </header>
@@ -34,7 +34,11 @@ export const BUILDER_TEMPLATE = `
       <section class="panel meta" aria-label="Session details">
         <input class="title-input" id="m-title" data-meta="title" aria-label="Session title" autocomplete="off">
         <div class="groups-edit"><span class="glabel">Groups</span><div class="gchips" id="groupsEdit"></div></div>
-        <div class="meta-grid">
+        <div class="meta-bar">
+          <span class="meta-sum" id="metaSum"></span>
+          <button class="btn meta-toggle" type="button" data-act="toggle-details" id="detailsBtn" aria-expanded="true" aria-controls="metaDetails">Details<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6.5 8 10.5 12 6.5"/></svg></button>
+        </div>
+        <div class="meta-grid" id="metaDetails">
           <div class="when wide">
             <label>Date<input class="field" type="date" id="m-date" data-meta="date"></label>
             <label>Time<span class="trange"><input class="field" type="time" id="m-start" data-meta="start" aria-label="Start time"><i>–</i><input class="field" type="time" id="m-end" data-meta="end" aria-label="End time"></span></label>
@@ -43,11 +47,13 @@ export const BUILDER_TEMPLATE = `
           <label class="wide">Pool &amp; lanes<input class="field" id="m-venue" data-meta="venue" placeholder="e.g. BSV shallow end, lanes 1–3"></label>
           <label>Coach<input class="field" id="m-coach" data-meta="coach"></label>
           <label>Week key<input class="field" id="m-week" data-meta="weekKey" placeholder="e.g. 1.2.1"></label>
+          <label class="wide">Intensity scale for this session<select class="field" id="m-effsys" data-meta="effSys">${SCALE_OPTIONS}</select></label>
+          <label>PDF look<select class="field" id="m-pdftheme" data-meta="pdfTheme" aria-label="PDF look"><option value="">Plain</option><option value="christmas">Christmas</option></select></label>
+        </div>
+        <div class="meta-grid meta-always">
           <label class="wide">Aim 1<input class="field" id="m-aim0" data-meta="aim0"></label>
           <label class="wide">Aim 2<input class="field" id="m-aim1" data-meta="aim1"></label>
-          <label class="wide">Intensity scale for this session<select class="field" id="m-effsys" data-meta="effSys">${SCALE_OPTIONS}</select></label>
           <label class="wide">Notes for the bottom of the PDF<textarea class="field pdfnote" id="m-pdfnote" data-meta="pdfNote" rows="2" placeholder="e.g. Bring fins and a pull buoy. Gala entries due Friday."></textarea></label>
-          <label>PDF look<select class="field" id="m-pdftheme" data-meta="pdfTheme" aria-label="PDF look"><option value="">Plain</option><option value="christmas">Christmas</option></select></label>
         </div>
       </section>
       <nav class="gtabs" id="gtabs" aria-label="Groups" hidden></nav>

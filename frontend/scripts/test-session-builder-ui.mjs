@@ -235,6 +235,28 @@ const b4 = mountBuilder(root4, { id: 45, session: sample, effSys: 'effort20', sa
 assert.equal(root4.querySelectorAll('#groupsEdit .gwho').length, 0, 'no "who" button when the app does not offer it')
 b4.destroy()
 
+// adding a group: the squad's groups to pick from (the app leaves out ones nobody is in), or type your own
+const plan = [{ training_group_id: 7, name: 'Performance', swimmer_ids: [1, 2] }, { training_group_id: 8, name: 'Development', swimmer_ids: [3] }]
+const root6 = window.document.createElement('div'); window.document.body.appendChild(root6)
+const b6 = mountBuilder(root6, { id: 47, session: { ...sample, groups: [] }, effSys: 'effort20', save: async () => ({ ok: true }), planGroups: async () => plan })
+assert.equal(b6.groups().length, 0, 'nothing is added for the coach')
+click(root6.querySelector('[data-act="add-group"]')); await new Promise(r => setTimeout(r, 0))
+const offered = [...root6.querySelectorAll('#pop [data-addg]')]
+assert.deepEqual(offered.map(o => o.dataset.addg), ['0', '1', 'own'])
+click(offered[0])
+assert.deepEqual(b6.getSession().groups.map(g => [g.name, g.training_group_id, g.swimmer_ids]), [['Performance', 7, [1, 2]]])
+click(root6.querySelector('[data-act="add-group"]')); await new Promise(r => setTimeout(r, 0))
+assert.deepEqual([...root6.querySelectorAll('#pop [data-addg]')].map(o => o.dataset.addg), ['0', 'own'], 'a group already added is not offered again')
+click(root6.querySelector('#pop [data-addg="own"]'))
+assert.equal(b6.getSession().groups.length, 2)
+assert.equal(b6.getSession().groups[1].swimmer_ids, undefined, 'a typed group starts with nobody in it')
+b6.destroy()
+const root7 = window.document.createElement('div'); window.document.body.appendChild(root7)
+const b7 = mountBuilder(root7, { id: 48, session: { ...sample, groups: [] }, effSys: 'effort20', save: async () => ({ ok: true }), planGroups: async () => [] })
+click(root7.querySelector('[data-act="add-group"]')); await new Promise(r => setTimeout(r, 0))
+assert.equal(b7.getSession().groups.length, 1, 'with no groups to offer, a blank one is added to type into')
+b7.destroy()
+
 // poolside notes: the app hears which view is showing, a tapped set says which set it
 // was, sets already noted carry a marker, and nothing happens on a tap while editing
 const views = [], tapped = []
@@ -307,6 +329,49 @@ assert.equal(tapped.length, 1, 'the tap listener goes with the builder')
   click($6('#pool [data-done-clear]'))
   assert.equal(root6.querySelectorAll('#pool .done, #pool [aria-pressed="true"].ptick').length, 0, 'cleared')
   b6.destroy()
+}
+
+// poolside split screen: two groups at once, top and bottom, each ticked and scrolled on its own
+{
+  window.localStorage.clear()
+  const root7 = window.document.createElement('div'); window.document.body.appendChild(root7)
+  const b7 = mountBuilder(root7, { id: 48, session: sample, effSys: 'effort20', save: async () => ({ ok: true }) })
+  const $7 = s => root7.querySelector(s), $$7 = s => [...root7.querySelectorAll(s)]
+  b7.setView('pool')
+  const groups = b7.getSession().groups
+  assert.ok(groups.length >= 2, 'the sample has groups to split')
+  assert.ok($7('#pool [data-act="split-on"]'), 'poolside offers the split screen')
+  click($7('#pool [data-act="split-on"]'))
+  assert.ok($7('#pool').classList.contains('split'))
+  const panes = $$7('#pool .ppane')
+  assert.equal(panes.length, 2)
+  assert.deepEqual(panes.map(p => p.dataset.gid), [groups[0].id, groups[1].id], 'the first two groups to start')
+  assert.equal($$7('#pool [data-pscroll]').length, 2, 'each half scrolls on its own')
+
+  // a tick in one half is that group's alone
+  const tickIn = i => $$7('#pool .ppane')[i].querySelector('.pl .ptick')
+  click(tickIn(0))
+  assert.ok($$7('#pool .ppane')[0].querySelector('.pl.done'), 'ticked in the top half')
+  assert.equal($$7('#pool .ppane')[1].querySelectorAll('.pl.done').length, 0, 'the bottom half is untouched')
+
+  // the scroll of a half survives a tick
+  $$7('#pool [data-pscroll]')[1].scrollTop = 120
+  click(tickIn(0))
+  assert.equal($$7('#pool [data-pscroll]')[1].scrollTop, 120)
+
+  // change the bottom half's group (the third, or the first if there are only two)
+  const other = groups[2] || groups[0]
+  click($7(`#pool [data-act="pane-group"][data-pane="1"][data-gid="${other.id}"]`))
+  assert.equal($$7('#pool .ppane')[1].dataset.gid, other.id)
+  assert.equal($$7('#pool .ppane').length, 2)
+
+  // the choice is kept for next time, and Exit goes back to the one-group view
+  assert.equal(window.localStorage.getItem('sb.poolSplit'), '1')
+  click($7('#pool [data-act="split-off"]'))
+  assert.ok(!$7('#pool').classList.contains('split'))
+  assert.ok($7('#pool .ptabs'), 'the group buttons are back')
+  assert.equal(window.localStorage.getItem('sb.poolSplit'), '0')
+  b7.destroy()
 }
 
 console.log('Session builder screen checks passed')

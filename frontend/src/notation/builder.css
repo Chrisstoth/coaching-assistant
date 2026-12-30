@@ -79,6 +79,12 @@
 .sb .meta-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 14px}
 .sb .meta-grid label{display:grid;gap:3px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .sb .meta-grid label.wide{grid-column:span 2}
+.sb .meta-grid[hidden],.sb .meta-sum[hidden]{display:none}
+.sb .meta-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sb .meta-sum{flex:1;min-width:0;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb .meta-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;font-size:12px}
+.sb .meta-toggle svg{width:14px;height:14px;transition:transform .15s}
+.sb .meta-toggle:not(.shut) svg{transform:rotate(180deg)}
 .sb .field.pdfnote{resize:vertical;min-height:52px;line-height:1.35;font-family:inherit}
 .sb .field{width:100%;min-width:0;border:1px solid var(--line);background:var(--surface-2);border-radius:7px;padding:6px 8px;font-size:15px;letter-spacing:normal;text-transform:none;font-weight:400;color:var(--ink)}
 .sb .field:focus{outline:none;border-color:var(--accent);background:var(--surface)}
@@ -614,3 +620,20 @@
 .sb .qhint{margin-left:auto}
 .sb .qadd{min-height:30px;padding:2px 12px;font-size:13px}
 .sb .qnone{color:var(--muted);font-size:12px}
+
+/* poolside split screen: two groups at once, top and bottom, each scrolling on its own */
+.sb .psplit-on{margin-left:auto;border-style:dashed!important}
+.sb .pool.split{position:fixed;left:0;right:0;z-index:35;display:flex;flex-direction:column;gap:0;background:var(--bg)}
+.sb .psplit-bar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.sb .psplit-bar b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--muted)}
+.sb .psplit-bar .btn{min-height:0;padding:4px 10px;font-size:12px;flex:0 0 auto}
+.sb .ppane{flex:1 1 0;min-height:0;display:flex;flex-direction:column;border-top:3px solid var(--gc)}
+.sb .ppane + .ppane{border-top-width:3px;box-shadow:0 -4px 10px rgba(0,0,0,.35)}
+.sb .ppane-tabs{flex:0 0 auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:5px 12px;margin:0}
+.sb .ppane-tabs::-webkit-scrollbar{display:none}
+.sb .ppane-tabs button{flex:0 0 auto;min-height:0;padding:4px 12px;font-size:13px}
+.sb .ppane-scroll{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 12px 20px;display:grid;gap:12px;align-content:start}
+/* A group chip never runs past the screen: a long name shrinks so the "who" count and × stay visible */
+.sb .gchip{max-width:100%;box-sizing:border-box;min-width:0}
+.sb .gchip input{flex:1 1 auto;min-width:0}
+.sb .gchip button,.sb .gchip i{flex:0 0 auto}

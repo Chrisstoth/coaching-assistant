@@ -1670,6 +1670,9 @@ def _calendar_item(day_date: date, today: date, slot, session, db: DBSession) ->
         "cancel_reason": session.cancel_reason if session else None,
         "entry_count": entry_count,
         "registered": registered,
+        # for the Home desk: has this finished session been debriefed, or the debrief skipped
+        "debrief_status": (_debrief_state(session, db) or {}).get("status") if session else None,
+        "debrief_skipped": bool(session and session.debrief_skipped_at),
         "coach_intent": session.coach_intent if session else None,
         "coach_notes": session.coach_notes if session else None,
         "individual_mods": session.individual_mods if session else None,

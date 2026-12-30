@@ -10,10 +10,10 @@ it in code on every save, so nothing has to be typed twice:
 - planned_content, the plain-text session the staff and older screens read
 - the register's group count
 
-New sessions start from the season plan: the training groups on that date,
-already holding their swimmers. The coach can rename or re-split them per
-session (IM / No.1 stroke); a swimmer who swims another group's set on the day
-is moved in the register.
+A new session starts with no groups: everyone swims the same sets. The coach adds
+groups when the session needs them, choosing one of the squad's training groups
+(already holding their swimmers) or typing their own (IM / No.1 stroke); a swimmer
+who swims another group's set on the day is moved in the register.
 """
 
 from __future__ import annotations
@@ -201,10 +201,15 @@ def week_key(session: models.Session, db: Optional[DBSession] = None) -> str:
     return code
 
 
-def plan_groups(db: DBSession, on: date, squad: Optional[str]) -> list:
-    """The season plan's training groups on a date, ready to be session groups."""
+def plan_groups(db: DBSession, on: date, squad: Optional[str], only_in_use: bool = False) -> list:
+    """The squad's training groups on a date, ready to be session groups.
+
+    only_in_use leaves out a group nobody is in on that date (its time frame is over,
+    or it hasn't started), so it isn't offered to the coach."""
     out = []
     for name, g in group_service.groups_on(db, on, squad).items():
+        if only_in_use and not g["swimmer_ids"]:
+            continue
         out.append({"id": f"tg{g['group_id']}", "name": name, "training_group_id": g["group_id"],
                     "swimmer_ids": list(g["swimmer_ids"])})
     return out
@@ -212,7 +217,8 @@ def plan_groups(db: DBSession, on: date, squad: Optional[str]) -> list:
 
 def split_by_versions(db: DBSession, session: models.Session, groups: list) -> list:
     """A session the season plan gives versions to (recovery for those who did Monday and Tuesday, speed for
-    everyone else) starts with each group already split into them, the right swimmers in each."""
+    everyone else): each group split into them, the right swimmers in each. Offered when the coach adds a
+    group, never added for them."""
     try:
         from backend.services import season_planner
         found = season_planner.session_versions(db, session.squad, session.date, session.pool_slot_id)
@@ -236,7 +242,6 @@ def split_by_versions(db: DBSession, session: models.Session, groups: list) -> l
 
 
 def blank_builder(db: DBSession, session: models.Session) -> dict:
-    groups = split_by_versions(db, session, plan_groups(db, session.date, session.squad))
     return {
         "title": "",
         "date": session.date.isoformat(),
@@ -248,7 +253,7 @@ def blank_builder(db: DBSession, session: models.Session) -> dict:
         "coach": "",
         "weekKey": week_key(session, db),
         "aims": ["", ""],
-        "groups": groups,
+        "groups": [],
         "blocks": [N.new_block(name) for name in DEFAULT_BLOCKS],
     }
 
@@ -432,7 +437,7 @@ def swimmers_for(db: DBSession, session: models.Session) -> dict:
                       "date_to": away[s.id]["date_to"].isoformat()} if s.id in away else None),
         } for s in swimmers],
         "plan_groups": [{"training_group_id": g["group_id"], "name": name, "swimmer_ids": list(g["swimmer_ids"])}
-                        for name, g in plan.items()],
+                        for name, g in plan.items() if g["swimmer_ids"]],
     }
 
 
@@ -549,6 +554,51 @@ def preview(db: DBSession, session: models.Session, draft: Optional[dict] = None
     return data
 
 
+def _is_written(session: models.Session) -> bool:
+    return any((b.get("items") or (b.get("kind") == "notes" and N.has_note_text(b)))
+               for b in (session.builder or {}).get("blocks") or [])
+
+
+def earlier_sessions(db: DBSession, session: models.Session, limit: int = 8) -> list:
+    """Sessions written before this one, nearest first: the same timetable slot if it has
+    one, otherwise the same squad. Only ones with sets in them, so there is something to read."""
+    q = db.query(models.Session).filter(models.Session.date < session.date, models.Session.id != session.id,
+                                        models.Session.status != "cancelled")
+    if session.pool_slot_id:
+        q = q.filter(models.Session.pool_slot_id == session.pool_slot_id)
+    else:
+        q = q.filter(models.Session.squad == session.squad)
+    found = []
+    for s in q.order_by(models.Session.date.desc(), models.Session.id.desc()).limit(60):
+        if _is_written(s):
+            found.append(s)
+            if len(found) >= limit:
+                break
+    return found
+
+
+def last_week(db: DBSession, session: models.Session, pick: Optional[int] = None) -> dict:
+    """What was written before this session, to read while writing it. By default the
+    session a week earlier in the same slot, otherwise the nearest earlier one; ``pick``
+    chooses another from the list. Read only: nothing here changes either session."""
+    earlier = earlier_sessions(db, session)
+    chosen = None
+    if pick is not None:
+        chosen = next((s for s in earlier if s.id == pick), None)
+    if chosen is None and earlier:
+        week_ago = session.date - timedelta(days=7)
+        chosen = next((s for s in earlier if s.date == week_ago), earlier[0])
+    out = {"earlier": [{"id": s.id, "date": s.date.isoformat(),
+                        "label": N.display_title(builder_for(db, s))} for s in earlier],
+           "session": None}
+    if chosen:
+        data = payload(db, chosen)
+        out["session"] = {"id": chosen.id, "date": chosen.date.isoformat(), "squad": chosen.squad,
+                          "audience": chosen.audience, "sheet": sheet(data["session"]),
+                          "week_ago": chosen.date == session.date - timedelta(days=7)}
+    return out
+
+
 def _staff_notes(db: DBSession) -> list:
     """What the staff wrote down lately, shown at the top of the builder."""
     try:
@@ -559,9 +609,9 @@ def _staff_notes(db: DBSession) -> list:
 
 
 def _picked(audience: Optional[dict]) -> list:
-    """The swimmers a "select swimmers" session is for (none for any other kind)."""
+    """The swimmers a "select swimmers" session, or a camp with named swimmers, is for (none for any other kind)."""
     a = audience or {}
-    if a.get("kind") != "swimmer":
+    if a.get("kind") not in ("swimmer", "camp"):
         return []
     return [int(i) for i in (a.get("swimmer_ids") or []) if str(i).isdigit()]
 
