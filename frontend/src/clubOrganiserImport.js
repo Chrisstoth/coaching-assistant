@@ -43,3 +43,28 @@ export function importWords(result) {
     result.offRegister && `${result.offRegister} ticked there ${result.offRegister === 1 ? "isn't" : "aren't"} on this register (not an active swimmer here).`,
   ].filter(Boolean)
 }
+
+/**
+ * What to do with Club Organiser when the register opens, without being asked.
+ * 'fill': this app hasn't saved one, so start from what is already ticked there (the club
+ * hub may have taken it). 'compare': one is saved here, so only say if Club Organiser now
+ * differs. null: nothing to read (a future session, a cancelled one, or a half-finished
+ * register on this phone, which is never overwritten).
+ */
+export function autoReadPlan({ session, saved, dirty, today }) {
+  if (!session || dirty) return null
+  if (['cancelled', 'dismissed'].includes(session.status)) return null
+  if (!session.date || session.date > today) return null
+  return saved ? 'compare' : 'fill'
+}
+
+/** Club Organiser differs from the register saved here: what to tell the coach, or null if it matches. */
+export function differenceWords(result) {
+  if (result.nobody || (!result.movedIn.length && !result.movedOut.length)) return null
+  const list = names => names.join(', ')
+  return [
+    'Club Organiser has changed since this register was saved here.',
+    result.movedIn.length && `In there: ${list(result.movedIn)}.`,
+    result.movedOut.length && `Out there: ${list(result.movedOut)}.`,
+  ].filter(Boolean)
+}

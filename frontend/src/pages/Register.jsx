@@ -6,8 +6,8 @@ import RegisterSavedOverlay from '../components/RegisterSavedOverlay'
 import RegisterTalk from '../components/RegisterTalk'
 import { applyRegisterTalk, buildVocabulary, namesPrompt, resolveHeard } from '../registerTalk'
 import ClubOrganiserSignIn from '../components/ClubOrganiserSignIn'
-import { applyClubOrganiser, importWords } from '../clubOrganiserImport'
-import { sessionEnded } from '../sessionProximity'
+import { applyClubOrganiser, autoReadPlan, differenceWords, importWords } from '../clubOrganiserImport'
+import { localDateKey } from '../sessionProximity'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 
 // Names the spoken register has been taught, kept on the phone for when there's no signal.
@@ -135,6 +135,7 @@ export default function Register() {
   const [draftDirty, setDraftDirty] = useState(false)
   const [draftRevision, setDraftRevision] = useState(null)
   const [prefilled, setPrefilled] = useState(false)
+  const [savedHere, setSavedHere] = useState(false)   // a register was saved in this app before it opened
   const [loadState, setLoadState] = useState('loading') // loading | waking | failed
   const [loadAttempt, setLoadAttempt] = useState(0)
   // Taking the register by talking: what was said, re-read over the register
@@ -178,6 +179,7 @@ export default function Register() {
       const fresh = reg.length > 0 && reg.every(r => r.attended == null)
       const expectedOf = r => Boolean(r.usual_for_slot || r.group_planned != null)
       setPrefilled(fresh)
+      setSavedHere(reg.length > 0 && !fresh)
       const serverEntries = reg.map((r) => ({
         swimmer_id: r.swimmer_id,
         swimmer_name: r.swimmer_name,
@@ -405,29 +407,50 @@ export default function Register() {
     startTalk(result.heard.length || result.bulk.length ? said : '')
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The register was already taken on Club Organiser: fill this one in from it.
-  // Nothing is saved until the coach saves, and Undo puts back what was here. The button is
-  // on every past session: if there's no login, it asks for one here and then carries on.
+  // The register may already be taken on Club Organiser, the club's attendance master: the
+  // club hub sends its registers there too. When the register opens it reads Club Organiser
+  // by itself: a register not saved here starts from what is ticked there, and one saved here
+  // only says if Club Organiser now differs. Nothing is saved until the coach saves, Undo puts
+  // back what was here, and a register half taken on this phone is never overwritten.
+  // The button stays for reading again by hand; with no login it asks for one there and then.
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState(null)   // { lines, before, wasDirty } or { error }
+  const [coOffer, setCoOffer] = useState(null)     // { lines, read }: differs from what is here
   const latest = useRef(null)      // reading takes a few seconds, and the coach may tap meanwhile
-  latest.current = { entries, groupCount, draftDirty }
-  const importRegister = async () => {
+  latest.current = { entries, groupCount, draftDirty, talking }
+  const applyFromClubOrganiser = (read) => {
+    const now = latest.current
+    const result = applyClubOrganiser(now.entries, read, now.groupCount)
+    setImported({ lines: importWords(result), before: result.nobody ? null : now.entries, wasDirty: now.draftDirty })
+    setCoOffer(null)
+    if (!result.nobody) {
+      setSubmitted(null)
+      setPrefilled(false)
+      setDraftDirty(true)
+      setEntries(result.entries)
+    }
+  }
+  // mode: 'manual' (the button), or the plan from autoReadPlan ('fill' / 'compare').
+  const importRegister = async (mode = 'manual') => {
     setImporting(true)
     setImported(null)
+    setCoOffer(null)
     try {
       const read = await whenAwake(() => api.readClubOrganiserRegister(id), { attempts: 2 })
       const now = latest.current
+      if (mode === 'manual') { applyFromClubOrganiser(read); return }
       const result = applyClubOrganiser(now.entries, read, now.groupCount)
-      setImported({ lines: importWords(result), before: result.nobody ? null : now.entries, wasDirty: now.draftDirty })
-      if (!result.nobody) {
-        setSubmitted(null)
-        setPrefilled(false)
-        setDraftDirty(true)
-        setEntries(result.entries)
+      if (result.nobody) return                       // nothing taken there yet: say nothing
+      // Saved here, or the coach started tapping while it read: offer it, never overwrite.
+      if (mode === 'compare' || now.draftDirty || now.talking) {
+        const lines = differenceWords(result)
+        if (lines) setCoOffer({ lines, read })
+        return
       }
+      applyFromClubOrganiser(read)
     } catch (err) {
-      setImported({ error: err.message, signIn: err.status === 428 })
+      // Read by itself: stay quiet (no login yet, no paired slot...). The button is still there.
+      if (mode === 'manual') setImported({ error: err.message, signIn: err.status === 428 })
     } finally {
       setImporting(false)
     }
@@ -437,14 +460,24 @@ export default function Register() {
     if (!imported.wasDirty) { setDraftDirty(false); localStorage.removeItem(draftKey) }
     setImported(null)
   }
-  // Asked for from the session page: read it straight away, once. Not over a register
-  // half filled in here (a reload, say): then the button is there to press.
+  // Asked for from the session page: read it straight away, once, as if the button was
+  // pressed. Otherwise read by itself as the register opens. Not over a register half filled
+  // in here (a reload, say), nor when it opened to be taken by talking.
   const importAsked = useRef(Boolean(location.state?.importRegister))
+  const autoSkip = useRef(Boolean(location.state?.talk))
   useEffect(() => {
-    if (!loaded || !importAsked.current) return
-    importAsked.current = false
-    if (!draftDirty) importRegister()
+    if (!loaded) return
+    if (importAsked.current) {
+      importAsked.current = false
+      if (!draftDirty) importRegister()
+      return
+    }
+    if (autoSkip.current) return
+    const plan = autoReadPlan({ session, saved: savedHere, dirty: draftDirty, today: localDateKey() })
+    if (plan) importRegister(plan)
   }, [loaded]) // eslint-disable-line react-hooks/exhaustive-deps
+  const canReadClubOrganiser = Boolean(session?.date && session.date <= localDateKey()
+    && !['cancelled', 'dismissed'].includes(session.status))
 
   // Was the session swum as written? The staff learn from what was actually swum.
   const [asSwum, setAsSwum] = useState(null)
@@ -721,11 +754,11 @@ export default function Register() {
         />
       )}
 
-      {(sessionEnded(session) || importing || imported) && !talking && (
+      {(canReadClubOrganiser || importing || imported) && !talking && (
         <div className="mx-3 mt-3 rounded-lg bg-pool-800 border border-pool-700 px-3 py-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-pool-300">{importing ? 'Reading Club Organiser…' : 'Already taken on Club Organiser?'}</p>
-            <button type="button" onClick={importRegister} disabled={importing || submitting}
+            <button type="button" onClick={() => importRegister()} disabled={importing || submitting}
               className="shrink-0 rounded-lg bg-pool-700 px-3 py-2 text-xs font-semibold text-pool-100 disabled:opacity-50">
               {imported?.lines ? 'Import again' : 'Import register'}
             </button>
@@ -741,10 +774,24 @@ export default function Register() {
           {imported?.signIn && (
             <div className="space-y-3 border-t border-pool-700 pt-2.5">
               <p className="text-sm font-semibold text-pool-100" role="alert">{imported.error}</p>
-              <ClubOrganiserSignIn label="Sign in and import" onDone={importRegister} />
+              <ClubOrganiserSignIn label="Sign in and import" onDone={() => importRegister()} />
             </div>
           )}
           {imported?.before && <button type="button" onClick={undoImport} className="py-1 text-xs font-semibold text-accent-400">Undo the import</button>}
+          {coOffer && (
+            <div className="space-y-1.5 border-t border-pool-700 pt-2" role="status">
+              {coOffer.lines.map((line, i) => <p key={line} className={`text-xs ${i ? 'text-pool-300' : 'font-semibold text-pool-100'}`}>{line}</p>)}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => applyFromClubOrganiser(coOffer.read)} disabled={submitting}
+                  className="rounded-lg bg-pool-700 px-3 py-2 text-xs font-semibold text-pool-100 disabled:opacity-50">
+                  Use Club Organiser&apos;s
+                </button>
+                <button type="button" onClick={() => setCoOffer(null)} className="px-2 py-2 text-xs font-semibold text-pool-300">
+                  Keep this one
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
