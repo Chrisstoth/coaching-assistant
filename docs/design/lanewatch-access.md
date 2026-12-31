@@ -49,6 +49,7 @@ The rule from the shared data doc carries on: **whoever owns the data decides wh
 LaneWatch's reach ladder and the swimmer view's sharing agreements answer the same question: who may see my data? With the swimmer side moving into `swim_data_tracker`, they become one system there:
 - **Race swims** keep reach, anonymity and context exactly as now.
 - **Everything else the swimmer keeps** (notes, trackers, goal updates, land log) uses the sharing agreements: one on/off per kind, who agreed and when, age rules, and the coach accepting deliberately. These are stored in LaneWatch beside reach.
+- **Who it's shared with is a choice, not one switch (agreed 2026-12-31).** When a swimmer or parent shares something, they choose **my coach** and, separately, **the head coach too**. The head coach choice is off unless they tick it. The same age rules apply: under-18s need a parent to agree, under-13s are shared by the parent.
 - The coaching assistant reads only what is shared, through its LaneWatch key, and live, like race data today.
 - Every swimmer-side table moves out of the coaching assistant's database into LaneWatch's. The coach-side AI then **cannot** reach swimmer data except as shared.
 
@@ -59,7 +60,7 @@ LaneWatch's reach ladder and the swimmer view's sharing agreements answer the sa
 | Data | Swimmer | Parent | Coach | Leadership | Committee | Welfare |
 |---|---|---|---|---|---|---|
 | Own race analysis | ✅ | 👁 | 🔒 | 🔒 | — | — |
-| Own notes, trackers, goal updates, land log | ✅ | 👁 | 🔒 | — | — | flagged passage only |
+| Own notes, trackers, goal updates, land log | ✅ | 👁 | 🔒 | 🔒 only if the head coach was ticked | — | flagged passage only |
 | Coach goals for the swimmer | 👁 | 👁 | ✅ | 👁 | — | — |
 | Sessions (sheet, load) | 👁 when Ready | 👁 after it ends | ✅ | 👁 | — | — |
 | Coach observations, profile, staff notes | — | — | ✅ | 👁 (agreed) | — | — |
@@ -89,7 +90,7 @@ LaneWatch's reach ladder and the swimmer view's sharing agreements answer the sa
 
 ## Decided
 
-- **Head coach (2026-12-31):** can read their coaches' observations and swimmer profiles (read only). A swimmer's own notes still follow the swimmer's sharing.
+- **Head coach (2026-12-31):** can read their coaches' observations and swimmer profiles (read only). A swimmer's own notes reach the head coach only if the swimmer (or parent) ticked "the head coach too" when sharing.
 
 ## Decisions open
 
