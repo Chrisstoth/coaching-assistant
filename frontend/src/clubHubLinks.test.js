@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
+
+const suggestions = [
+  { swimmer_id: 1, hub_id: '1234567', hub_name: 'Anna Brooks', confidence: 'same Tiref' },
+  { swimmer_id: 2, hub_id: 'T0001', hub_name: 'Zed Quill', confidence: 'same name and date of birth' },
+  { swimmer_id: 3, hub_id: '222', hub_name: 'Remy Dove', confidence: 'same name, different date of birth' },
+  { swimmer_id: 4, hub_id: '301', hub_name: 'Ottilie Jane Vance', confidence: 'close name' },
+]
+
+test('only the certain suggestions start ticked', () => {
+  assert.deepEqual(defaultSelection(suggestions), {
+    '1:1234567': true, '2:T0001': true, '3:222': false, '4:301': false,
+  })
+})
+
+test('one pair per swimmer and per hub ID', () => {
+  const selected = defaultSelection(suggestions)
+  const freeHub = [{ id: '900', name: 'Pia Marlowe' }]
+  const pairs = pairsToSave(suggestions, selected, { 5: '900', 6: '1234567', 7: '' }, freeHub)
+  assert.deepEqual(pairs, [
+    { swimmer_id: 1, hub_id: '1234567', hub_name: 'Anna Brooks' },
+    { swimmer_id: 2, hub_id: 'T0001', hub_name: 'Zed Quill' },
+    { swimmer_id: 5, hub_id: '900', hub_name: 'Pia Marlowe' },
+  ])
+})
+
+test('choices are grouped by squad, paused and left last, without ones picked elsewhere', () => {
+  const freeHub = [
+    { id: '1', name: 'A', squad: 'Silver 1', status: 'active' },
+    { id: '2', name: 'B', squad: 'Bronze', status: 'active' },
+    { id: '3', name: 'C', squad: 'Silver 1', status: 'left' },
+    { id: '4', name: 'D', squad: 'Bronze', status: 'paused' },
+    { id: '5', name: 'E', squad: 'Bronze', status: 'active' },
+  ]
+  const groups = hubChoices(freeHub, { 10: '5', 11: '' }, 11)
+  assert.deepEqual(groups.map(g => [g.squad, g.swimmers.map(s => s.id)]), [
+    ['Bronze', ['2']], ['Silver 1', ['1']], ['Paused', ['4']], ['Left', ['3']],
+  ])
+})
+
+test('the less certain ones say to check them', () => {
+  assert.equal(confidenceWords('same Tiref'), 'same Tiref')
+  assert.match(confidenceWords('close name, same date of birth'), /check this one/)
+  assert.match(confidenceWords('same name, different date of birth'), /different date of birth/)
+})

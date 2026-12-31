@@ -1,0 +1,58 @@
+"""Pairing the swimmers here with the club hub's list (Settings > Club hub).
+
+The hub owns the club list. Reading it suggests who is who; only the pairs the
+coach confirms are saved (the hub's ID and the name it carried).
+"""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+from backend.services import club_hub
+
+router = APIRouter()
+
+
+class PairIn(BaseModel):
+    swimmer_id: int
+    hub_id: str = Field(..., min_length=1, max_length=16, pattern=r"^(\d{1,12}|T\d{4,})$")
+    hub_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class PairsIn(BaseModel):
+    links: list[PairIn] = Field(..., max_length=500)
+
+
+@router.get("/status")
+def status(db: Session = Depends(get_db)):
+    """Whether the hub is connected, and what is paired. Does not call the hub."""
+    return {"configured": club_hub.configured(), "hub_url": club_hub.HUB_URL, "links": club_hub.current_links(db)}
+
+
+@router.post("/read")
+def read(db: Session = Depends(get_db)):
+    """Read the hub's swimmers and suggest who is who. Nothing is saved except following changed IDs."""
+    try:
+        hub = club_hub.read_swimmers()
+    except club_hub.HubError as exc:
+        raise HTTPException(exc.status or 502, str(exc))
+    return club_hub.suggest(db, hub)
+
+
+@router.post("/links")
+def save_links(body: PairsIn, db: Session = Depends(get_db)):
+    try:
+        saved = club_hub.save_links(db, [pair.model_dump() for pair in body.links])
+    except club_hub.LinkError as exc:
+        raise HTTPException(400, str(exc))
+    return {"saved": saved}
+
+
+@router.delete("/links/{swimmer_id}")
+def unlink(swimmer_id: int, db: Session = Depends(get_db)):
+    if not club_hub.unlink(db, swimmer_id):
+        raise HTTPException(404, "That swimmer is not paired with the club hub.")
+    return {"unlinked": True}

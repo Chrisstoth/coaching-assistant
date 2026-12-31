@@ -23,6 +23,7 @@ import WrittenSessions from './pages/WrittenSessions'
 import CoachAI from './pages/CoachAI'
 import Settings from './pages/Settings'
 import ClubOrganiserCheck from './pages/ClubOrganiserCheck'
+import ClubHub from './pages/ClubHub'
 import SeasonPlan from './pages/SeasonPlan'
 import PlanningWorkspace from './pages/PlanningWorkspace'
 import SessionPrint from './pages/SessionPrint'
@@ -330,6 +331,7 @@ export default function App() {
                 <Route path="/settings/session-presentation" element={<SessionPresentationSettings />} />
                 <Route path="/settings/intensity-scales" element={<IntensityScales />} />
                 <Route path="/settings/club-organiser" element={<ClubOrganiserCheck />} />
+                <Route path="/settings/club-hub" element={<ClubHub />} />
                 <Route path="/help" element={<HelpGuide />} />
               </Routes>
             </main>

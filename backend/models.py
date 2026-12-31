@@ -1662,6 +1662,24 @@ class ClubOrganiserLink(Base):
     swimmer = relationship("Swimmer")
 
 
+class ClubHubLink(Base):
+    """Which swimmer in the club hub (<club code>.lanewatch.app) is which swimmer here. Confirmed by the coach.
+
+    The hub owns the club list: its ID is the swimmer's Tiref, or a temporary ID
+    (T0001) until they have one. Only the ID and the name it carried are kept
+    here; when the hub swaps a temporary ID for a Tiref the pair follows it.
+    """
+    __tablename__ = "club_hub_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, unique=True)
+    hub_id = Column(String, nullable=False, unique=True, index=True)
+    hub_name = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    swimmer = relationship("Swimmer")
+
+
 class ClubOrganiserSlot(Base):
     """Which Club Organiser weekly slot (e.g. 5805) is which pool slot in our timetable.
 
