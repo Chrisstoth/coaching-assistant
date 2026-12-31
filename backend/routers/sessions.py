@@ -848,12 +848,21 @@ def _normalise_timestamp(value: Optional[datetime]) -> Optional[datetime]:
 
 @router.get("/{session_id}/register")
 def get_register(session_id: int, db: DBSession = Depends(get_db)):
-    """Return all active swimmers with existing entries pre-populated."""
+    """Return all active swimmers with existing entries pre-populated.
+
+    The squad (active, and uni / visiting), not anyone who has left; plus a visitor
+    from another squad only on a register they were added to.
+    """
     session = _get_or_404(session_id, db)
     # Normal slot assignments are planning hints, never a register boundary.
-    swimmers = db.query(models.Swimmer).filter(
-        models.Swimmer.status == "active",
-    ).order_by(models.Swimmer.name).all()
+    on_this_one = {sid for (sid,) in db.query(models.SessionEntry.swimmer_id).filter(models.SessionEntry.session_id == session_id)}
+    swimmers = [
+        s for s in db.query(models.Swimmer).filter(
+            models.Swimmer.status.in_(("active", "occasional", "visitor")),
+            models.Swimmer.active.isnot(False),
+        ).order_by(models.Swimmer.name).all()
+        if s.status != "visitor" or s.id in on_this_one
+    ]
     swimmer_ids = [swimmer.id for swimmer in swimmers]
     usual_swimmer_ids = set()
     if session.pool_slot_id:
@@ -892,6 +901,7 @@ def get_register(session_id: int, db: DBSession = Depends(get_db)):
             "swimmer_id": s.id,
             "swimmer_name": s.name,
             "squad": s.squad,
+            "visitor": s.status == "visitor",
             "attended": e.attended if e else None,
             "usual_for_slot": s.id in usual_swimmer_ids,
             "exception_reason": availability.get("reason") if availability else None,

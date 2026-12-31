@@ -209,6 +209,19 @@ export default function ClubHub() {
               <p className="text-xs text-pool-500">Last read {new Date(status.last_read.read_at).toLocaleString()}.</p>
             )}
             {status?.last_read?.error && <p className="text-xs text-amber-300">Last try: {status.last_read.error}</p>}
+            <p className="text-xs text-pool-500">
+              {status?.squads?.length
+                ? `A new swimmer put in ${status.squads.join(', ')} in the hub is added here and paired.`
+                : 'New swimmers in the hub are added here once your squads are on the timetable or have a season plan.'}
+            </p>
+            {status?.last_read?.to_pair?.length > 0 && (
+              <div className="text-xs text-amber-300 space-y-0.5">
+                <p>New in your squads in the hub, but they look like someone here who is not paired. Read the club list above to pair them:</p>
+                {status.last_read.to_pair.map(p => (
+                  <p key={p.hub_id} className="text-pool-300">{p.hub_name} ({p.squad}), looks like {p.like}</p>
+                ))}
+              </div>
+            )}
             <button type="button" onClick={refresh} disabled={refreshing || !status?.configured}
               className="w-full rounded-lg bg-pool-700 hover:bg-pool-600 disabled:opacity-50 text-pool-100 text-sm font-semibold px-4 py-2.5">
               {refreshing ? (waking ? 'Waking the server…' : 'Reading the hub…') : 'Bring in from the hub now'}

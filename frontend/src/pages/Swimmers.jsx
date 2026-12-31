@@ -220,7 +220,7 @@ export default function Swimmers() {
                   </div>
                   {s.status && s.status !== 'active' && (
                     <span className={`text-xs rounded px-2 py-0.5 shrink-0 ${statusColor}`}>
-                      {({ sabbatical: 'Sabbatical', occasional: 'Uni / visiting' })[s.status] || 'Injury'}
+                      {({ sabbatical: 'Sabbatical', occasional: 'Uni / visiting', visitor: `Visitor · ${s.squad || 'other squad'}` })[s.status] || 'Injury'}
                     </span>
                   )}
                 </div>
@@ -243,7 +243,7 @@ export default function Swimmers() {
                 <div className="flex items-center gap-2 ml-2 shrink-0">
                   {s.status && s.status !== 'active' && (
                     <span className={`text-xs rounded px-2 py-0.5 capitalize ${statusColor}`}>
-                      {({ sabbatical: 'Sabbatical', occasional: 'Uni / visiting' })[s.status] || 'Injury'}
+                      {({ sabbatical: 'Sabbatical', occasional: 'Uni / visiting', visitor: `Visitor · ${s.squad || 'other squad'}` })[s.status] || 'Injury'}
                     </span>
                   )}
                   {/* A complete profile can still be well behind the record,

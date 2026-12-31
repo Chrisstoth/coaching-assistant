@@ -30,7 +30,8 @@ class PairsIn(BaseModel):
 def status(db: Session = Depends(get_db)):
     """Whether the hub is connected, and what is paired. Does not call the hub."""
     return {"configured": club_hub.configured(), "hub_url": club_hub.HUB_URL, "links": club_hub.current_links(db),
-            "last_read": club_hub.last_read(), "changes": club_hub.recent_changes(db)}
+            "last_read": club_hub.last_read(), "changes": club_hub.recent_changes(db),
+            "squads": sorted(club_hub.coach_squads(db))}
 
 
 @router.post("/read")
@@ -49,6 +50,29 @@ def read(db: Session = Depends(get_db)):
 def check(db: Session = Depends(get_db)):
     """Called as the register, the swimmer list or a swimmer opens: reads the hub unless it was read moments ago."""
     return club_hub.check(db)
+
+
+class VisitorIn(BaseModel):
+    hub_id: str = Field(..., min_length=1, max_length=16, pattern=r"^(\d{1,12}|T\d{4,})$")
+
+
+@router.get("/visitors")
+def visitors(db: Session = Depends(get_db)):
+    """Who could visit a session: the club's active swimmers from the hub, not in the squad here."""
+    try:
+        return {"visitors": club_hub.visitor_choices(db)}
+    except club_hub.HubError as exc:
+        raise HTTPException(exc.status or 502, str(exc))
+
+
+@router.post("/visitors")
+def add_visitor(body: VisitorIn, db: Session = Depends(get_db)):
+    """A visitor for a register: the swimmer here for them (added as a visitor, paired, if new)."""
+    try:
+        s = club_hub.add_visitor(db, body.hub_id)
+    except club_hub.HubError as exc:
+        raise HTTPException(exc.status or 502, str(exc))
+    return {"swimmer_id": s.id, "swimmer_name": s.name, "squad": s.squad, "visitor": s.status == "visitor"}
 
 
 @router.post("/refresh")

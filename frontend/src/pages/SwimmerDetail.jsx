@@ -644,9 +644,9 @@ export default function SwimmerDetail() {
               )}
               {swimmer.status && swimmer.status !== 'active' && (
                 <p className={`text-xs mt-1 font-semibold capitalize ${
-                  swimmer.status === 'sabbatical' ? 'text-yellow-400' : swimmer.status === 'occasional' ? 'text-sky-300' : 'text-red-400'
+                  swimmer.status === 'sabbatical' ? 'text-yellow-400' : ['occasional', 'visitor'].includes(swimmer.status) ? 'text-sky-300' : 'text-red-400'
                 }`}>
-                  {({ sabbatical: 'On Sabbatical', occasional: 'Uni / visiting · comes out of term, not planned for' })[swimmer.status] || 'Long-term Injury'}
+                  {({ sabbatical: 'On Sabbatical', occasional: 'Uni / visiting · comes out of term, not planned for', visitor: `Visitor from ${swimmer.squad || 'another squad'} · on a register when added to it` })[swimmer.status] || 'Long-term Injury'}
                 </p>
               )}
               {swimmer.club_hub && (
@@ -2397,6 +2397,7 @@ export default function SwimmerDetail() {
                   Sabbatical{swimmer.club_hub ? ' (pause them in the club hub)' : ''}
                 </option>
                 <option value="injury">Long-term Injury</option>
+                {swimmer.status === 'visitor' && <option value="visitor">Visitor from another squad</option>}
                 <option value="occasional">Uni / visiting (not planned for)</option>
               </select>
               <p className="text-[11px] text-pool-500 mt-1">Groups, and who is planned for, are set on the Season Planner's Squad tab; the app follows it.</p>

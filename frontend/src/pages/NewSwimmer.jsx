@@ -41,6 +41,11 @@ export default function NewSwimmer() {
   const [squad, setSquad] = useState('')
   const [groups, setGroups] = useState([])
   const [group, setGroup] = useState('')
+  // With the club hub connected, a new swimmer goes into the club list there first.
+  const [hub, setHub] = useState(false)
+  useEffect(() => {
+    api.getClubHubStatus().then(st => setHub(Boolean(st?.configured && st.links?.length))).catch(() => setHub(false))
+  }, [])
   useEffect(() => {
     api.getPlannerSquads().then(list => { setSquads(list || []); if (list?.length === 1) setSquad(list[0]) }).catch(() => setSquads([]))
   }, [])
@@ -77,6 +82,11 @@ export default function NewSwimmer() {
 
   const save = async () => {
     if (!form.name.trim()) { setError('Name is required'); return }
+    if (hub) {
+      const missing = [!form.dob && 'date of birth', !form.gender && 'F or M', !squad && 'squad'].filter(Boolean)
+      if (missing.length) { setError(`The club hub needs their ${missing.join(', ')}.`); return }
+      if (form.swimrankings_id && !/^\d+$/.test(form.swimrankings_id.trim())) { setError('A Tiref is numbers only.'); return }
+    }
     setSaving(true)
     setError(null)
     try {
@@ -90,6 +100,9 @@ export default function NewSwimmer() {
         status: squad && group === '' ? 'occasional' : 'active',
       }
       const swimmer = await api.createSwimmer(payload)
+      if (swimmer.club_hub_result === 'paired') {
+        window.alert(`${swimmer.name} is already in the club hub, so they were paired with that record and its details used, not added twice.`)
+      }
       if (squad && group !== 'later') {
         try { await api.placeSwimmerInPlan(squad, swimmer.id, group) } catch (e) {
           window.alert(`${form.name} was added, but not to the season plan: ${e.message}. You can place them from their page.`)
@@ -134,18 +147,26 @@ export default function NewSwimmer() {
             onChange={(e) => setForm({ ...form, gender: e.target.value })}
             className="flex-1 bg-pool-800 rounded-xl px-4 py-3 text-sm border border-pool-700 focus:border-accent-500 focus:outline-none"
           >
-            <option value="">Gender</option>
+            <option value="">{hub ? 'F / M *' : 'Gender'}</option>
             <option value="M">Male</option>
             <option value="F">Female</option>
           </select>
         </div>
         <input
-          placeholder="Swimrankings ID (optional)"
+          placeholder={hub ? 'Tiref (Swim England number), empty if none yet' : 'Swimrankings ID (optional)'}
+          inputMode={hub ? 'numeric' : undefined}
           value={form.swimrankings_id}
           onChange={(e) => setForm({ ...form, swimrankings_id: e.target.value })}
           className="w-full bg-pool-800 rounded-xl px-4 py-3 text-sm border border-pool-700 focus:border-accent-500 focus:outline-none"
         />
       </section>
+
+      {hub && (
+        <p className="text-xs text-pool-400 -mt-2 leading-relaxed">
+          They go into the club hub's list first, with your name on it. No Tiref yet? Leave it empty: the hub gives a
+          temporary ID until the club adds it. Date of birth, F/M and squad are needed.
+        </p>
+      )}
 
       {/* Squad and group, from the season plan */}
       <section className="space-y-3">
@@ -157,7 +178,8 @@ export default function NewSwimmer() {
             <div className="flex gap-3">
               <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad"
                 className="flex-1 bg-pool-800 rounded-xl px-4 py-3 text-sm border border-pool-700 focus:border-accent-500 focus:outline-none">
-                <option value="">No squad yet</option>
+                {!hub && <option value="">No squad yet</option>}
+                {hub && !squad && <option value="">Squad *</option>}
                 {squads.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
               {squad && (

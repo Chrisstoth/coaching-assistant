@@ -216,6 +216,179 @@ class BringInTests(PairedSquad):
             request.assert_not_called()
 
 
+class NewInTheHubTests(PairedSquad):
+    """A new swimmer put in one of the coach's squads in the hub shows here, paired, without anyone typing them in."""
+
+    def hub_with_new(self):
+        hub = self.hub()
+        hub["swimmers"] += [
+            {"id": "2000001", "name": "Newly Joined", "dob": "2015-06-06", "gender": "M", "squad": "Zeta", "status": "active"},
+            {"id": "T0009", "name": "Fresh Starter", "dob": None, "gender": "F", "squad": "Zeta", "status": "active"},
+            {"id": "2000002", "name": "Other Squad", "dob": None, "gender": "F", "squad": "Eta", "status": "active"},
+            {"id": "2000003", "name": "Paused Person", "dob": None, "gender": "F", "squad": "Zeta", "status": "paused"},
+            {"id": "2000004", "name": "Not Paired", "dob": "2010-01-01", "gender": "F", "squad": "Zeta", "status": "active"},
+        ]
+        hub["swimmers"] = [h for h in hub["swimmers"] if h["id"] != "104"]
+        return hub
+
+    def test_new_swimmers_in_the_coach_s_squads_are_added_and_paired(self):
+        self.db.add(models.PoolSlot(day_of_week=0, time="18:00", squad="Zeta", active=True))
+        self.db.commit()
+        result = club_hub.bring_in(self.db, self.hub_with_new())
+        added = {c["swimmer_name"]: c["new"] for c in result["changed"] if c["field"] == "added"}
+        self.assertEqual(added, {"Newly Joined": "Zeta", "Fresh Starter": "Zeta"})
+        joined = self.db.query(models.Swimmer).filter_by(name="Newly Joined").one()
+        self.assertEqual((joined.dob, joined.gender, joined.swimrankings_id, joined.active), (date(2015, 6, 6), "M", "2000001", True))
+        self.assertEqual(club_hub.link_for(self.db, joined.id).hub_id, "2000001")
+        fresh = self.db.query(models.Swimmer).filter_by(name="Fresh Starter").one()
+        self.assertIsNone(fresh.swimrankings_id)       # a temporary ID is not a Tiref
+        # Looks like a swimmer here who is not paired: left for the coach, not added twice.
+        self.assertEqual([(p["hub_id"], p["like"]) for p in result["to_pair"]], [("2000004", "Not Paired")])
+        self.assertEqual(self.db.query(models.Swimmer).filter_by(name="Not Paired").count(), 1)
+        self.assertEqual(club_hub.bring_in(self.db, self.hub_with_new())["changed"], [], "added once only")
+
+    def test_nothing_is_added_without_squads_here(self):
+        result = club_hub.bring_in(self.db, self.hub_with_new())
+        self.assertFalse([c for c in result["changed"] if c["field"] == "added"])
+
+    def test_the_tiref_is_kept_once_the_hub_has_it(self):
+        club_hub.bring_in(self.db, self.hub())
+        self.db.refresh(self.zed)
+        self.assertEqual(self.zed.swimrankings_id, "1234567")   # was T0002, swapped in the hub
+
+
+class AddFromHereTests(PairedSquad):
+    """A swimmer added in this app goes into the hub first, or is paired if they are already in the club."""
+
+    def add(self, **fields):
+        from backend.routers import swimmers as swimmer_routes
+        body = {"name": "Brand Newjoiner", "dob": date(2015, 2, 2), "gender": "M", "squad": "Zeta", **fields}
+        return swimmer_routes.create_swimmer(swimmer_routes.SwimmerCreate(**body), self.db)
+
+    def test_a_new_swimmer_goes_to_the_hub_first(self):
+        sent = []
+        hub = self.hub()
+
+        def request(method, path, body=None):
+            sent.append((path, body))
+            return {"ok": True, "id": "T0010", "temporary": True}
+
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), \
+                mock.patch.object(club_hub, "read_swimmers", return_value=hub), \
+                mock.patch.object(club_hub, "_request", side_effect=request):
+            out = self.add(strengths="Kicks well", status="occasional")
+        self.assertEqual(sent, [("/api/app/swimmer-add", {"name": "Brand Newjoiner", "dob": "2015-02-02", "gender": "M",
+                                                         "squad": "Zeta", "no_tiref": True})])
+        self.assertEqual((out["club_hub_result"], out["club_hub"]["hub_id"], out["club_hub"]["temporary"]), ("added", "T0010", True))
+        swimmer = self.db.get(models.Swimmer, out["id"])
+        self.assertEqual((swimmer.squad, swimmer.strengths, swimmer.status, swimmer.swimrankings_id), ("Zeta", "Kicks well", "occasional", None))
+
+    def test_someone_already_in_the_club_is_paired_not_added_twice(self):
+        hub = self.hub()
+        hub["swimmers"].append({"id": "3000001", "name": "Brand Newjoiner", "dob": "2015-02-02", "gender": "M", "squad": "Zeta", "status": "active"})
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), \
+                mock.patch.object(club_hub, "read_swimmers", return_value=hub), \
+                mock.patch.object(club_hub, "_request") as request:
+            out = self.add(name="Brand  NEWJOINER")
+            request.assert_not_called()
+        self.assertEqual((out["club_hub_result"], out["club_hub"]["hub_id"], out["name"]), ("paired", "3000001", "Brand Newjoiner"))
+        self.assertEqual(self.db.get(models.Swimmer, out["id"]).swimrankings_id, "3000001")
+
+    def test_already_here_is_refused_and_the_hub_saying_no_saves_nothing(self):
+        from fastapi import HTTPException
+        count = self.db.query(models.Swimmer).count()
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), \
+                mock.patch.object(club_hub, "read_swimmers", return_value=self.hub()):
+            with self.assertRaises(HTTPException) as caught:
+                self.add(name="Someone Else", swimrankings_id="101")        # Anna's Tiref
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertIn("Anna Brooks", caught.exception.detail)
+            with mock.patch.object(club_hub, "_request", side_effect=club_hub.HubError("That squad is not in the club.", 400)):
+                with self.assertRaises(HTTPException) as caught:
+                    self.add(squad="Nowhere")
+            self.assertEqual((caught.exception.status_code, caught.exception.detail), (400, "That squad is not in the club."))
+            with self.assertRaises(HTTPException) as caught:
+                self.add(gender=None)
+            self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(self.db.query(models.Swimmer).count(), count)
+
+    def test_without_the_hub_it_adds_here_as_before(self):
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}), mock.patch.object(club_hub, "_request") as request:
+            out = self.add(gender=None, dob=None)
+            request.assert_not_called()
+        self.assertIsNone(out["club_hub"])
+
+
+class ClubOrganiserFromTheHubTests(PairedSquad):
+    """The hub's Club Organiser pairing is used here: the same Club Organiser club, so the same numbers."""
+
+    def test_the_hub_s_numbers_are_used_and_win(self):
+        self.db.add_all([
+            models.ClubOrganiserLink(swimmer_id=self.anna.id, co_user_id="900", co_name="Anna"),      # differs from the hub
+            models.ClubOrganiserLink(swimmer_id=self.free.id, co_user_id="902", co_name="Not Paired"),  # the hub gives 902 to Pia
+            models.ClubOrganiserLink(swimmer_id=self.zed.id, co_user_id="903", co_name="Zed"),         # the hub has none: kept
+        ])
+        self.db.commit()
+        hub = self.hub()
+        hub["swimmers"][0]["club_organiser"] = {"number": "901", "section": "07", "section_label": "Zeta"}
+        hub["swimmers"][2]["club_organiser"] = {"number": "902", "section": "07", "section_label": "Zeta"}
+        result = club_hub.bring_in(self.db, hub)
+        numbers = {l.swimmer_id: l.co_user_id for l in self.db.query(models.ClubOrganiserLink).all()}
+        self.assertEqual(numbers, {self.anna.id: "901", self.pia.id: "902", self.zed.id: "903"})
+        moves = {(c["swimmer_id"], c["old"], c["new"]) for c in result["changed"] if c["field"] == "club_organiser"}
+        self.assertEqual(moves, {(self.anna.id, "900", "901"), (self.pia.id, None, "902")})
+        self.assertFalse([c for c in club_hub.bring_in(self.db, hub)["changed"] if c["field"] == "club_organiser"])
+
+
+class VisitorTests(PairedSquad):
+    """A swimmer from another squad on one register: from the hub's list, kept as a visitor, never on every register."""
+
+    def register(self, session_id):
+        from backend.routers import sessions as session_routes
+        return {r["swimmer_name"]: r for r in session_routes.get_register(session_id, self.db)}
+
+    def test_a_visitor_is_on_the_register_they_were_added_to_only(self):
+        hub = self.hub()
+        hub["swimmers"].append({"id": "4000001", "name": "Gold Visitor", "dob": "2009-09-09", "gender": "F", "squad": "Eta",
+                                "status": "active", "club_organiser": {"number": "955", "section": "08", "section_label": "Eta"}})
+        self.db.add(models.PoolSlot(day_of_week=0, time="18:00", squad="Zeta", active=True))
+        one, two = models.Session(date=date(2026, 12, 1), squad="Zeta"), models.Session(date=date(2026, 12, 2), squad="Zeta")
+        self.db.add_all([one, two])
+        self.db.commit()
+        with mock.patch.object(club_hub, "read_swimmers", return_value=hub):
+            choices = {v["hub_id"]: v for v in club_hub.visitor_choices(self.db)}
+            self.assertIn("4000001", choices)
+            self.assertNotIn("101", choices)                 # Anna is in the squad here
+            self.assertNotIn("103", choices)                 # Pia has left the club
+            visitor = club_hub.add_visitor(self.db, "4000001")
+            self.assertEqual(club_hub.add_visitor(self.db, "4000001").id, visitor.id, "added once")
+        self.assertEqual((visitor.status, visitor.squad), ("visitor", "Eta"))
+        self.assertEqual(self.db.query(models.ClubOrganiserLink).filter_by(swimmer_id=visitor.id).one().co_user_id, "955")
+
+        self.assertNotIn("Gold Visitor", self.register(one.id))
+        self.db.add(models.SessionEntry(session_id=one.id, swimmer_id=visitor.id, attended=True))
+        self.db.commit()
+        self.assertTrue(self.register(one.id)["Gold Visitor"]["visitor"])
+        self.assertNotIn("Gold Visitor", self.register(two.id))
+
+        # Moved into the coach's squad in the hub: a squad member from then on.
+        hub["swimmers"][-1]["squad"] = "Zeta"
+        club_hub.bring_in(self.db, hub)
+        self.db.refresh(visitor)
+        self.assertEqual(visitor.status, "active")
+        self.assertIn("Gold Visitor", self.register(two.id))
+
+    def test_the_register_leaves_out_who_has_left_and_keeps_uni_visiting(self):
+        self.pia.active = False
+        self.free.status = "occasional"
+        session = models.Session(date=date(2026, 12, 1), squad="Zeta")
+        self.db.add(session)
+        self.db.commit()
+        names = set(self.register(session.id))
+        self.assertNotIn("Pia Marlowe", names)
+        self.assertIn("Not Paired", names)
+
+
 class CheckTests(PairedSquad):
     """Opening the register or the swimmers reads the hub, but not again moments later, and never gets in the way."""
 

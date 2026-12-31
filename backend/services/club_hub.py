@@ -23,7 +23,14 @@ the register, the swimmer list or a swimmer (check, at most every couple of
 minutes), after pairing, on request, and once a day in the background as a backstop.
 Status here keeps what the hub does not know: a long-term injury, or a uni /
 visiting swimmer. Paused in the hub is On Sabbatical here; Left takes them off
-the squad. Each change is recorded so the coach can see why something moved.
+the squad. Each change is recorded so the coach can see why something moved. The hub's
+Club Organiser pairing comes too, so registers sent from here reach the right
+person without pairing them again in this app.
+
+It works the other way too: a new swimmer put in one of the coach's squads in
+the hub (the squads on the timetable or with a season plan here) is added here
+and paired on the next read. If they look like a swimmer here who is not paired
+yet, they are left for the coach to pair instead, so nobody is in twice.
 """
 
 from __future__ import annotations
@@ -354,13 +361,18 @@ def bring_in(db: DBSession, hub: dict) -> dict:
     follow_id_changes(db, hub["id_changes"])
     by_id = {str(h["id"]): h for h in hub["swimmers"]}
     changed: list[dict] = []
+    squads = coach_squads(db)
     for link in db.query(models.ClubHubLink).all():
         h, swimmer = by_id.get(link.hub_id), link.swimmer
         if not h or not swimmer:
             continue
         wanted = wanted_from_hub(h, swimmer.status)
+        if swimmer.status == "visitor" and wanted.get("squad") in squads and "status" not in wanted:
+            wanted["status"] = "active"                     # moved into the coach's squad in the hub
         if wanted.get("name") and link.hub_name != wanted["name"]:
             link.hub_name = wanted["name"]
+        if link.hub_id.isdigit() and not swimmer.swimrankings_id:
+            wanted["swimrankings_id"] = link.hub_id          # the Tiref, once the hub has it
         for field, value in wanted.items():
             old = getattr(swimmer, field)
             if old == value:
@@ -370,9 +382,94 @@ def bring_in(db: DBSession, hub: dict) -> dict:
             changed.append({"swimmer_id": swimmer.id, "swimmer_name": swimmer.name, "field": field,
                             "old": _text(old), "new": _text(value)})
     db.commit()
+    changed.extend(take_club_organiser_numbers(db, by_id))
+    added, to_pair = add_new_from_hub(db, hub["swimmers"])
+    changed.extend(added)
     _prune(db)
-    _last.update(read_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), error=None, read_clock=time.monotonic())
-    return {"changed": changed, "read_at": _last["read_at"]}
+    _last.update(read_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), error=None, read_clock=time.monotonic(),
+                 to_pair=to_pair)
+    return {"changed": changed, "read_at": _last["read_at"], "to_pair": to_pair}
+
+
+def coach_squads(db: DBSession) -> set[str]:
+    """The squads this app is for: those on the timetable, and those with a season plan."""
+    slots = db.query(models.PoolSlot.squad).filter(models.PoolSlot.active.is_(True), models.PoolSlot.squad.isnot(None))
+    plans = db.query(models.PlanDoc.squad).filter(models.PlanDoc.key == "plan", models.PlanDoc.squad.isnot(None))
+    return {str(squad).strip() for (squad,) in [*slots, *plans] if str(squad or "").strip()}
+
+
+def add_new_from_hub(db: DBSession, hub_swimmers: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Add, and pair, the hub's active swimmers in the coach's squads who are not here yet.
+
+    One who looks like an unpaired swimmer here (same Tiref, or a matching name) is not added:
+    they are returned to be paired by the coach, so the same swimmer is never in twice.
+    """
+    squads = coach_squads(db)
+    if not squads:
+        return [], []
+    linked_ids = {hub_id for (hub_id,) in db.query(models.ClubHubLink.hub_id)}
+    linked_swimmers = {sid for (sid,) in db.query(models.ClubHubLink.swimmer_id)}
+    new = [h for h in hub_swimmers
+           if str(h["id"]) not in linked_ids and (h.get("status") or "active") == "active" and str(h.get("squad") or "") in squads]
+    if not new:
+        return [], []
+    unpaired = [{"id": s.id, "name": s.name, "dob": s.dob, "tiref": s.swimrankings_id}
+                for s in db.query(models.Swimmer).all() if s.id not in linked_swimmers]
+    suggestions, _ = match(new, unpaired)
+    looks_like = {s["hub_id"]: s for s in suggestions}
+    added: list[dict] = []
+    to_pair: list[dict] = []
+    for h in new:
+        hub_id = str(h["id"])
+        if hub_id in looks_like:
+            to_pair.append({"hub_id": hub_id, "hub_name": h.get("name"), "squad": h.get("squad"),
+                            "like": looks_like[hub_id]["swimmer_name"]})
+            continue
+        wanted = wanted_from_hub(h, None)
+        if not wanted.get("name"):
+            continue
+        swimmer = models.Swimmer(
+            name=wanted["name"], dob=wanted.get("dob"), gender=wanted.get("gender"), squad=wanted.get("squad"),
+            active=True, status="active", swimrankings_id=hub_id if hub_id.isdigit() else None, target_events=[],
+        )
+        db.add(swimmer)
+        db.flush()
+        db.add(models.ClubHubLink(swimmer_id=swimmer.id, hub_id=hub_id, hub_name=wanted["name"]))
+        db.add(models.ClubHubChange(swimmer_id=swimmer.id, field="added", old_value=None, new_value=swimmer.squad))
+        added.append({"swimmer_id": swimmer.id, "swimmer_name": swimmer.name, "field": "added", "old": None, "new": swimmer.squad})
+    db.commit()
+    if added:
+        added.extend(take_club_organiser_numbers(db, {str(h["id"]): h for h in new}))
+    return added, to_pair
+
+
+def take_club_organiser_numbers(db: DBSession, hub_by_id: dict) -> list[dict]:
+    """Each paired swimmer's Club Organiser number, from the hub (both apps use the same Club Organiser club).
+
+    The hub's number wins: it replaces a different one here, and is taken off anyone else here who had it.
+    A swimmer the hub has no number for keeps the one paired here.
+    """
+    changed: list[dict] = []
+    numbers_here = {l.swimmer_id: l for l in db.query(models.ClubOrganiserLink).all()}
+    for link in db.query(models.ClubHubLink).all():
+        h, swimmer = hub_by_id.get(link.hub_id), link.swimmer
+        number = str(((h or {}).get("club_organiser") or {}).get("number") or "").strip()
+        if not swimmer or not number.isdigit():
+            continue
+        current = numbers_here.get(swimmer.id)
+        if current and current.co_user_id == number:
+            continue
+        db.query(models.ClubOrganiserLink).filter(
+            (models.ClubOrganiserLink.swimmer_id == swimmer.id) | (models.ClubOrganiserLink.co_user_id == number)
+        ).delete(synchronize_session=False)
+        db.flush()
+        db.add(models.ClubOrganiserLink(swimmer_id=swimmer.id, co_user_id=number, co_name=swimmer.name[:120]))
+        old = current.co_user_id if current else None
+        db.add(models.ClubHubChange(swimmer_id=swimmer.id, field="club_organiser", old_value=old, new_value=number))
+        changed.append({"swimmer_id": swimmer.id, "swimmer_name": swimmer.name, "field": "club_organiser", "old": old, "new": number})
+        numbers_here = {l.swimmer_id: l for l in db.query(models.ClubOrganiserLink).all()}
+    db.commit()
+    return changed
 
 
 def _prune(db: DBSession) -> None:
@@ -423,7 +520,7 @@ def recent_changes(db: DBSession, limit: int = 30) -> list[dict]:
 
 
 def last_read() -> dict:
-    return {"read_at": _last["read_at"], "error": _last["error"]}
+    return {"read_at": _last["read_at"], "error": _last["error"], "to_pair": _last.get("to_pair") or []}
 
 
 def send_corrections(db: DBSession, swimmer: models.Swimmer, fields: dict) -> list[str]:
@@ -476,3 +573,122 @@ async def run_sync_loop() -> None:
     while True:
         await asyncio.to_thread(once)
         await asyncio.sleep(SYNC_HOURS * 3600)
+
+
+# ---------------------------------------------------------------------------
+# Adding a swimmer from here: the hub first
+# ---------------------------------------------------------------------------
+
+def in_use(db: DBSession) -> bool:
+    """The club hub is connected and this app has been paired with it."""
+    return configured() and db.query(models.ClubHubLink.id).first() is not None
+
+
+def _find(hub_swimmers: list[dict], tiref: str, name: str, born: date) -> Optional[dict]:
+    """The hub's record for this person, if they are already in the club: same Tiref, or same name and date of birth."""
+    if tiref:
+        for h in hub_swimmers:
+            if str(h["id"]) == tiref:
+                return h
+    same = [h for h in hub_swimmers if norm(h.get("name")) == norm(name) and _hub_date(h.get("dob")) == born]
+    return same[0] if len(same) == 1 else None
+
+
+def add_swimmer(db: DBSession, name: str, born: Optional[date], gender: Optional[str], squad: Optional[str],
+                tiref: Optional[str]) -> tuple[models.Swimmer, str]:
+    """Add a swimmer to the hub first, then here, paired. Returns the swimmer and "added" or "paired".
+
+    Someone already in the club (same Tiref, or same name and date of birth) is not added
+    to the hub again: they are paired, with the hub's details. Nothing is saved here if the
+    hub says no.
+    """
+    name = " ".join(str(name or "").split())
+    tiref = str(tiref or "").strip()
+    if not name:
+        raise HubError("Enter their name.", 400)
+    if not born:
+        raise HubError("Enter their date of birth: the club hub needs it.", 400)
+    if gender not in ("F", "M"):
+        raise HubError("Choose F or M: the club hub needs it.", 400)
+    if not squad:
+        raise HubError("Choose their squad: the club hub needs it.", 400)
+    if tiref and not tiref.isdigit():
+        raise HubError("A Tiref is numbers only. Leave it empty if they do not have one yet.", 400)
+
+    hub = read_swimmers()
+    follow_id_changes(db, hub["id_changes"])
+    found = _find(hub["swimmers"], tiref, name, born)
+    if found:
+        hub_id = str(found["id"])
+        link = db.query(models.ClubHubLink).filter(models.ClubHubLink.hub_id == hub_id).first()
+        if link:
+            here = link.swimmer.name if link.swimmer else "another swimmer"
+            raise HubError(f"They are already here, as {here}.", 409)
+        wanted = wanted_from_hub(found, None)
+        how = "paired"
+    else:
+        body = {"name": name, "dob": born.isoformat(), "gender": gender, "squad": squad}
+        body.update({"id": tiref} if tiref else {"no_tiref": True})
+        hub_id = str(_request("POST", "/api/app/swimmer-add", body).get("id") or "")
+        if not HUB_ID.match(hub_id):
+            raise HubError("The club hub did not say which ID it gave them.", 502)
+        wanted = {"name": name, "dob": born, "gender": gender, "squad": squad, "active": True}
+        how = "added"
+    swimmer = models.Swimmer(
+        name=wanted.get("name") or name, dob=wanted.get("dob"), gender=wanted.get("gender"),
+        squad=wanted.get("squad"), active=wanted.get("active", True), status=wanted.get("status", "active"),
+        swimrankings_id=hub_id if hub_id.isdigit() else None, target_events=[],
+    )
+    db.add(swimmer)
+    db.flush()
+    db.add(models.ClubHubLink(swimmer_id=swimmer.id, hub_id=hub_id, hub_name=swimmer.name))
+    db.commit()
+    if found:
+        take_club_organiser_numbers(db, {hub_id: found})
+    db.refresh(swimmer)
+    return swimmer, how
+
+
+# ---------------------------------------------------------------------------
+# Visitors: a swimmer from another squad at one of the coach's sessions
+# ---------------------------------------------------------------------------
+
+def visitor_choices(db: DBSession) -> list[dict]:
+    """Everyone in the club, from the hub, who could visit: active, and not already in the squad here."""
+    hub = read_swimmers()
+    follow_id_changes(db, hub["id_changes"])
+    here = {l.hub_id: l.swimmer for l in db.query(models.ClubHubLink).all()}
+    out = []
+    for h in hub["swimmers"]:
+        if (h.get("status") or "active") != "active":
+            continue
+        swimmer = here.get(str(h["id"]))
+        if swimmer and swimmer.status != "visitor":
+            continue                                        # in the squad here: already on the register
+        out.append({"hub_id": str(h["id"]), "name": h.get("name"), "squad": h.get("squad") or "",
+                    "swimmer_id": swimmer.id if swimmer else None})
+    return sorted(out, key=lambda v: (v["squad"].lower(), norm(v["name"])))
+
+
+def add_visitor(db: DBSession, hub_id: str) -> models.Swimmer:
+    """The swimmer here for a visitor from the hub: kept as a visitor, on a register only when added to it."""
+    hub_id = str(hub_id or "").strip()
+    link = db.query(models.ClubHubLink).filter(models.ClubHubLink.hub_id == hub_id).first()
+    if link and link.swimmer:
+        return link.swimmer
+    hub = read_swimmers()
+    found = next((h for h in hub["swimmers"] if str(h["id"]) == hub_id), None)
+    if not found:
+        raise HubError("That swimmer is not in the club hub's list.", 400)
+    wanted = wanted_from_hub(found, None)
+    swimmer = models.Swimmer(
+        name=wanted.get("name") or hub_id, dob=wanted.get("dob"), gender=wanted.get("gender"), squad=wanted.get("squad"),
+        active=True, status="visitor", swimrankings_id=hub_id if hub_id.isdigit() else None, target_events=[],
+    )
+    db.add(swimmer)
+    db.flush()
+    db.add(models.ClubHubLink(swimmer_id=swimmer.id, hub_id=hub_id, hub_name=swimmer.name))
+    db.commit()
+    take_club_organiser_numbers(db, {hub_id: found})
+    db.refresh(swimmer)
+    return swimmer

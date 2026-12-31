@@ -84,6 +84,7 @@ export default function ClubOrganiserPairing({ credentials }) {
         <h2 className="text-xs font-semibold uppercase tracking-wider text-pool-500 pl-1">Pair your swimmers</h2>
         <p className="text-xs text-pool-400 mt-1 pl-1 leading-relaxed">
           Club Organiser knows each swimmer by a number. Pairing tells this app which number is which swimmer. Nothing is paired until you confirm it.
+          Swimmers paired with the club hub take their number from the hub, so only those it has no number for need pairing here.
         </p>
       </div>
 

@@ -58,6 +58,9 @@ export function confidenceWords(confidence) {
 // One line for a detail the club hub changed on a swimmer here.
 export function changeWords(change) {
   const field = { name: 'name', dob: 'date of birth', gender: 'F/M', squad: 'squad', status: 'status' }[change.field]
+  if (change.field === 'added') return `new in the hub: added here${change.new ? ` (${change.new})` : ''}`
+  if (change.field === 'swimrankings_id') return `Tiref ${change.new}`
+  if (change.field === 'club_organiser') return `Club Organiser number ${change.new}${change.old ? ` (was ${change.old})` : ''}`
   if (change.field === 'active') return change.new === 'False' ? 'left the club (off the squad here)' : 'back in the club'
   if (change.field === 'status') {
     const words = { sabbatical: 'on sabbatical (paused in the hub)', active: 'back from sabbatical' }
@@ -73,4 +76,24 @@ export function clubHubCheck(check, waitMs = 3000) {
   const timeout = new Promise(resolve => setTimeout(() => resolve(0), waitMs))
   const read = Promise.resolve().then(check).then(r => r?.changed || 0).catch(() => 0)
   return Promise.race([read, timeout])
+}
+
+// The club list filtered for the visitor search: by name, without anyone already on the register.
+export function visitorMatches(choices, query, presentIds) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean)
+  const present = presentIds || new Set()
+  return (choices || [])
+    .filter(c => !(c.swimmer_id && present.has(c.swimmer_id)))
+    .filter(c => words.every(w => String(c.name || '').toLowerCase().includes(w)))
+    .slice(0, 40)
+}
+
+// A register row for a visitor just added: in, not expected, nothing planned.
+export function visitorEntry(swimmer) {
+  return {
+    swimmer_id: swimmer.swimmer_id, swimmer_name: swimmer.swimmer_name, squad: swimmer.squad, visitor: true,
+    expected: false, attended: true, normally_attends: false, exception_reason: null, availability: null,
+    group_planned: null, sub_group_planned: null, group_done: null, sub_group_done: null,
+    coach_observation: '', response: null, ai_characterisation: null, ai_expected_response: null,
+  }
 }

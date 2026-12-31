@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, whenAwake } from '../api'
-import { clubHubCheck } from '../clubHubLinks'
+import { clubHubCheck, visitorEntry } from '../clubHubLinks'
+import VisitorPicker from '../components/VisitorPicker'
 import VoiceInput from '../components/VoiceInput'
 import RegisterSavedOverlay from '../components/RegisterSavedOverlay'
 import RegisterTalk from '../components/RegisterTalk'
@@ -142,6 +143,18 @@ export default function Register() {
   // Taking the register by talking: what was said, re-read over the register
   // as it stood when talking began. Swimmers tapped meanwhile keep the tap.
   const [talking, setTalking] = useState(false)
+  // Visitors come from the club hub's list, once this app is paired with it.
+  const [hubInUse, setHubInUse] = useState(false)
+  useEffect(() => {
+    api.getClubHubStatus().then(st => setHubInUse(Boolean(st?.configured && st.links?.length))).catch(() => setHubInUse(false))
+  }, [])
+  const addVisitor = (swimmer) => {
+    setSubmitted(null)
+    setDraftDirty(true)
+    setEntries(prev => prev.some(e => e.swimmer_id === swimmer.swimmer_id)
+      ? prev.map(e => (e.swimmer_id === swimmer.swimmer_id ? { ...e, attended: true } : e))
+      : [...prev, visitorEntry(swimmer)])
+  }
   const [talkText, setTalkText] = useState('')
   const [talkResult, setTalkResult] = useState(null)
   const [talkUnnamedOut, setTalkUnnamedOut] = useState(true)
@@ -186,6 +199,7 @@ export default function Register() {
         swimmer_id: r.swimmer_id,
         swimmer_name: r.swimmer_name,
         squad: r.squad,
+        visitor: Boolean(r.visitor),
         expected: expectedOf(r),
         attended: r.attended ?? (fresh && expectedOf(r) && !r.exception_reason),
         normally_attends: r.usual_for_slot ?? false,
@@ -832,6 +846,7 @@ export default function Register() {
                     {entry.swimmer_name}
                   </p>
                   {entry.normally_attends && <span className="text-[10px] text-teal-300 bg-teal-900/30 rounded px-1.5 py-0.5 shrink-0">Usual</span>}
+                  {entry.visitor && <span className="text-[10px] text-sky-300 bg-sky-900/30 rounded px-1.5 py-0.5 shrink-0">Visitor{entry.squad ? ` · ${entry.squad}` : ''}</span>}
                   {entry.exception_reason && (
                     <span className="text-[10px] text-amber-300 bg-amber-900/30 rounded px-1.5 py-0.5 shrink-0">
                       {entry.availability?.label || entry.exception_reason.replace('_', ' ')}
@@ -945,6 +960,11 @@ export default function Register() {
             </div>
           </div>
         ))}
+        {hubInUse && !talking && (
+          <div className="border-t border-pool-700">
+            <VisitorPicker onAdd={addVisitor} presentIds={new Set(entries.map(e => e.swimmer_id))} />
+          </div>
+        )}
       </div>
 
       {/* Submit */}

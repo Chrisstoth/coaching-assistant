@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changeWords, clubHubCheck, confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
+import { changeWords, clubHubCheck, visitorEntry, visitorMatches, confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
 
 const suggestions = [
   { swimmer_id: 1, hub_id: '1234567', hub_name: 'Anna Brooks', confidence: 'same Tiref' },
@@ -51,10 +51,26 @@ test('changes from the hub read plainly', () => {
   assert.equal(changeWords({ field: 'dob', old: null, new: '2012-03-04' }), 'date of birth 2012-03-04')
   assert.equal(changeWords({ field: 'active', old: 'True', new: 'False' }), 'left the club (off the squad here)')
   assert.equal(changeWords({ field: 'status', old: 'active', new: 'sabbatical' }), 'on sabbatical (paused in the hub)')
+  assert.equal(changeWords({ field: 'added', old: null, new: 'Silver 1' }), 'new in the hub: added here (Silver 1)')
+  assert.equal(changeWords({ field: 'club_organiser', old: '900', new: '901' }), 'Club Organiser number 901 (was 900)')
 })
 
 test('the check as a page opens never holds it up', async () => {
   assert.equal(await clubHubCheck(async () => ({ checked: true, changed: 3 })), 3)
   assert.equal(await clubHubCheck(async () => { throw new Error('offline') }), 0)
   assert.equal(await clubHubCheck(() => new Promise(() => {}), 20), 0)
+})
+
+test('the visitor search finds by name and leaves out who is already on the register', () => {
+  const choices = [
+    { hub_id: '1', name: 'Gold Visitor', squad: 'Gold', swimmer_id: null },
+    { hub_id: '2', name: 'Golda Mayfield', squad: 'Bronze', swimmer_id: 7 },
+    { hub_id: '3', name: 'Remy Dove', squad: 'Gold', swimmer_id: null },
+  ]
+  assert.deepEqual(visitorMatches(choices, 'gold', new Set([7])).map(c => c.hub_id), ['1'])
+  assert.deepEqual(visitorMatches(choices, 'dove remy', new Set()).map(c => c.hub_id), ['3'])
+  const row = visitorEntry({ swimmer_id: 9, swimmer_name: 'Gold Visitor', squad: 'Gold' })
+  assert.equal(row.attended, true)
+  assert.equal(row.expected, false)
+  assert.equal(row.visitor, true)
 })

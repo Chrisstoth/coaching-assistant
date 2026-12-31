@@ -282,19 +282,34 @@ def get_squad_load(weeks: int = 8, db: DBSession = Depends(get_db)):
 
 @router.post("", status_code=201)
 def create_swimmer(body: SwimmerCreate, db: DBSession = Depends(get_db)):
-    swimmer = models.Swimmer(
-        name=body.name,
-        dob=body.dob,
-        gender=body.gender,
-        squad=body.squad,
-        active=body.active,
-        swimrankings_id=body.swimrankings_id,
-        target_events=body.target_events or [],
-        strengths=body.strengths,
-        weaknesses=body.weaknesses,
-        profile_notes=body.profile_notes,
-    )
-    db.add(swimmer)
+    club_hub_result = None
+    if club_hub.in_use(db):
+        # The club hub owns the club list: they go in there first (or are paired, if already in the club).
+        try:
+            swimmer, club_hub_result = club_hub.add_swimmer(db, body.name, body.dob, body.gender, body.squad, body.swimrankings_id)
+        except club_hub.HubError as exc:
+            status = exc.status or 502
+            raise HTTPException(status if status in (400, 409) else 502, str(exc))
+        swimmer.target_events = body.target_events or []
+        swimmer.strengths = body.strengths
+        swimmer.weaknesses = body.weaknesses
+        swimmer.profile_notes = body.profile_notes
+        if body.status in ("occasional", "injury") and swimmer.status == "active":
+            swimmer.status = body.status
+    else:
+        swimmer = models.Swimmer(
+            name=body.name,
+            dob=body.dob,
+            gender=body.gender,
+            squad=body.squad,
+            active=body.active,
+            swimrankings_id=body.swimrankings_id,
+            target_events=body.target_events or [],
+            strengths=body.strengths,
+            weaknesses=body.weaknesses,
+            profile_notes=body.profile_notes,
+        )
+        db.add(swimmer)
     db.commit()
     db.refresh(swimmer)
 
@@ -307,6 +322,8 @@ def create_swimmer(body: SwimmerCreate, db: DBSession = Depends(get_db)):
     result = _swimmer_detail(swimmer, db)
     if narrative:
         result["training_history_narrative"] = narrative
+    if club_hub_result:
+        result["club_hub_result"] = club_hub_result      # "added" to the hub, or "paired" with someone already in it
     return result
 
 
