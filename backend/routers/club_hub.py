@@ -50,6 +50,8 @@ def read(db: Session = Depends(get_db)):
 @router.post("/check")
 def check(db: Session = Depends(get_db)):
     """Called as the register, the swimmer list or a swimmer opens: reads the hub unless it was read moments ago."""
+    from backend.services import club_hub_results
+    club_hub_results.check(db)          # new results too, in the background
     return club_hub.check(db)
 
 

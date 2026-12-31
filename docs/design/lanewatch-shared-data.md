@@ -28,7 +28,7 @@ The club hub (`<code>.lanewatch.app`, repo `BPSC Local`) and the coaching assist
 | Meet calendar: name, venue, dates, days, level, entry | Club hub (Coaching organiser) | Coach reads it, pairs it with the same meet, can hide one that isn't for their squads. A meet the coach adds stays theirs |
 | Meet entries, target meets, entry rule | Coach | Not sent |
 | Qualifying times (Counties, Regionals, …) | Club hub (Qualifying page) when linked. **Agreed** | Coach reads them as confirmed sets, attaches one to a meet, can't edit them. The coach can still upload their own (private swimmers, a meet the hub doesn't hold). On its own the coaching assistant keeps its own |
-| Results and times | Club hub (it imports results) | Coach reads them; LaneWatch race analysis stays a live read |
+| Results and times | Club hub (it imports results) | Coach reads its paired swimmers' results as swims, never twice (a swim already here gets the hub's row number and any splits it lacks). Private swimmers' results stay the coach's to import. LaneWatch race analysis stays a live read |
 
 ## Club and private: the owner depends on the relationship
 
@@ -166,6 +166,6 @@ The hub is on Render's always-on plan, so the coaching assistant can rely on it 
 3. **Coach:** store the hub ID and link existing swimmers once; read identity, squad, status and Club Organiser pairing from the hub; "Add swimmer" goes to the hub.
 4. **Terms:** rename to the shared words on screen in both apps (SC/LC, Paused, Left, the register marks, Venue, squad sets).
 5. **Coach:** read the timetable (slots, date changes, venues) from the hub, replacing PoolSlot setup. *Built 2026-12-31:* slots for the coach's squads are paired with theirs (same squad and day, within an hour), the coach's leftover slots for those squads are retired, and a date cancelled in the hub is a cancelled session ("Club hub: …"). Starting blocks and swapping ends stay the coach's.
-6. **Coach:** read the meet calendar and results from the hub. *Calendar and qualifying times built 2026-12-31; results still to do.*
+6. **Coach:** read the meet calendar and results from the hub. *Calendar, qualifying times and results built 2026-12-31.* Results: `POST /api/app/results` returns a swimmer list's results after a row number (the hub only adds results), so each read takes only what is new; a newly paired swimmer gets their whole history, and the daily read takes everything again for splits added later.
 
 All of these are read when they matter (the page that shows them opens, at most every two minutes) and once a day.

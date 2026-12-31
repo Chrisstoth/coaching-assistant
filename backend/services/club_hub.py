@@ -53,7 +53,7 @@ from backend.services.club_organiser_links import _close, norm
 
 HUB_URL = os.getenv("CLUB_HUB_URL", "https://bast.lanewatch.app").rstrip("/")
 # Services that read something else the hub owns, each with a refresh(db), run in the daily backstop too.
-LINKED_READS = ("club_hub_meets", "club_hub_qualifying", "club_hub_timetable")
+LINKED_READS = ("club_hub_meets", "club_hub_qualifying", "club_hub_timetable", "club_hub_results")
 COACH_HEADER = "X-LaneWatch-Coach"
 TIMEOUT_SECONDS = 60      # the hub is always on, but allow for a restart after a deploy
 MIN_KEY_LENGTH = 32
@@ -581,7 +581,7 @@ async def run_sync_loop() -> None:
         try:
             if configured() and db.query(models.ClubHubLink.id).first():
                 refresh(db)
-                for name in LINKED_READS:          # the other things the hub owns: qualifying times, meets, timetable
+                for name in LINKED_READS:          # the other things the hub owns: qualifying times, meets, timetable, results
                     module = importlib.import_module(f"backend.services.{name}")
                     try:
                         module.refresh(db)

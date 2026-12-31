@@ -108,6 +108,7 @@ def _apply_migrations():
             add_col("meets", "hub_days", "JSON")
             add_col("meets", "hub_hidden", "BOOLEAN DEFAULT 0")
             add_col("swimmers", "private_swimmer", "BOOLEAN DEFAULT 0")
+            add_col("swim_times", "hub_result_id", "INTEGER")
 
         if "qualification_standard_sets" in insp.get_table_names():
             add_col("qualification_standard_sets", "hub_key", "VARCHAR")

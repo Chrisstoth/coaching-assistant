@@ -21,7 +21,7 @@ from backend.services.qualification_service import recalculate_standard_set
 from backend.services.meet_links import FAR_DAYS, SLACK_DAYS, tie_named_swims, untied_swims_near
 from backend.services import relays as relay_svc
 from backend.services import meet_days
-from backend.services import club_hub, club_hub_meets
+from backend.services import club_hub, club_hub_meets, club_hub_results
 from backend.services import meet_entry_rule
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
 from backend.services.target_times import apply_meet_course, course_from_meet_name
@@ -250,6 +250,7 @@ def _extract_meet_workbook(content: bytes, db: DBSession) -> dict:
 @router.get("")
 def list_meets(include_hidden: bool = False, db: DBSession = Depends(get_db)):
     club_hub_meets.check(db)                  # linked: the club hub's calendar, read when it matters
+    club_hub_results.check(db)                # and its results, in the background
     query = db.query(models.Meet)
     if not include_hidden:
         query = query.filter((models.Meet.hub_hidden.is_(None)) | (models.Meet.hub_hidden.is_(False)))

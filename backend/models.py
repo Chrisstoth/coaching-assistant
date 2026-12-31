@@ -168,6 +168,8 @@ class SwimTime(Base):
     # race is NOT this swim, so it is never suggested for it again.
     lanewatch_log_id = Column(String, nullable=True, index=True)
     lanewatch_paired_by = Column(String, nullable=True)
+    # The club hub's row number for this result, when it came from (or was matched with) the hub's results.
+    hub_result_id = Column(Integer, nullable=True, index=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

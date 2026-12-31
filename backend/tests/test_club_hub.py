@@ -711,7 +711,8 @@ class MeetsFromTheHubTests(PairedSquad):
             self.assertEqual(caught.exception.status_code, 409)
         with self.assertRaises(HTTPException):
             routes.delete_meet(meet.id, self.db)
-        with mock.patch.object(club_hub_meets, "check"):
+        from backend.services import club_hub_results
+        with mock.patch.object(club_hub_meets, "check"), mock.patch.object(club_hub_results, "check"):
             routes.hide_meet(meet.id, {"hidden": True}, self.db)
             self.assertNotIn(meet.id, [m["id"] for m in routes.list_meets(False, self.db)])
             self.assertIn(meet.id, [m["id"] for m in routes.list_meets(True, self.db)])
@@ -840,6 +841,65 @@ class PrivateSwimmerTests(PairedSquad):
         self.assertEqual(caught.exception.status_code, 409)
         out = routes.update_swimmer(self.free.id, routes.SwimmerUpdate(private_swimmer=True), self.db)
         self.assertTrue(out["private_swimmer"])
+
+
+class ResultsFromTheHubTests(PairedSquad):
+    """Linked, the hub's results are the club's results: they come in as swims, never twice."""
+
+    def rows(self):
+        return [
+            {"n": 11, "swimmer": "101", "event": "100 Freestyle", "course": "SC", "swum": "2026-11-21", "meet": "Winter Open",
+             "seconds": 61.234, "points": 512, "round": "H", "splits": [29.5, 31.73], "unlicensed": False},
+            {"n": 12, "swimmer": "101", "event": "50 Butterfly", "course": "LC", "swum": "2026-10-03", "meet": "League R1",
+             "seconds": 33.1, "points": None, "round": "", "splits": [], "unlicensed": True},
+            {"n": 13, "swimmer": "999", "event": "50 Freestyle", "course": "SC", "swum": "2026-10-03", "meet": "x",
+             "seconds": 30.0, "points": None, "round": "F", "splits": [], "unlicensed": False},
+        ]
+
+    def test_results_come_in_once_and_fill_what_is_missing(self):
+        from backend.services import club_hub_results as results
+        already = models.SwimTime(swimmer_id=self.anna.id, event="100 Freestyle SCM", course="SCM", time_seconds=61.23,
+                                  date=date(2026, 11, 21), source="csv")
+        self.db.add(already)
+        self.db.commit()
+        links = {"101": self.anna.id}
+        out = results.bring_in(self.db, self.rows(), links)
+        self.assertEqual((out["added"], out["matched"], out["splits_added"], out["skipped"]), (1, 1, 1, 1))
+        self.db.refresh(already)
+        self.assertEqual((already.hub_result_id, already.splits, already.wa_points, already.source), (11, [29.5, 31.73], 512.0, "csv"))
+        league = self.db.query(models.SwimTime).filter_by(hub_result_id=12).one()
+        self.assertEqual((league.event, league.course, league.distance, league.stroke, league.level, league.source, league.round),
+                         ("50 Butterfly LCM", "LCM", 50, "Butterfly", "Unlicensed", "club_hub", None))
+        again = results.bring_in(self.db, self.rows(), links)
+        self.assertEqual((again["added"], again["matched"]), (0, 0))
+        self.assertEqual(self.db.query(models.SwimTime).count(), 2)
+
+    def test_reads_what_is_new_and_the_whole_history_of_anyone_just_paired(self):
+        from backend.services import club_hub_results as results
+        self.db.add(models.SwimTime(swimmer_id=self.anna.id, event="50 Freestyle SCM", course="SCM", time_seconds=30.5,
+                                    date=date(2026, 9, 1), source="club_hub", hub_result_id=500))
+        self.db.commit()
+        calls = []
+
+        def hub(method, path, body):
+            calls.append((path, tuple(body["swimmers"]), body["after"]))
+            return {"results": [], "last": body["after"], "more": False}
+        with mock.patch.object(club_hub, "_request", side_effect=hub), \
+                mock.patch.object(results, "_after_new_swims", return_value={}):
+            results.refresh(self.db, full=False)
+            self.assertEqual(calls, [("/api/app/results", ("103", "T0002"), 0), ("/api/app/results", ("101",), 500)])
+            calls.clear()
+            results.refresh(self.db)                # the daily read: everything again
+            self.assertEqual(calls, [("/api/app/results", ("101", "103", "T0002"), 0)])
+
+    def test_pages_are_followed(self):
+        from backend.services import club_hub_results as results
+        pages = iter([{"results": self.rows()[:1], "last": 11, "more": True}, {"results": self.rows()[1:2], "last": 12, "more": False}])
+        afters = []
+        with mock.patch.object(club_hub, "_request", side_effect=lambda m, p, b: (afters.append(b["after"]), next(pages))[1]), \
+                mock.patch.object(results, "_after_new_swims", return_value={}):
+            out = results.refresh(self.db)
+        self.assertEqual((afters, out["added"]), ([0, 11], 2))
 
 
 class KeyTests(unittest.TestCase):
