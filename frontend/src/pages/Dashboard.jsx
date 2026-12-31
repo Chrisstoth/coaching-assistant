@@ -220,7 +220,7 @@ function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, o
                     ) : (
                       <button onClick={() => onFinish(session)} disabled={busy} title="No debrief for this one: mark the session complete and stop asking about it"
                         aria-label="Done, no debrief: mark this session complete" className="desk-btn">
-                        {busyKey === `${key}:finish` ? 'Saving…' : <><DeskIcon name="hide" />Done, no debrief</>}
+                        {busyKey === `${key}:finish` ? 'Saving…' : <><DeskIcon name="hide" />No debrief</>}
                       </button>
                     )}
                   </>
