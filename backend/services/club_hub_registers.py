@@ -197,10 +197,22 @@ def run_operation(row: models.AIOperation, db: DBSession, *, request: Callable =
 # ---------------------------------------------------------------------------
 
 def find_session(db: DBSession, reg: dict) -> Optional[models.Session]:
+    """The session here for a hub register. A session moved in the hub is tried first at its usual day and time (where
+    the club's weekly timetable, and Club Organiser, still have it), then where it is held now."""
+    usual = (reg.get("usual_date"), reg.get("usual_start"))
+    if usual[0] and usual[1] and usual != (reg.get("date"), reg.get("start")):
+        found = _session_at(db, usual[0], usual[1], reg.get("squads") or [])
+        if found:
+            return found
+    return _session_at(db, reg.get("date"), reg.get("start"), reg.get("squads") or [])
+
+
+def _session_at(db: DBSession, on_date, start, squads) -> Optional[models.Session]:
     try:
-        day = date.fromisoformat(str(reg.get("date"))[:10])
+        day = date.fromisoformat(str(on_date)[:10])
     except ValueError:
         return None
+    reg = {"start": start, "squads": squads}
     wanted = _minutes(reg.get("start"))
     found = []
     for s in db.query(models.Session).filter(models.Session.date == day).all():

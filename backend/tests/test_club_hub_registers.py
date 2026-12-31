@@ -229,6 +229,28 @@ class FromTheHub(Base):
         self.assertIsNone(self.entry("Ann"))
         self.assertTrue(self.entry("Cal").attended)
 
+    def test_a_session_moved_in_the_hub_is_found_at_its_usual_slot_first(self):
+        # Moved in the hub from Wednesday 17:00 to Thursday 19:00. Here it is still on Wednesday, and Thursday 19:00 has
+        # another Blue Hats session: the register belongs to Wednesday's.
+        other = models.Session(date=date(2026, 12, 31), squad="Blue Hats", start_time="19:00", title="Thu", status="completed")
+        self.db.add(other)
+        self.db.commit()
+        moved = {**change(5, "hub", ["1001"], [], day="2026-12-31", start="19:00"),
+                 "usual_date": "2026-12-30", "usual_start": "17:00"}
+        self.hub.changes = [moved]
+        regs.pull(self.db, request=self.hub)
+        self.assertTrue(self.entry("Ann").attended)
+        self.assertIsNone(self.db.query(models.SessionEntry).filter_by(session_id=other.id).first())
+
+    def test_a_moved_session_that_moved_here_too_is_found_where_it_is_held(self):
+        self.session.date, self.session.start_time = date(2026, 12, 31), "19:00"
+        self.db.commit()
+        moved = {**change(5, "hub", ["1001"], [], day="2026-12-31", start="19:00"),
+                 "usual_date": "2026-12-30", "usual_start": "17:00"}
+        self.hub.changes = [moved]
+        regs.pull(self.db, request=self.hub)
+        self.assertTrue(self.entry("Ann").attended)
+
     def test_the_first_read_leaves_old_registers_alone(self):
         self.session.date = date(2026, 10, 1)
         self.db.commit()
