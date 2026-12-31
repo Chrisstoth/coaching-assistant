@@ -65,9 +65,9 @@ Race data is still read live from LaneWatch and never copied. When a swimmer sto
 | The weekly timetable entry | `session` (day, venue, time, lanes, squads, coach) | `PoolSlot` | **Timetable slot** |
 | One slot on one date | `occurrence` | `Session` | **Session** |
 | Where | `place` + `mode` ("BSV LC", "50m mode") | `PoolSlot` course + pool config | **Venue** (from the hub's pool directory) |
-| Register mark: came | "Here" ("Everyone here") | "In" | **In** (agreed; hub button becomes "Everyone in") |
+| Register mark: came | "Here" ("Everyone here") | "In" | **In** (agreed; hub renamed 2026-12-31, button "Everyone in") |
 | Register mark: didn't come | "Away" | "Out" | **Out** (agreed) |
-| Turned up from another squad | "Someone else turned up" (saved, never counts against their own squad) | no separate mark | **Visitor** (agreed) |
+| Turned up from another squad | "Someone else turned up" (saved, never counts against their own squad) | no separate mark | **Visitor** (agreed; hub renamed 2026-12-31; the coaching assistant gets Visitors once it reads the hub's full roster, since today it lists only its own squad) |
 | Sets of squads (e.g. academy) | squad "groups" (Settings → Squads) | not held | **Decide**, see below |
 | Split of a squad in a session | not held | group 1/2/3, sub group A/B | **Group, sub group** |
 | Meet location | `venue` | `location` | **Venue** |
