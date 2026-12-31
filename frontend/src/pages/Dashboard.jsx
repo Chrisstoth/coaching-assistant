@@ -218,9 +218,9 @@ function SessionDesk({ sessions, earlier = [], canStep = true, onStep, onWeek, o
                         {busyKey === `${key}:register` ? busyLabel : <><DeskIcon name={session.registered ? 'done' : 'register'} />Register</>}
                       </button>
                     ) : (
-                      <button onClick={() => onFinish(session)} disabled={busy} title="Skip the debrief and mark this session complete"
-                        aria-label="Skip debrief and complete" className="desk-btn">
-                        {busyKey === `${key}:finish` ? 'Saving…' : <><DeskIcon name="hide" />Skip &amp; complete</>}
+                      <button onClick={() => onFinish(session)} disabled={busy} title="No debrief for this one: mark the session complete and stop asking about it"
+                        aria-label="Done, no debrief: mark this session complete" className="desk-btn">
+                        {busyKey === `${key}:finish` ? 'Saving…' : <><DeskIcon name="hide" />Done, no debrief</>}
                       </button>
                     )}
                   </>
