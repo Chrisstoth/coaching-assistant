@@ -117,6 +117,15 @@ class SavedHere(Base):
         self.assertIsNone(regs.queue_for_register(self.db, self.session, "r1", enqueue=enqueue))
         enqueue.assert_not_called()
 
+    def test_a_private_session_is_not_the_hub_s(self):
+        self.sw["Dee"].private_swimmer = True
+        self.mark(Dee=True)
+        enqueue = mock.Mock()
+        self.assertIsNone(regs.queue_for_register(self.db, self.session, "r1", enqueue=enqueue))
+        enqueue.assert_not_called()
+        self.mark(Ann=True)                 # a club swimmer on it too: the hub's register
+        self.assertEqual(regs.queue_for_register(self.db, self.session, "r2", enqueue=enqueue)["status"], "queued")
+
     def test_queued_for_the_hub_not_club_organiser(self):
         enqueue = mock.Mock()
         out = regs.queue_for_register(self.db, self.session, "r1", enqueue=enqueue)

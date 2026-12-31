@@ -73,6 +73,14 @@ def _links(db: DBSession) -> dict:
     return {l.swimmer_id: l.hub_id for l in db.query(models.ClubHubLink).all()}
 
 
+def _private_session(db: DBSession, session: models.Session) -> bool:
+    """Everyone on the register is a private swimmer: the club's hub has no part in it."""
+    flags = [bool(private) for (private,) in db.query(models.Swimmer.private_swimmer)
+             .join(models.SessionEntry, models.SessionEntry.swimmer_id == models.Swimmer.id)
+             .filter(models.SessionEntry.session_id == session.id).all()]
+    return bool(flags) and all(flags)
+
+
 def _pending(db: DBSession, session_id: int) -> bool:
     return db.query(models.AIOperation.id).filter(
         models.AIOperation.operation_type == OPERATION_TYPE, models.AIOperation.entity_id == session_id,
@@ -85,8 +93,9 @@ def _pending(db: DBSession, session_id: int) -> bool:
 # ---------------------------------------------------------------------------
 
 def queue_for_register(db: DBSession, session: models.Session, revision: str, *, enqueue) -> Optional[dict]:
-    """Called when a register is saved. None when the hub is not in use (the caller sends to Club Organiser itself)."""
-    if not club_hub.in_use(db):
+    """Called when a register is saved. None when the hub is not in use (the caller sends to Club Organiser itself),
+    or when it is a private session: everyone on it is a private swimmer, coached outside the club."""
+    if not club_hub.in_use(db) or _private_session(db, session):
         return None
     record = co_send._record(db, session.id)
     record.revision = revision
