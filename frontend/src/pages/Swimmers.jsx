@@ -59,9 +59,14 @@ export default function Swimmers() {
   const doDelete = async () => {
     setDeleting(true)
     try {
-      await api.bulkDeleteSwimmers([...selected])
-      setSwimmers(prev => prev.filter(s => !selected.has(s.id)))
+      const result = await api.bulkDeleteSwimmers([...selected])
+      const kept = new Set(result?.kept_linked_ids || [])
+      setSwimmers(prev => prev.filter(s => !selected.has(s.id) || kept.has(s.id)))
       clearSelect()
+      if (kept.size) {
+        alert(`Not removed, because they are in the club hub's list: ${result.kept_linked.join(', ')}. ` +
+          'To say they have left, or move them, open each one and ask the hub from Edit.')
+      }
     } catch (e) {
       alert(`Error: ${e.message}`)
     }

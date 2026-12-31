@@ -1690,6 +1690,31 @@ class ClubHubChange(Base):
     old_value = Column(String, nullable=True)
     new_value = Column(String, nullable=True)
     changed_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)   # the home-page notice for it, once dismissed
+
+    swimmer = relationship("Swimmer")
+
+
+class ClubHubRequest(Base):
+    """A coach's ask to the club hub (move a paired swimmer to another squad, or record they left).
+
+    The hub owns the squad, so a senior leader approves it there; this keeps the ask and
+    what was decided, read back from the hub, so the coach sees where it has got to.
+    """
+    __tablename__ = "club_hub_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    hub_request_id = Column(Integer, nullable=False, unique=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=True, index=True)
+    kind = Column(String, nullable=False)              # move / leave
+    target = Column(String, nullable=False)            # the squad, or Left
+    effective = Column(String, nullable=False)
+    note = Column(Text, nullable=True)
+    status = Column(String, nullable=False, default="pending")   # pending / approved / declined / withdrawn
+    decided_by = Column(String, nullable=True)
+    answer = Column(Text, nullable=True)
+    asked_at = Column(String, nullable=True)
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)
 
     swimmer = relationship("Swimmer")
 

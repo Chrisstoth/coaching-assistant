@@ -369,6 +369,9 @@ def bring_in(db: DBSession, hub: dict) -> dict:
         wanted = wanted_from_hub(h, swimmer.status)
         if swimmer.status == "visitor" and wanted.get("squad") in squads and "status" not in wanted:
             wanted["status"] = "active"                     # moved into the coach's squad in the hub
+        elif (swimmer.squad in squads and wanted.get("squad") and wanted["squad"] not in squads
+              and swimmer.status in ("active", "occasional") and "status" not in wanted):
+            wanted["status"] = "visitor"                    # moved to a squad this app is not for: off the registers, history kept
         if wanted.get("name") and link.hub_name != wanted["name"]:
             link.hub_name = wanted["name"]
         if link.hub_id.isdigit() and not swimmer.swimrankings_id:
@@ -480,13 +483,21 @@ def _prune(db: DBSession) -> None:
 
 
 def refresh(db: DBSession) -> dict:
-    """Read the hub and bring its details in. Raises HubError if the hub cannot be read."""
+    """Read the hub and bring its details in (and what leadership decided on the coach's asks).
+
+    Raises HubError if the hub's swimmers cannot be read.
+    """
     try:
         hub = read_swimmers()
     except HubError as exc:
         _last["error"] = str(exc)
         raise
-    return bring_in(db, hub)
+    result = bring_in(db, hub)
+    try:
+        read_requests(db)
+    except HubError:
+        pass                                  # the swimmers came in; the asks are read next time
+    return result
 
 
 def check(db: DBSession) -> dict:
@@ -692,3 +703,150 @@ def add_visitor(db: DBSession, hub_id: str) -> models.Swimmer:
     take_club_organiser_numbers(db, {hub_id: found})
     db.refresh(swimmer)
     return swimmer
+
+
+# ---------------------------------------------------------------------------
+# Asking the hub: a squad move, or that a swimmer has left the club
+# ---------------------------------------------------------------------------
+
+REQUEST_KINDS = ("move", "leave")
+
+
+def _store_request(db: DBSession, r: dict, swimmer_id: Optional[int] = None) -> models.ClubHubRequest:
+    row = db.query(models.ClubHubRequest).filter(models.ClubHubRequest.hub_request_id == int(r["id"])).first()
+    if row is None:
+        if swimmer_id is None:
+            link = db.query(models.ClubHubLink).filter(models.ClubHubLink.hub_id == str(r.get("swimmer"))).first()
+            swimmer_id = link.swimmer_id if link else None
+        row = models.ClubHubRequest(hub_request_id=int(r["id"]), swimmer_id=swimmer_id)
+        db.add(row)
+    row.kind, row.target, row.effective = r.get("kind") or "move", r.get("target") or "", r.get("effective") or ""
+    row.note, row.status, row.asked_at = r.get("note") or None, r.get("status") or "pending", r.get("asked_at")
+    row.decided_by, row.answer = r.get("decided_by") or None, r.get("answer") or None
+    return row
+
+
+def read_requests(db: DBSession) -> dict:
+    """The asks this app made and what leadership decided, and the club's squads."""
+    data = _request("GET", "/api/app/requests")
+    for r in data.get("requests") or []:
+        if isinstance(r, dict) and str(r.get("id") or "").isdigit() and (
+                "(Coaching Assistant)" in str(r.get("asked_by") or "") or r.get("asked_by") == "Coaching Assistant"):
+            _store_request(db, r)
+    db.commit()
+    squads = [s for s in data.get("squads") or [] if isinstance(s, str)]
+    _last["squads"] = squads
+    return {"squads": squads}
+
+
+def ask(db: DBSession, swimmer: models.Swimmer, kind: str, squad: Optional[str], effective: Optional[str],
+        note: Optional[str], reason: Optional[str] = None) -> models.ClubHubRequest:
+    """Ask the hub's leadership to move a paired swimmer to another squad, or record that they have left."""
+    link = link_for(db, swimmer.id)
+    if not link:
+        raise HubError("This swimmer is not paired with the club hub.", 400)
+    if kind not in REQUEST_KINDS:
+        raise HubError("Ask to move them to another squad, or say they have left the club.", 400)
+    body = {"id": link.hub_id, "kind": kind}
+    if kind == "move":
+        body["squad"] = squad
+    if effective:
+        body["effective"] = effective
+    if note:
+        body["note"] = note
+    if reason:
+        body["reason"] = reason
+    result = _request("POST", "/api/app/swimmer-request", body)
+    row = _store_request(db, result.get("request") or {}, swimmer.id)
+    db.commit()
+    return row
+
+
+def withdraw(db: DBSession, request_id: int) -> None:
+    row = db.get(models.ClubHubRequest, request_id)
+    if not row or row.status != "pending":
+        raise HubError("That ask has already been decided.", 409)
+    _request("POST", "/api/app/swimmer-request-withdraw", {"request": row.hub_request_id})
+    row.status = "withdrawn"
+    db.commit()
+
+
+def request_out(row: models.ClubHubRequest) -> dict:
+    return {"id": row.id, "swimmer_id": row.swimmer_id, "swimmer_name": row.swimmer.name if row.swimmer else None,
+            "kind": row.kind, "target": row.target, "effective": row.effective, "note": row.note, "status": row.status,
+            "decided_by": row.decided_by, "answer": row.answer, "asked_at": row.asked_at}
+
+
+def pending_for(db: DBSession, swimmer_id: int) -> Optional[dict]:
+    row = (db.query(models.ClubHubRequest)
+           .filter(models.ClubHubRequest.swimmer_id == swimmer_id, models.ClubHubRequest.status == "pending")
+           .order_by(models.ClubHubRequest.id.desc()).first())
+    return request_out(row) if row else None
+
+
+def hub_squads(db: DBSession) -> list[str]:
+    """The club's squads, to ask for a move to (read from the hub, kept from the last read)."""
+    if not _last.get("squads"):
+        read_requests(db)
+    return list(_last.get("squads") or [])
+
+
+# ---------------------------------------------------------------------------
+# Notices for the home page
+# ---------------------------------------------------------------------------
+
+NOTICE_DAYS = 60
+
+
+def notices(db: DBSession) -> list[dict]:
+    """What the coach should know from the hub, until dealt with or dismissed:
+
+    - a new swimmer to put in a group (only when their squad's season plan has groups; gone once they are in one)
+    - a swimmer who has left the club, or moved to a squad this app is not for
+    - what leadership decided on an ask
+    """
+    from datetime import timedelta
+    from backend.services import season_planner
+
+    since = datetime.now(timezone.utc) - timedelta(days=NOTICE_DAYS)
+    squads = coach_squads(db)
+    out: list[dict] = []
+    rows = (db.query(models.ClubHubChange)
+            .filter(models.ClubHubChange.dismissed_at.is_(None), models.ClubHubChange.changed_at >= since,
+                    models.ClubHubChange.field.in_(("added", "active", "squad")))
+            .order_by(models.ClubHubChange.id.desc()).all())
+    seen: set = set()
+    for c in rows:
+        swimmer = c.swimmer
+        if not swimmer or (c.field, c.swimmer_id) in seen:
+            continue
+        seen.add((c.field, c.swimmer_id))
+        if c.field == "added":
+            try:
+                week = season_planner.swimmer_week(db, swimmer)
+            except Exception:  # noqa: BLE001 - a plan that will not open is no reason to hide the rest
+                week = None
+            if swimmer.active and swimmer.status == "active" and week and week.get("groups") and not week.get("on_plan"):
+                out.append({"kind": "change", "id": c.id, "type": "new_swimmer", "swimmer_id": swimmer.id,
+                            "swimmer_name": swimmer.name, "squad": swimmer.squad, "dismissable": True})
+        elif c.field == "active" and c.new_value == "False":
+            out.append({"kind": "change", "id": c.id, "type": "left", "swimmer_id": swimmer.id,
+                        "swimmer_name": swimmer.name, "dismissable": True})
+        elif c.field == "squad" and c.old_value in squads and c.new_value not in squads:
+            out.append({"kind": "change", "id": c.id, "type": "moved", "swimmer_id": swimmer.id,
+                        "swimmer_name": swimmer.name, "squad": c.new_value, "from": c.old_value, "dismissable": True})
+    for r in (db.query(models.ClubHubRequest)
+              .filter(models.ClubHubRequest.dismissed_at.is_(None), models.ClubHubRequest.status.in_(("approved", "declined")))
+              .order_by(models.ClubHubRequest.id.desc()).limit(20)):
+        out.append({**request_out(r), "ask": r.kind, "kind": "request", "type": r.status, "dismissable": True})
+    return out
+
+
+def dismiss(db: DBSession, kind: str, ident: int) -> bool:
+    model = {"change": models.ClubHubChange, "request": models.ClubHubRequest}.get(kind)
+    row = db.get(model, ident) if model else None
+    if not row:
+        return False
+    row.dismissed_at = datetime.now(timezone.utc)
+    db.commit()
+    return True

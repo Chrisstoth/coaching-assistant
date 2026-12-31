@@ -389,19 +389,138 @@ class VisitorTests(PairedSquad):
         self.assertIn("Not Paired", names)
 
 
+class SeasonPlannerTests(PairedSquad):
+    """The planner places paired swimmers in groups, but their squad and being in the club are the hub's."""
+
+    def test_the_planner_does_not_move_a_paired_swimmer_to_another_squad_or_take_them_off(self):
+        from backend.services import season_planner
+        with mock.patch.object(season_planner, "load", return_value=mock.Mock(branches=["A"])):
+            self.db.add(models.PlanDoc(club=season_planner.CLUB, squad="Eta", key="roster", data={"swimmers": []}))
+            self.db.commit()
+            with self.assertRaises(ValueError) as caught:
+                season_planner.place_swimmer(self.db, "Eta", self.anna, "A")
+        self.assertIn("club hub", str(caught.exception))
+        self.db.refresh(self.anna)
+        self.assertEqual(self.anna.squad, "Zeta")
+
+        before = {"swimmers": [{"id": f"app{self.anna.id}", "name": "Anna Brooks", "branch": "A"},
+                               {"id": f"app{self.free.id}", "name": "Not Paired", "branch": "A"}]}
+        with mock.patch.object(season_planner, "load", return_value=None):
+            season_planner.sync_swimmers(self.db, "Zeta", before, {"swimmers": []})
+        self.db.refresh(self.anna)
+        self.db.refresh(self.free)
+        self.assertTrue(self.anna.active)       # paired: the hub says whether they are in the club
+        self.assertFalse(self.free.active)      # not paired: as before
+
+
+class AskTheHubTests(PairedSquad):
+    """Linked swimmers are not deleted or moved here: the coach asks, and leadership decides in the hub."""
+
+    def test_a_linked_swimmer_cannot_be_deleted_here(self):
+        from fastapi import HTTPException
+        from backend.routers import swimmers as swimmer_routes
+        with self.assertRaises(HTTPException) as caught:
+            swimmer_routes.delete_swimmer(self.anna.id, self.db)
+        self.assertEqual(caught.exception.status_code, 409)
+        out = swimmer_routes.bulk_delete_swimmers({"ids": [self.anna.id, self.free.id]}, self.db)
+        self.assertEqual((out["deleted"], out["kept_linked"]), (1, ["Anna Brooks"]))
+        self.assertIsNotNone(self.db.get(models.Swimmer, self.anna.id))
+
+    def test_ask_then_read_back_what_leadership_decided(self):
+        sent = []
+
+        def request(method, path, body=None):
+            sent.append((method, path, body))
+            if path == "/api/app/swimmer-request":
+                return {"ok": True, "request": {"id": 7, "swimmer": "101", "kind": "move", "target": "Eta", "effective": "2027-01-05",
+                                                "status": "pending", "asked_by": "Coach (Coaching Assistant)", "note": "Ready"}}
+            if path == "/api/app/requests":
+                return {"ok": True, "squads": ["Eta", "Zeta"], "requests": [
+                    {"id": 7, "swimmer": "101", "kind": "move", "target": "Eta", "effective": "2027-01-05", "status": "declined",
+                     "asked_by": "Coach (Coaching Assistant)", "decided_by": "Head Coach", "answer": "Not until after the gala"},
+                    {"id": 8, "swimmer": "103", "kind": "leave", "target": "Left", "effective": "2027-01-01", "status": "approved",
+                     "asked_by": "Someone in the hub"}]}
+            return {"ok": True}
+
+        with mock.patch.object(club_hub, "_request", side_effect=request):
+            row = club_hub.ask(self.db, self.anna, "move", "Eta", "2027-01-05", "Ready")
+            self.assertEqual(club_hub.pending_for(self.db, self.anna.id)["target"], "Eta")
+            self.assertEqual(sent[0][2], {"id": "101", "kind": "move", "squad": "Eta", "effective": "2027-01-05", "note": "Ready"})
+            self.assertEqual(club_hub.read_requests(self.db)["squads"], ["Eta", "Zeta"])
+        self.db.refresh(row)
+        self.assertEqual((row.status, row.answer), ("declined", "Not until after the gala"))
+        self.assertIsNone(club_hub.pending_for(self.db, self.anna.id))
+        self.assertEqual(self.db.query(models.ClubHubRequest).count(), 1, "only this app's asks are kept")
+        decided = [n for n in club_hub.notices(self.db) if n["kind"] == "request"]
+        self.assertEqual([(n["type"], n["swimmer_name"]) for n in decided], [("declined", "Anna Brooks")])
+        self.assertTrue(club_hub.dismiss(self.db, "request", decided[0]["id"]))
+        self.assertFalse([n for n in club_hub.notices(self.db) if n["kind"] == "request"])
+
+    def test_withdraw_only_while_waiting(self):
+        with mock.patch.object(club_hub, "_request", return_value={"ok": True, "request": {
+                "id": 9, "swimmer": "101", "kind": "leave", "target": "Left", "effective": "2027-01-01", "status": "pending"}}):
+            row = club_hub.ask(self.db, self.anna, "leave", None, None, None)
+            club_hub.withdraw(self.db, row.id)
+            with self.assertRaises(club_hub.HubError):
+                club_hub.withdraw(self.db, row.id)
+        with self.assertRaises(club_hub.HubError):
+            club_hub.ask(self.db, self.free, "leave", None, None, None)      # not paired
+
+
+class NoticeTests(PairedSquad):
+    """The home page: a new swimmer to put in a group, and who has left or moved away (dismissable)."""
+
+    def test_left_and_moved_away_show_until_dismissed_and_moving_away_makes_a_visitor(self):
+        self.db.add(models.PoolSlot(day_of_week=0, time="18:00", squad="Zeta", active=True))
+        self.db.commit()
+        hub = self.hub()
+        hub["swimmers"][0]["squad"] = "Eta"          # Anna (Zeta here) moved to Eta in the hub
+        club_hub.bring_in(self.db, hub)
+        self.db.refresh(self.anna)
+        self.assertEqual((self.anna.squad, self.anna.status), ("Eta", "injury"), "an injury is the coach's: kept")
+        types = {(n["type"], n["swimmer_name"]) for n in club_hub.notices(self.db)}
+        self.assertIn(("moved", "Anna Brooks-Vale"), types)      # the hub's name for her, too
+        self.assertIn(("left", "Pia Marlowe"), types)
+        left = next(n for n in club_hub.notices(self.db) if n["type"] == "left")
+        club_hub.dismiss(self.db, "change", left["id"])
+        self.assertNotIn("left", {n["type"] for n in club_hub.notices(self.db)})
+
+        self.zed.squad = "Zeta"
+        self.db.commit()
+        hub["swimmers"][1]["squad"] = "Eta"          # Zed moves away too, and is active: a visitor from now on
+        club_hub.bring_in(self.db, hub)
+        self.db.refresh(self.zed)
+        self.assertEqual((self.zed.squad, self.zed.status), ("Eta", "visitor"))
+
+    def test_a_new_swimmer_to_put_in_a_group_only_when_the_squad_uses_groups(self):
+        from backend.services import season_planner
+        self.db.add(models.PoolSlot(day_of_week=0, time="18:00", squad="Zeta", active=True))
+        self.db.commit()
+        hub = self.hub()
+        hub["swimmers"].append({"id": "2000001", "name": "Newly Joined", "dob": None, "gender": "M", "squad": "Zeta", "status": "active"})
+        club_hub.bring_in(self.db, hub)
+        with mock.patch.object(season_planner, "swimmer_week", return_value={"on_plan": False, "groups": [{"id": "A"}]}):
+            self.assertEqual([n["swimmer_name"] for n in club_hub.notices(self.db) if n["type"] == "new_swimmer"], ["Newly Joined"])
+        with mock.patch.object(season_planner, "swimmer_week", return_value={"on_plan": True, "groups": [{"id": "A"}]}):
+            self.assertFalse([n for n in club_hub.notices(self.db) if n["type"] == "new_swimmer"])
+        with mock.patch.object(season_planner, "swimmer_week", return_value=None):      # no groups: nothing to do
+            self.assertFalse([n for n in club_hub.notices(self.db) if n["type"] == "new_swimmer"])
+
+
 class CheckTests(PairedSquad):
     """Opening the register or the swimmers reads the hub, but not again moments later, and never gets in the way."""
 
     def test_check_reads_once_then_waits(self):
         club_hub._last["read_clock"] = None
         with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), \
-                mock.patch.object(club_hub, "read_swimmers", return_value=self.hub()) as read:
+                mock.patch.object(club_hub, "read_swimmers", return_value=self.hub()) as read, \
+                mock.patch.object(club_hub, "read_requests") as asks:
             first = club_hub.check(self.db)
             second = club_hub.check(self.db)
         self.assertTrue(first["checked"])
         self.assertGreater(first["changed"], 0)
         self.assertFalse(second["checked"])
-        self.assertEqual(read.call_count, 1)
+        self.assertEqual((read.call_count, asks.call_count), (1, 1))
 
     def test_check_is_quiet_when_the_hub_cannot_be_read_or_is_not_set_up(self):
         club_hub._last["read_clock"] = None

@@ -931,6 +931,11 @@ def _dob(v):
         return None
 
 
+def _paired_with_club_hub(db: DBSession, swimmer_id: int) -> bool:
+    """The club hub owns this swimmer's squad and whether they are in the club."""
+    return db.query(models.ClubHubLink.id).filter(models.ClubHubLink.swimmer_id == swimmer_id).first() is not None
+
+
 def sync_swimmers(db: DBSession, squad: str, before: Optional[dict], after: Optional[dict]) -> dict:
     """Make the app's swimmer list follow the planner's Squad tab.
 
@@ -939,7 +944,8 @@ def sync_swimmers(db: DBSession, squad: str, before: Optional[dict], after: Opti
       the register but the staff don't plan for them. Put back on a group, they
       are active again. Sabbatical and injury are the coach's call and are kept.
     - A swimmer removed from the planner is set inactive in the app, never
-      deleted, so their history stays.
+      deleted, so their history stays. Not one paired with the club hub: the hub
+      says whether they are in the club.
     """
     if not after:
         return {}
@@ -984,6 +990,8 @@ def sync_swimmers(db: DBSession, squad: str, before: Optional[dict], after: Opti
     for sid in was - now:
         old = next((s for s in before.get("swimmers", []) if str(s.get("id")) == sid), None)
         a = find(old) if old else None
+        if a and a.active and _paired_with_club_hub(db, a.id):
+            continue                             # whether they are in the club is the hub's to say
         if a and a.active:
             a.active = False
             left += 1
@@ -1027,6 +1035,9 @@ def place_swimmer(db: DBSession, squad: str, swimmer: models.Swimmer, group: str
     doc = db.query(models.PlanDoc).filter_by(club=CLUB, squad=squad, key="roster").first()
     if not plan or not doc:
         raise ValueError(f"{squad} has no season plan yet")
+    if swimmer.squad and swimmer.squad != squad and _paired_with_club_hub(db, swimmer.id):
+        raise ValueError(f"{swimmer.name}'s squad comes from the club hub. Move them to {squad} there, "
+                         "as a squad move; once it shows here, put them in a group.")
     if group and group not in plan.branches:
         raise ValueError("That group isn't in the season plan")
     if group and plan.ended(group, plan.week_of(on or date.today())):

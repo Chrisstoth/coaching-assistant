@@ -436,6 +436,8 @@ def update_swimmer(swimmer_id: int, body: SwimmerUpdate, db: DBSession = Depends
 @router.delete("/{swimmer_id}", status_code=204)
 def delete_swimmer(swimmer_id: int, db: DBSession = Depends(get_db)):
     swimmer = _get_or_404(swimmer_id, db)
+    if club_hub.link_for(db, swimmer.id):
+        raise HTTPException(409, "They are linked to the club hub, which would only add them back. Ask the hub instead: they have left the club, or move them to another squad.")
     _cascade_delete_swimmer(swimmer_id, db)
     db.delete(swimmer)
     db.commit()
@@ -448,14 +450,20 @@ def bulk_delete_swimmers(body: dict = Body(...), db: DBSession = Depends(get_db)
     if not ids:
         return {"deleted": 0}
     deleted = 0
+    kept: list[str] = []
+    kept_ids: list[int] = []
     for swimmer_id in ids:
         swimmer = db.query(models.Swimmer).filter(models.Swimmer.id == swimmer_id).first()
+        if swimmer and club_hub.link_for(db, swimmer.id):
+            kept.append(swimmer.name)            # linked to the club hub: asked for there, never deleted here
+            kept_ids.append(swimmer.id)
+            continue
         if swimmer:
             _cascade_delete_swimmer(swimmer_id, db)
             db.delete(swimmer)
             deleted += 1
     db.commit()
-    return {"deleted": deleted}
+    return {"deleted": deleted, "kept_linked": kept, "kept_linked_ids": kept_ids}
 
 
 def _cascade_delete_swimmer(swimmer_id: int, db: DBSession):
@@ -1729,7 +1737,8 @@ def _club_hub_out(s: models.Swimmer, db: DBSession) -> Optional[dict]:
     link = club_hub.link_for(db, s.id)
     if not link:
         return None
-    return {"hub_id": link.hub_id, "temporary": link.hub_id.startswith("T"), "url": club_hub.profile_url(link.hub_id)}
+    return {"hub_id": link.hub_id, "temporary": link.hub_id.startswith("T"), "url": club_hub.profile_url(link.hub_id),
+            "pending_request": club_hub.pending_for(db, s.id)}
 
 
 def _load_event_out(e: models.SwimmerLoadEvent) -> dict:

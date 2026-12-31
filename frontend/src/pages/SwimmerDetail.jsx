@@ -10,6 +10,7 @@ import StaffNotesPanel from '../components/StaffNotesPanel'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { clubHubCheck } from '../clubHubLinks'
+import ClubHubAsk from '../components/ClubHubAsk'
 import { SWIM_EVENTS } from '../swimEvents'
 import VoiceInput from '../components/VoiceInput'
 import ObservationsTab from '../components/ObservationsTab'
@@ -254,11 +255,15 @@ function SeasonPlanCard({ swimmer, onChanged }) {
         </p>
       )}
       <div className="flex gap-2">
-        <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad" disabled={busy}
-          className="flex-1 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-sm text-pool-100">
-          <option value="">Squad…</option>
-          {squads.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+        {swimmer.club_hub ? (
+          <span className="flex-1 px-2 py-1.5 text-sm text-pool-200" title="Their squad comes from the club hub">{swimmer.squad || 'No squad'}</span>
+        ) : (
+          <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad" disabled={busy}
+            className="flex-1 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-sm text-pool-100">
+            <option value="">Squad…</option>
+            {squads.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
         <select value={squad === week?.squad ? current : '__'} onChange={e => place(e.target.value)} aria-label="Group from this week" disabled={busy || !squad}
           className="flex-1 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-sm text-pool-100">
           <option value="__" disabled>Group from this week…</option>
@@ -2454,12 +2459,16 @@ export default function SwimmerDetail() {
                 </button>
               </div>
 
-              <button
-                onClick={() => { setDeleteError(''); setShowDeleteConfirm(true) }}
-                className="w-full bg-red-900 hover:bg-red-800 rounded-lg py-2.5 font-semibold text-sm text-red-100"
-              >
-                Remove Swimmer
-              </button>
+              {swimmer.club_hub ? (
+                <ClubHubAsk swimmer={swimmer} onChanged={() => api.getSwimmer(id).then(setSwimmer).catch(() => {})} />
+              ) : (
+                <button
+                  onClick={() => { setDeleteError(''); setShowDeleteConfirm(true) }}
+                  className="w-full bg-red-900 hover:bg-red-800 rounded-lg py-2.5 font-semibold text-sm text-red-100"
+                >
+                  Remove Swimmer
+                </button>
+              )}
             </div>
           </div>
         </div>

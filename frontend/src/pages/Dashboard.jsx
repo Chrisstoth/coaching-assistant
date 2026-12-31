@@ -5,6 +5,7 @@ import { api } from '../api'
 import { deskWeekStarts, earlierSessions, isSessionNear, localDateKey, sessionEnded, weekStartKey, weeklySessionQueue } from '../sessionProximity'
 import SessionCancellationDialog from '../components/SessionCancellationDialog'
 import ThisWeekCard from '../components/ThisWeekCard'
+import ClubHubNotices from '../components/ClubHubNotices'
 
 const DESK_ICON_PATHS = {
   open: <path d="M5 12h14M13 6l6 6-6 6" />,
@@ -1903,6 +1904,9 @@ export default function Dashboard() {
       ) : (
         <>
           <SetupChecklist />
+
+          {/* New swimmers to put in a group, who has left or moved, and asks leadership decided */}
+          <ClubHubNotices />
 
           {/* Who is training, and who can't: injured, ill and away are the first page of it */}
           {!loading && (pulse.length > 0 || unwell.length > 0) && <SquadPulse pulse={pulse} unwell={unwell} away={availability} />}

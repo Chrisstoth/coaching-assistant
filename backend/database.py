@@ -66,6 +66,10 @@ def _apply_migrations():
             add_col("import_items", "text", "TEXT")
             add_col("import_items", "meta", "JSON")
 
+        # The home-page notice for a club hub change, once dismissed
+        if "club_hub_changes" in insp.get_table_names():
+            add_col("club_hub_changes", "dismissed_at", "DATETIME")
+
         if "swimmers" in insp.get_table_names():
             add_col("swimmers", "course_bias", "VARCHAR")
             add_col("swimmers", "updated_at", "DATETIME")

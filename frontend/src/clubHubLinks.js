@@ -97,3 +97,22 @@ export function visitorEntry(swimmer) {
     coach_observation: '', response: null, ai_characterisation: null, ai_expected_response: null,
   }
 }
+
+// An ask to the hub, in words: "move to Gold from 5 Jan", "left the club on 1 Jan".
+export function askWords(ask) {
+  const when = ask.effective ? new Date(`${ask.effective}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''
+  return ask.kind === 'leave' || ask.ask === 'leave'
+    ? `left the club${when ? ` on ${when}` : ''}`
+    : `move to ${ask.target}${when ? ` from ${when}` : ''}`
+}
+
+// One home-page notice from the club hub.
+export function noticeWords(n) {
+  if (n.type === 'new_swimmer') return { text: `is new in ${n.squad || 'the squad'}: put them in a group.` }
+  if (n.type === 'left') return { text: 'has left the club.' }
+  if (n.type === 'moved') return { text: `has moved to ${n.squad}.`, detail: 'Their history stays here. Add them as a visitor if they come to a session.' }
+  const asked = askWords(n).replace(/^move to/, 'moving to').replace(/^left the club/, 'leaving the club')
+  if (n.type === 'approved') return { text: `${asked}: approved in the club hub.`, detail: n.decided_by ? `Approved by ${n.decided_by}` : '' }
+  if (n.type === 'declined') return { text: `${asked}: declined in the club hub.`, detail: n.answer ? `${n.decided_by ? `${n.decided_by}: ` : ''}${n.answer}` : '' }
+  return { text: '' }
+}

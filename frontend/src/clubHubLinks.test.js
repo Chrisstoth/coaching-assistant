@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changeWords, clubHubCheck, visitorEntry, visitorMatches, confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
+import { askWords, changeWords, clubHubCheck, noticeWords, visitorEntry, visitorMatches, confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
 
 const suggestions = [
   { swimmer_id: 1, hub_id: '1234567', hub_name: 'Anna Brooks', confidence: 'same Tiref' },
@@ -73,4 +73,14 @@ test('the visitor search finds by name and leaves out who is already on the regi
   assert.equal(row.attended, true)
   assert.equal(row.expected, false)
   assert.equal(row.visitor, true)
+})
+
+test('asks and notices read plainly', () => {
+  assert.equal(askWords({ kind: 'move', target: 'Gold', effective: '2027-01-05' }), 'move to Gold from 5 Jan')
+  assert.equal(askWords({ kind: 'leave', target: 'Left', effective: '2027-01-01' }), 'left the club on 1 Jan')
+  assert.equal(noticeWords({ type: 'new_swimmer', squad: 'Silver 1' }).text, 'is new in Silver 1: put them in a group.')
+  assert.equal(noticeWords({ type: 'left' }).text, 'has left the club.')
+  const declined = noticeWords({ type: 'declined', ask: 'move', target: 'Gold', effective: '2027-01-05', decided_by: 'Head Coach', answer: 'After the gala' })
+  assert.equal(declined.text, 'moving to Gold from 5 Jan: declined in the club hub.')
+  assert.equal(declined.detail, 'Head Coach: After the gala')
 })

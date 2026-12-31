@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
+from backend import models
 from backend.services import club_hub
 
 router = APIRouter()
@@ -73,6 +74,66 @@ def add_visitor(body: VisitorIn, db: Session = Depends(get_db)):
     except club_hub.HubError as exc:
         raise HTTPException(exc.status or 502, str(exc))
     return {"swimmer_id": s.id, "swimmer_name": s.name, "squad": s.squad, "visitor": s.status == "visitor"}
+
+
+class AskIn(BaseModel):
+    swimmer_id: int
+    kind: str = Field(..., pattern=r"^(move|leave)$")
+    squad: Optional[str] = Field(default=None, max_length=80)
+    effective: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    reason: Optional[str] = Field(default=None, pattern=r"^(progression|choice|other)?$")
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class DismissIn(BaseModel):
+    kind: str = Field(..., pattern=r"^(change|request)$")
+    id: int
+
+
+@router.get("/squads")
+def squads(db: Session = Depends(get_db)):
+    """The club's squads, to ask for a move to."""
+    try:
+        return {"squads": club_hub.hub_squads(db)}
+    except club_hub.HubError as exc:
+        raise HTTPException(exc.status or 502, str(exc))
+
+
+@router.post("/requests")
+def ask(body: AskIn, db: Session = Depends(get_db)):
+    """Ask the hub's leadership: move this swimmer to another squad, or record that they have left the club."""
+    swimmer = db.get(models.Swimmer, body.swimmer_id)
+    if not swimmer:
+        raise HTTPException(404, "Swimmer not found.")
+    try:
+        row = club_hub.ask(db, swimmer, body.kind, body.squad, body.effective, body.note, body.reason)
+    except club_hub.HubError as exc:
+        status = exc.status or 502
+        raise HTTPException(status if status in (400, 409) else 502, str(exc))
+    return club_hub.request_out(row)
+
+
+@router.post("/requests/{request_id}/withdraw")
+def withdraw(request_id: int, db: Session = Depends(get_db)):
+    try:
+        club_hub.withdraw(db, request_id)
+    except club_hub.HubError as exc:
+        status = exc.status or 502
+        raise HTTPException(status if status in (400, 409) else 502, str(exc))
+    return {"withdrawn": True}
+
+
+@router.get("/notices")
+def notices(db: Session = Depends(get_db)):
+    """For the home page: new swimmers to put in a group, who has left or moved, and what leadership decided."""
+    return {"notices": club_hub.notices(db)}
+
+
+@router.post("/notices/dismiss")
+def dismiss(body: DismissIn, db: Session = Depends(get_db)):
+    if not club_hub.dismiss(db, body.kind, body.id):
+        raise HTTPException(404, "That notice is not there.")
+    return {"dismissed": True}
 
 
 @router.post("/refresh")

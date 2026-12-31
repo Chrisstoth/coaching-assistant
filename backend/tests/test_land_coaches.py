@@ -238,7 +238,7 @@ class LandCoachTests(unittest.TestCase):
             for private, energy in ((False, 4), (True, 2)):
                 db.add(models.SwimmerNote(swimmer_id=self.sam_id, subject_kind="session", subject_label="Swim", subject_key=f"session:{swim_id}",
                                           text="words", ratings={"energy_after": energy, "attitude": 5}, private=private,
-                                          created_at=NOW + timedelta(minutes=1)))
+                                          created_at=datetime.now(timezone.utc) + timedelta(minutes=1)))  # after the agreement, however long the run
             db.commit()
         self.assertEqual(today()["pool"][0]["energy"], {"energy_after": 4})
         sheet = self.http.get(f"{path}/sessions/{swim_id}", headers=alex)
