@@ -1118,8 +1118,11 @@ def submit_register(
     # The same attendance goes to Club Organiser. The register is already saved and never waits on this.
     sent = None
     try:
-        from backend.services import club_organiser_send
-        sent = club_organiser_send.queue_for_register(db, session, revision, enqueue=enqueue_operation)
+        from backend.services import club_hub_registers, club_organiser_send
+        # With the club hub in use it goes there, and the hub sends it on to Club Organiser.
+        sent = club_hub_registers.queue_for_register(db, session, revision, enqueue=enqueue_operation)
+        if sent is None:
+            sent = club_organiser_send.queue_for_register(db, session, revision, enqueue=enqueue_operation)
     except Exception:  # noqa: BLE001 - the register is saved whatever happens here
         db.rollback()
         import logging

@@ -224,18 +224,29 @@ def get_send(session_id: int, db: Session = Depends(get_db)):
 @router.post("/sends/{session_id}/retry")
 def retry_send(session_id: int, db: Session = Depends(get_db)):
     """Send this session's register again (the coach asked)."""
-    result = club_organiser_send.requeue(db, session_id, enqueue=ai_operations.enqueue_operation)
+    from backend.services import club_hub_registers
+    result = club_hub_registers.requeue(db, session_id, enqueue=ai_operations.enqueue_operation)
+    if result is None:
+        result = club_organiser_send.requeue(db, session_id, enqueue=ai_operations.enqueue_operation)
     if result is None:
         raise HTTPException(404, "That session was not found, or no Club Organiser login is stored.")
     return result
 
 
 @router.post("/register/{session_id}/read")
-def read_register(session_id: int, db: Session = Depends(get_db)):
-    """Who is ticked on Club Organiser for a session that has happened. Changes nothing, here or there."""
+def read_register(session_id: int, auto: bool = False, db: Session = Depends(get_db)):
+    """Who is ticked on Club Organiser for a session that has happened. Changes nothing, here or there.
+
+    `auto` is the register reading Club Organiser by itself as it opens. With the club hub in use that is not done:
+    the hub checks Club Organiser that evening, a week on and four weeks on, and its changes come here anyway.
+    The coach can still ask for a read."""
     session = db.query(models.Session).filter(models.Session.id == session_id).first()
     if not session:
         raise HTTPException(404, "Session not found.")
+    if auto:
+        from backend.services import club_hub
+        if club_hub.in_use(db):
+            raise HTTPException(409, "The club hub keeps this register in step with Club Organiser.")
     try:
         return club_organiser_import.read_register(db, session)
     except club_organiser_import.ImportProblem as exc:

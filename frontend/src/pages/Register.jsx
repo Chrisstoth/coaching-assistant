@@ -452,7 +452,7 @@ export default function Register() {
     setImported(null)
     setCoOffer(null)
     try {
-      const read = await whenAwake(() => api.readClubOrganiserRegister(id), { attempts: 2 })
+      const read = await whenAwake(() => api.readClubOrganiserRegister(id, mode !== 'manual'), { attempts: 2 })
       const now = latest.current
       if (mode === 'manual') { applyFromClubOrganiser(read); return }
       const result = applyClubOrganiser(now.entries, read, now.groupCount)

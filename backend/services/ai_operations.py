@@ -288,6 +288,9 @@ def process_operation(operation_id: int) -> bool:
                 elif row.operation_type == "club_organiser_send":
                     from backend.services import club_organiser_send
                     summary = club_organiser_send.run_operation(row, db)
+                elif row.operation_type == "club_hub_register":
+                    from backend.services import club_hub_registers
+                    summary = club_hub_registers.run_operation(row, db)
                 elif row.operation_type == "history_import_batch":
                     from backend.services import import_queue
                     done = import_queue.run_batch(db, limit=int((row.payload or {}).get("limit") or 50),

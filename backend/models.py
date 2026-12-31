@@ -2328,3 +2328,23 @@ class TermsAcceptance(Base):
     ref_id = Column(Integer, nullable=False, default=0)
     version = Column(String, nullable=False)
     accepted_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubHubRegister(Base):
+    """A register the club hub has (services/club_hub_registers.py), as last applied here.
+
+    The hub keeps one register per session for the club: saved here, in the hub, or found on Club
+    Organiser. Each change there has a revision; the newest applied here is where the next read starts.
+    """
+    __tablename__ = "club_hub_registers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    hub_session = Column(String, nullable=False)
+    date = Column(Date, nullable=False)
+    revision = Column(Integer, nullable=False, index=True)
+    origin = Column(String, nullable=True)                 # hub / coaching-assistant / club-organiser / club-organiser-correction
+    session_id = Column(Integer, ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True, index=True)
+    note = Column(Text, nullable=True)                      # what was changed here, or why it matched no session
+    applied_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (UniqueConstraint("hub_session", "date", name="uq_club_hub_register"),)

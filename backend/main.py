@@ -349,13 +349,19 @@ async def lifespan(app: FastAPI):
     if os.getenv("AI_OPERATION_WORKER_ENABLED", "true").lower() not in {"0", "false", "no"}:
         recover_interrupted_operations()
         operation_worker = asyncio.create_task(run_operation_worker())
-    hub_sync = None
+    hub_sync = register_sync = None
     if os.getenv("CLUB_HUB_SYNC_ENABLED", "true").lower() not in {"0", "false", "no"}:
         from backend.services.club_hub import run_sync_loop
         hub_sync = asyncio.create_task(run_sync_loop())
+        from backend.services.club_hub_registers import run_loop as run_register_loop
+        register_sync = asyncio.create_task(run_register_loop())
     try:
         yield
     finally:
+        if register_sync:
+            register_sync.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await register_sync
         if hub_sync:
             hub_sync.cancel()
             with contextlib.suppress(asyncio.CancelledError):
