@@ -16,14 +16,24 @@ Pairing suggestions, strongest first:
     close name, same date of birth - a middle name or a slipped letter
     same name, different date of birth / close name - never ticked: the coach decides
 
-Only the hub's ID and the name it carried are stored here.
+Only the hub's ID and the name it carried are stored for the pairing. Once paired,
+the hub's name, date of birth, F/M, squad and status are brought in over the
+swimmer's own (bring_in). The hub is read when it matters: when the coach opens
+the register, the swimmer list or a swimmer (check, at most every couple of
+minutes), after pairing, on request, and once a day in the background as a backstop.
+Status here keeps what the hub does not know: a long-term injury, or a uni /
+visiting swimmer. Paused in the hub is On Sabbatical here; Left takes them off
+the squad. Each change is recorded so the coach can see why something moved.
 """
 
 from __future__ import annotations
 
 import os
 import re
-from datetime import date
+import threading
+import time
+from datetime import date, datetime, timezone
+from urllib.parse import quote
 from typing import Optional
 
 import httpx
@@ -39,6 +49,13 @@ MIN_KEY_LENGTH = 32
 HUB_ID = re.compile(r"^(\d{1,12}|T\d{4,})$")
 
 TICKED = {"same Tiref", "same name and date of birth", "same name"}
+SYNC_HOURS = 24          # the backstop; opening the register or the swimmers reads the hub anyway
+FRESH_SECONDS = 120     # a check this soon after the last read does not read again
+KEEP_CHANGES = 300
+# The hub owns these on a paired swimmer; the coach changes them there (name, date of birth and F/M can be sent from here).
+HUB_FIELDS = ("name", "dob", "gender", "squad", "status")
+_last = {"read_at": None, "error": None}
+_reading = threading.Lock()
 
 
 class HubError(Exception):
@@ -283,3 +300,179 @@ def unlink(db: DBSession, swimmer_id: int) -> bool:
     count = db.query(models.ClubHubLink).filter(models.ClubHubLink.swimmer_id == swimmer_id).delete()
     db.commit()
     return bool(count)
+
+
+# ---------------------------------------------------------------------------
+# Bringing the hub's details in over paired swimmers
+# ---------------------------------------------------------------------------
+
+def profile_url(hub_id: str) -> str:
+    return f"{HUB_URL}/#swimmer/{quote(str(hub_id), safe='')}?from=squads"
+
+
+def link_for(db: DBSession, swimmer_id: int) -> Optional[models.ClubHubLink]:
+    return db.query(models.ClubHubLink).filter(models.ClubHubLink.swimmer_id == swimmer_id).first()
+
+
+def _hub_date(value) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def wanted_from_hub(h: dict, current_status: Optional[str]) -> dict:
+    """What a paired swimmer here should look like, given the hub's record."""
+    wanted: dict = {}
+    name = " ".join(str(h.get("name") or "").split())
+    if name:
+        wanted["name"] = name
+    born = _hub_date(h.get("dob"))
+    if born:
+        wanted["dob"] = born
+    if h.get("gender") in ("F", "M"):
+        wanted["gender"] = h["gender"]
+    if h.get("squad"):
+        wanted["squad"] = str(h["squad"])
+    hub_status = h.get("status") or "active"
+    wanted["active"] = hub_status != "left"
+    if hub_status == "paused":
+        wanted["status"] = "sabbatical"
+    elif hub_status == "active" and current_status == "sabbatical":
+        wanted["status"] = "active"        # back from a pause; an injury or uni / visiting is kept
+    return wanted
+
+
+def _text(value) -> Optional[str]:
+    if value is None:
+        return None
+    return value.isoformat() if isinstance(value, date) else str(value)
+
+
+def bring_in(db: DBSession, hub: dict) -> dict:
+    """Copy the hub's details over each paired swimmer and record what changed."""
+    follow_id_changes(db, hub["id_changes"])
+    by_id = {str(h["id"]): h for h in hub["swimmers"]}
+    changed: list[dict] = []
+    for link in db.query(models.ClubHubLink).all():
+        h, swimmer = by_id.get(link.hub_id), link.swimmer
+        if not h or not swimmer:
+            continue
+        wanted = wanted_from_hub(h, swimmer.status)
+        if wanted.get("name") and link.hub_name != wanted["name"]:
+            link.hub_name = wanted["name"]
+        for field, value in wanted.items():
+            old = getattr(swimmer, field)
+            if old == value:
+                continue
+            setattr(swimmer, field, value)
+            db.add(models.ClubHubChange(swimmer_id=swimmer.id, field=field, old_value=_text(old), new_value=_text(value)))
+            changed.append({"swimmer_id": swimmer.id, "swimmer_name": swimmer.name, "field": field,
+                            "old": _text(old), "new": _text(value)})
+    db.commit()
+    _prune(db)
+    _last.update(read_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), error=None, read_clock=time.monotonic())
+    return {"changed": changed, "read_at": _last["read_at"]}
+
+
+def _prune(db: DBSession) -> None:
+    keep = [r.id for r in db.query(models.ClubHubChange.id).order_by(models.ClubHubChange.id.desc()).limit(KEEP_CHANGES)]
+    if len(keep) == KEEP_CHANGES:
+        db.query(models.ClubHubChange).filter(models.ClubHubChange.id < min(keep)).delete(synchronize_session=False)
+        db.commit()
+
+
+def refresh(db: DBSession) -> dict:
+    """Read the hub and bring its details in. Raises HubError if the hub cannot be read."""
+    try:
+        hub = read_swimmers()
+    except HubError as exc:
+        _last["error"] = str(exc)
+        raise
+    return bring_in(db, hub)
+
+
+def check(db: DBSession) -> dict:
+    """Read the hub if it matters: set up, someone is paired, and not read in the last couple of minutes.
+
+    Never raises: a page opening carries on with what it has if the hub cannot be read.
+    """
+    if not configured() or not db.query(models.ClubHubLink.id).first():
+        return {"checked": False, "changed": 0}
+    clock = _last.get("read_clock")
+    if clock is not None and time.monotonic() - clock < FRESH_SECONDS:
+        return {"checked": False, "changed": 0}
+    if not _reading.acquire(blocking=False):        # another page is already reading it
+        return {"checked": False, "changed": 0}
+    try:
+        _last["read_clock"] = time.monotonic()        # a failing hub is not asked again straight away either
+        return {"checked": True, "changed": len(refresh(db)["changed"])}
+    except HubError as exc:
+        return {"checked": False, "changed": 0, "error": str(exc)}
+    finally:
+        _reading.release()
+
+
+def recent_changes(db: DBSession, limit: int = 30) -> list[dict]:
+    rows = db.query(models.ClubHubChange).order_by(models.ClubHubChange.id.desc()).limit(limit).all()
+    return [
+        {"swimmer_id": r.swimmer_id, "swimmer_name": r.swimmer.name if r.swimmer else None, "field": r.field,
+         "old": r.old_value, "new": r.new_value, "at": r.changed_at.isoformat() if r.changed_at else None}
+        for r in rows
+    ]
+
+
+def last_read() -> dict:
+    return {"read_at": _last["read_at"], "error": _last["error"]}
+
+
+def send_corrections(db: DBSession, swimmer: models.Swimmer, fields: dict) -> list[str]:
+    """Send a correction to name, date of birth or F/M to the hub first, for a paired swimmer.
+
+    Returns the fields the hub took; raises HubError if it would not, so nothing is saved here either.
+    """
+    link = link_for(db, swimmer.id)
+    if not link:
+        return []
+    body: dict = {"id": link.hub_id}
+    for field in ("name", "dob", "gender"):
+        if field in fields and fields[field] != getattr(swimmer, field):
+            value = fields[field]
+            if field == "dob":
+                if not value:
+                    continue
+                value = _text(value)
+            body[field] = value
+    if len(body) == 1:
+        return []
+    result = _request("POST", "/api/app/swimmer-edit", body)
+    if body.get("name"):
+        link.hub_name = " ".join(str(body["name"]).split())
+    return list(result.get("changed") or [])
+
+
+async def run_sync_loop() -> None:
+    """Once a day (and soon after starting), bring the hub's details in over paired swimmers. Quiet when not set up or nothing is paired."""
+    import asyncio
+    import logging
+    from backend.database import SessionLocal
+
+    log = logging.getLogger(__name__)
+
+    def once() -> None:
+        db = SessionLocal()
+        try:
+            if configured() and db.query(models.ClubHubLink.id).first():
+                refresh(db)
+        except HubError as exc:
+            log.warning("Club hub read failed: %s", exc)
+        except Exception:
+            db.rollback()
+            log.exception("Club hub read failed")
+        finally:
+            db.close()
+
+    await asyncio.sleep(60)          # let the server finish starting
+    while True:
+        await asyncio.to_thread(once)
+        await asyncio.sleep(SYNC_HOURS * 3600)

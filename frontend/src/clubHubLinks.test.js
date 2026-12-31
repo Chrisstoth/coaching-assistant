@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
+import { changeWords, clubHubCheck, confidenceWords, defaultSelection, hubChoices, pairsToSave } from './clubHubLinks.js'
 
 const suggestions = [
   { swimmer_id: 1, hub_id: '1234567', hub_name: 'Anna Brooks', confidence: 'same Tiref' },
@@ -44,4 +44,17 @@ test('the less certain ones say to check them', () => {
   assert.equal(confidenceWords('same Tiref'), 'same Tiref')
   assert.match(confidenceWords('close name, same date of birth'), /check this one/)
   assert.match(confidenceWords('same name, different date of birth'), /different date of birth/)
+})
+
+test('changes from the hub read plainly', () => {
+  assert.equal(changeWords({ field: 'squad', old: 'Silver 1', new: 'Gold' }), 'squad Silver 1 → Gold')
+  assert.equal(changeWords({ field: 'dob', old: null, new: '2012-03-04' }), 'date of birth 2012-03-04')
+  assert.equal(changeWords({ field: 'active', old: 'True', new: 'False' }), 'left the club (off the squad here)')
+  assert.equal(changeWords({ field: 'status', old: 'active', new: 'sabbatical' }), 'on sabbatical (paused in the hub)')
+})
+
+test('the check as a page opens never holds it up', async () => {
+  assert.equal(await clubHubCheck(async () => ({ checked: true, changed: 3 })), 3)
+  assert.equal(await clubHubCheck(async () => { throw new Error('offline') }), 0)
+  assert.equal(await clubHubCheck(() => new Promise(() => {}), 20), 0)
 })

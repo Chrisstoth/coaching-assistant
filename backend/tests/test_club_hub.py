@@ -131,6 +131,126 @@ class StoredLinkTests(unittest.TestCase):
         self.assertFalse(club_hub.unlink(self.db, self.zed.id))
 
 
+class PairedSquad(unittest.TestCase):
+    """Three swimmers paired with the hub, one not."""
+
+    @classmethod
+    def setUpClass(cls):
+        models.Base.metadata.create_all(bind=engine)
+
+    def setUp(self):
+        reset_database()
+        self.db = SessionLocal()
+        self.anna = models.Swimmer(name="Anna Brooks", squad="Zeta", status="injury")
+        self.zed = models.Swimmer(name="Zed Quill", squad="Zeta", status="sabbatical", dob=date(2011, 1, 2))
+        self.pia = models.Swimmer(name="Pia Marlowe", squad="Zeta")
+        self.free = models.Swimmer(name="Not Paired", squad="Zeta")
+        self.db.add_all([self.anna, self.zed, self.pia, self.free])
+        self.db.commit()
+        club_hub.save_links(self.db, [{"swimmer_id": self.anna.id, "hub_id": "101"},
+                                      {"swimmer_id": self.zed.id, "hub_id": "T0002"},
+                                      {"swimmer_id": self.pia.id, "hub_id": "103"}])
+
+    def tearDown(self):
+        self.db.close()
+
+    def hub(self):
+        return {"swimmers": [
+            {"id": "101", "name": "Anna  Brooks-Vale", "dob": "2012-03-04", "gender": "F", "squad": "Eta", "status": "active"},
+            {"id": "1234567", "name": "Zed Quill", "dob": None, "gender": "M", "squad": "Zeta", "status": "active"},
+            {"id": "103", "name": "Pia Marlowe", "dob": "2013-02-02", "gender": "F", "squad": "Zeta", "status": "left"},
+            {"id": "104", "name": "Not Paired", "dob": "2010-01-01", "gender": "F", "squad": "Eta", "status": "paused"},
+        ], "id_changes": {"T0002": "1234567"}}
+
+
+class BringInTests(PairedSquad):
+    def test_the_hub_s_details_come_in_and_each_change_is_recorded(self):
+        result = club_hub.bring_in(self.db, self.hub())
+        for s in (self.anna, self.zed, self.pia, self.free):
+            self.db.refresh(s)
+        self.assertEqual((self.anna.name, self.anna.dob, self.anna.gender, self.anna.squad, self.anna.status),
+                         ("Anna Brooks-Vale", date(2012, 3, 4), "F", "Eta", "injury"))   # the injury is the coach's
+        self.assertEqual(self.zed.status, "active")            # back from the pause
+        self.assertEqual(self.zed.dob, date(2011, 1, 2))      # the hub has none: kept
+        self.assertFalse(self.pia.active)                      # left
+        self.assertEqual((self.free.squad, self.free.status), ("Zeta", "active"))   # not paired: untouched
+        fields = {(c["swimmer_id"], c["field"]) for c in result["changed"]}
+        self.assertIn((self.anna.id, "squad"), fields)
+        self.assertIn((self.pia.id, "active"), fields)
+        self.assertEqual(len(club_hub.recent_changes(self.db)), len(result["changed"]))
+        self.assertEqual(club_hub.bring_in(self.db, self.hub())["changed"], [], "a second read changes nothing")
+
+    def test_paused_in_the_hub_is_a_sabbatical_here(self):
+        hub = self.hub()
+        hub["swimmers"][0]["status"] = "paused"
+        club_hub.bring_in(self.db, hub)
+        self.db.refresh(self.anna)
+        self.assertEqual(self.anna.status, "sabbatical")
+        self.assertTrue(self.anna.active)
+
+    def test_edits_here_go_to_the_hub_first_and_squad_and_pause_stay_there(self):
+        from fastapi import HTTPException
+        from backend.routers import swimmers as swimmer_routes
+
+        sent = []
+        with mock.patch.object(club_hub, "_request", side_effect=lambda m, p, b=None: sent.append((p, b)) or {"ok": True, "changed": ["name"]}):
+            out = swimmer_routes.update_swimmer(self.pia.id, swimmer_routes.SwimmerUpdate(name="Pia Marlowe-Quent", profile_notes="x"), self.db)
+        self.assertEqual(sent, [("/api/app/swimmer-edit", {"id": "103", "name": "Pia Marlowe-Quent"})])
+        self.assertEqual(out["name"], "Pia Marlowe-Quent")
+        self.assertEqual(out["club_hub"]["url"], f"{club_hub.HUB_URL}/#swimmer/103?from=squads")
+
+        with mock.patch.object(club_hub, "_request", side_effect=club_hub.HubError("Enter a name.", 400)):
+            with self.assertRaises(HTTPException) as caught:
+                swimmer_routes.update_swimmer(self.pia.id, swimmer_routes.SwimmerUpdate(name="Somebody Else"), self.db)
+        self.assertEqual(caught.exception.status_code, 400)
+        self.db.refresh(self.pia)
+        self.assertEqual(self.pia.name, "Pia Marlowe-Quent", "the hub said no, so nothing changed here")
+
+        for change in ({"squad": "Eta"}, {"status": "sabbatical"}, {"active": False}):
+            with self.assertRaises(HTTPException) as caught:
+                swimmer_routes.update_swimmer(self.pia.id, swimmer_routes.SwimmerUpdate(**change), self.db)
+            self.assertEqual(caught.exception.status_code, 409)
+        with mock.patch.object(club_hub, "_request") as request:
+            swimmer_routes.update_swimmer(self.pia.id, swimmer_routes.SwimmerUpdate(status="injury"), self.db)
+            swimmer_routes.update_swimmer(self.free.id, swimmer_routes.SwimmerUpdate(squad="Eta", name="Changed Here"), self.db)
+            request.assert_not_called()
+
+
+class CheckTests(PairedSquad):
+    """Opening the register or the swimmers reads the hub, but not again moments later, and never gets in the way."""
+
+    def test_check_reads_once_then_waits(self):
+        club_hub._last["read_clock"] = None
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), \
+                mock.patch.object(club_hub, "read_swimmers", return_value=self.hub()) as read:
+            first = club_hub.check(self.db)
+            second = club_hub.check(self.db)
+        self.assertTrue(first["checked"])
+        self.assertGreater(first["changed"], 0)
+        self.assertFalse(second["checked"])
+        self.assertEqual(read.call_count, 1)
+
+    def test_check_is_quiet_when_the_hub_cannot_be_read_or_is_not_set_up(self):
+        club_hub._last["read_clock"] = None
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), \
+                mock.patch.object(club_hub, "read_swimmers", side_effect=club_hub.HubError("Could not reach the club hub.", 502)):
+            result = club_hub.check(self.db)
+        self.assertEqual((result["checked"], result["error"]), (False, "Could not reach the club hub."))
+        club_hub._last["read_clock"] = None
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}), \
+                mock.patch.object(club_hub, "read_swimmers") as read:
+            self.assertFalse(club_hub.check(self.db)["checked"])
+            read.assert_not_called()
+
+    def test_nothing_paired_means_no_read(self):
+        self.db.query(models.ClubHubLink).delete()
+        self.db.commit()
+        club_hub._last["read_clock"] = None
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), mock.patch.object(club_hub, "read_swimmers") as read:
+            self.assertFalse(club_hub.check(self.db)["checked"])
+            read.assert_not_called()
+
+
 class KeyTests(unittest.TestCase):
     def test_nothing_is_sent_without_the_key(self):
         with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):

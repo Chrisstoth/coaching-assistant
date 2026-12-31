@@ -15,6 +15,7 @@ from backend.services import claude_service
 from backend.services import swimmer_load
 from backend.services.relays import swimmer_relays
 from backend.services import interview_staff
+from backend.services import club_hub
 from backend.services.importer import match_or_create_swimmer
 from backend.services.profile_status import FOUNDATION_AREAS, FOUNDATION_KEY_ALIASES, build_profile_status
 
@@ -395,7 +396,20 @@ def get_swimmer(swimmer_id: int, db: DBSession = Depends(get_db)):
 @router.put("/{swimmer_id}")
 def update_swimmer(swimmer_id: int, body: SwimmerUpdate, db: DBSession = Depends(get_db)):
     swimmer = _get_or_404(swimmer_id, db)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    fields = body.model_dump(exclude_unset=True)
+    if club_hub.link_for(db, swimmer.id):
+        # The club hub owns a paired swimmer's squad and pause; corrections to name, date of birth and F/M go there first.
+        if "squad" in fields and fields["squad"] != swimmer.squad:
+            raise HTTPException(409, "Their squad comes from the club hub. Move them there, as a squad move.")
+        if "status" in fields and (fields["status"] == "sabbatical") != (swimmer.status == "sabbatical"):
+            raise HTTPException(409, "A sabbatical is a pause in the club hub. Pause them, or bring them back, there.")
+        if "active" in fields and fields["active"] != swimmer.active:
+            raise HTTPException(409, "Whether they are in the squad comes from the club hub.")
+        try:
+            club_hub.send_corrections(db, swimmer, fields)
+        except club_hub.HubError as exc:
+            raise HTTPException(502 if (exc.status or 502) >= 500 else 400, f"The club hub did not take the change: {exc}")
+    for field, value in fields.items():
         setattr(swimmer, field, value)
     db.commit()
     db.refresh(swimmer)
@@ -1689,7 +1703,16 @@ def _swimmer_detail(s: models.Swimmer, db: DBSession) -> dict:
         "profile_status": build_profile_status(
             s, profile_types, claude_service.unified_profile_freshness(s.id, db),
         ),
+        "club_hub": _club_hub_out(s, db),
     }
+
+
+def _club_hub_out(s: models.Swimmer, db: DBSession) -> Optional[dict]:
+    """Where this swimmer is in the club hub, when paired: their name, date of birth, F/M, squad and status come from there."""
+    link = club_hub.link_for(db, s.id)
+    if not link:
+        return None
+    return {"hub_id": link.hub_id, "temporary": link.hub_id.startswith("T"), "url": club_hub.profile_url(link.hub_id)}
 
 
 def _load_event_out(e: models.SwimmerLoadEvent) -> dict:

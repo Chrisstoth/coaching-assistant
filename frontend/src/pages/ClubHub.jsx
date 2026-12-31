@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, whenAwake } from '../api'
-import { confidenceWords, defaultSelection, hubChoices, pairsToSave } from '../clubHubLinks'
+import { changeWords, confidenceWords, defaultSelection, hubChoices, pairsToSave } from '../clubHubLinks'
 
 // The club hub owns the club's list of swimmers. Pairing tells this app which hub
 // swimmer is which swimmer here, once; only the confirmed pairs are kept (the hub's
@@ -16,6 +16,7 @@ export default function ClubHub() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
 
   const loadStatus = async () => {
     try {
@@ -38,6 +39,7 @@ export default function ClubHub() {
       setData(result)
       setSelected(defaultSelection(result.suggestions))
       setManual({})
+      if (result.brought_in?.length) await loadStatus()
     } catch (e) {
       setError(e.message)
     }
@@ -52,8 +54,11 @@ export default function ClubHub() {
     setSaving(true)
     setError('')
     try {
-      await api.saveClubHubLinks(pairs)
-      setSaved(`Paired ${pairs.length} swimmer${pairs.length === 1 ? '' : 's'}.`)
+      const result = await api.saveClubHubLinks(pairs)
+      const brought = result.brought_in
+      setSaved(`Paired ${pairs.length} swimmer${pairs.length === 1 ? '' : 's'}.` + (brought === null
+        ? ' Their details come in from the hub the next time it is read.'
+        : ` ${brought.length} detail${brought.length === 1 ? '' : 's'} brought in from the hub.`))
       setData(null)
       await loadStatus()
     } catch (e) {
@@ -72,6 +77,24 @@ export default function ClubHub() {
     } catch (e) {
       setError(e.message)
     }
+  }
+
+  const refresh = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    setError('')
+    setSaved('')
+    try {
+      const result = await whenAwake(() => api.refreshClubHub(), { onWaking: () => setWaking(true) })
+      setSaved(result.changed.length
+        ? `${result.changed.length} detail${result.changed.length === 1 ? '' : 's'} brought in from the hub.`
+        : 'Everyone already matches the hub.')
+      await loadStatus()
+    } catch (e) {
+      setError(e.message)
+    }
+    setWaking(false)
+    setRefreshing(false)
   }
 
   const label = 'text-[11px] uppercase tracking-wide text-pool-500'
@@ -175,6 +198,37 @@ export default function ClubHub() {
               </button>
             )}
           </div>
+        )}
+
+        {links && links.length > 0 && (
+          <div className="bg-pool-800 border border-pool-700 rounded-xl p-4 space-y-2">
+            <p className="text-sm text-pool-200">
+              Paired swimmers take their name, date of birth, F/M, squad and status from the hub. It is read when you open the register, the swimmer list or a swimmer, and once a day.
+            </p>
+            {status?.last_read?.read_at && (
+              <p className="text-xs text-pool-500">Last read {new Date(status.last_read.read_at).toLocaleString()}.</p>
+            )}
+            {status?.last_read?.error && <p className="text-xs text-amber-300">Last try: {status.last_read.error}</p>}
+            <button type="button" onClick={refresh} disabled={refreshing || !status?.configured}
+              className="w-full rounded-lg bg-pool-700 hover:bg-pool-600 disabled:opacity-50 text-pool-100 text-sm font-semibold px-4 py-2.5">
+              {refreshing ? (waking ? 'Waking the server…' : 'Reading the hub…') : 'Bring in from the hub now'}
+            </button>
+          </div>
+        )}
+
+        {status?.changes?.length > 0 && (
+          <details className="bg-pool-800 border border-pool-700 rounded-xl">
+            <summary className="px-4 py-3 text-sm font-semibold text-pool-100 cursor-pointer select-none">Changed by the hub (latest {status.changes.length})</summary>
+            <div className="px-4 pb-3 space-y-1.5">
+              {status.changes.map((c, i) => (
+                <p key={`${c.at}-${i}`} className="text-sm text-pool-200">
+                  <Link to={`/swimmers/${c.swimmer_id}`} className="text-pool-100">{c.swimmer_name}</Link>
+                  <span className="text-pool-400">: {changeWords(c)}</span>
+                  {c.at && <span className="block text-[10px] text-pool-500">{new Date(c.at).toLocaleString()}</span>}
+                </p>
+              ))}
+            </div>
+          </details>
         )}
 
         {links && links.length > 0 && (

@@ -1680,6 +1680,20 @@ class ClubHubLink(Base):
     swimmer = relationship("Swimmer")
 
 
+class ClubHubChange(Base):
+    """A detail the club hub changed on a paired swimmer here (squad, status, name...), so the coach can see why."""
+    __tablename__ = "club_hub_changes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swimmer_id = Column(Integer, ForeignKey("swimmers.id", ondelete="CASCADE"), nullable=False, index=True)
+    field = Column(String, nullable=False)
+    old_value = Column(String, nullable=True)
+    new_value = Column(String, nullable=True)
+    changed_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    swimmer = relationship("Swimmer")
+
+
 class ClubOrganiserSlot(Base):
     """Which Club Organiser weekly slot (e.g. 5805) is which pool slot in our timetable.
 

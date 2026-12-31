@@ -29,17 +29,35 @@ class PairsIn(BaseModel):
 @router.get("/status")
 def status(db: Session = Depends(get_db)):
     """Whether the hub is connected, and what is paired. Does not call the hub."""
-    return {"configured": club_hub.configured(), "hub_url": club_hub.HUB_URL, "links": club_hub.current_links(db)}
+    return {"configured": club_hub.configured(), "hub_url": club_hub.HUB_URL, "links": club_hub.current_links(db),
+            "last_read": club_hub.last_read(), "changes": club_hub.recent_changes(db)}
 
 
 @router.post("/read")
 def read(db: Session = Depends(get_db)):
-    """Read the hub's swimmers and suggest who is who. Nothing is saved except following changed IDs."""
+    """Read the hub's swimmers and suggest who is who. Pairs are only saved when confirmed; swimmers already paired get the hub's details."""
     try:
         hub = club_hub.read_swimmers()
     except club_hub.HubError as exc:
         raise HTTPException(exc.status or 502, str(exc))
-    return club_hub.suggest(db, hub)
+    result = club_hub.suggest(db, hub)
+    result["brought_in"] = club_hub.bring_in(db, hub)["changed"]
+    return result
+
+
+@router.post("/check")
+def check(db: Session = Depends(get_db)):
+    """Called as the register, the swimmer list or a swimmer opens: reads the hub unless it was read moments ago."""
+    return club_hub.check(db)
+
+
+@router.post("/refresh")
+def refresh(db: Session = Depends(get_db)):
+    """Bring the hub's name, date of birth, F/M, squad and status in over every paired swimmer now."""
+    try:
+        return club_hub.refresh(db)
+    except club_hub.HubError as exc:
+        raise HTTPException(exc.status or 502, str(exc))
 
 
 @router.post("/links")
@@ -48,7 +66,11 @@ def save_links(body: PairsIn, db: Session = Depends(get_db)):
         saved = club_hub.save_links(db, [pair.model_dump() for pair in body.links])
     except club_hub.LinkError as exc:
         raise HTTPException(400, str(exc))
-    return {"saved": saved}
+    try:
+        brought_in = club_hub.refresh(db)["changed"]
+    except club_hub.HubError:
+        brought_in = None      # paired anyway; the next read brings the details in
+    return {"saved": saved, "brought_in": brought_in}
 
 
 @router.delete("/links/{swimmer_id}")

@@ -54,3 +54,23 @@ export function confidenceWords(confidence) {
   if (confidence.startsWith('close name')) return `${confidence} (check this one)`
   return confidence
 }
+
+// One line for a detail the club hub changed on a swimmer here.
+export function changeWords(change) {
+  const field = { name: 'name', dob: 'date of birth', gender: 'F/M', squad: 'squad', status: 'status' }[change.field]
+  if (change.field === 'active') return change.new === 'False' ? 'left the club (off the squad here)' : 'back in the club'
+  if (change.field === 'status') {
+    const words = { sabbatical: 'on sabbatical (paused in the hub)', active: 'back from sabbatical' }
+    return words[change.new] || `status ${change.new}`
+  }
+  return change.old ? `${field} ${change.old} → ${change.new}` : `${field} ${change.new}`
+}
+
+// Read the club hub as a page opens, so a squad move or a pause made there shows here.
+// Never in the way: no answer within `waitMs` (or any failure) and the page carries on.
+// Resolves to the number of details the hub changed (0 if none, or not read).
+export function clubHubCheck(check, waitMs = 3000) {
+  const timeout = new Promise(resolve => setTimeout(() => resolve(0), waitMs))
+  const read = Promise.resolve().then(check).then(r => r?.changed || 0).catch(() => 0)
+  return Promise.race([read, timeout])
+}

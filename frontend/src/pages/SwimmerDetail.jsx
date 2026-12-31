@@ -9,6 +9,7 @@ import SplitBias from '../components/SplitBias'
 import StaffNotesPanel from '../components/StaffNotesPanel'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { clubHubCheck } from '../clubHubLinks'
 import { SWIM_EVENTS } from '../swimEvents'
 import VoiceInput from '../components/VoiceInput'
 import ObservationsTab from '../components/ObservationsTab'
@@ -463,6 +464,8 @@ export default function SwimmerDetail() {
   const [staffOpen, setStaffOpen] = useState(false)
 
   useEffect(() => {
+    // The club hub's details for this swimmer: if reading it changed anything, show the new ones.
+    clubHubCheck(api.checkClubHub, 15000).then(changed => { if (changed) api.getSwimmer(id).then(setSwimmer).catch(() => {}) })
     api.getSwimmer(id).then((s) => {
       setSwimmer(s)
       setEditForm({
@@ -645,6 +648,11 @@ export default function SwimmerDetail() {
                 }`}>
                   {({ sabbatical: 'On Sabbatical', occasional: 'Uni / visiting · comes out of term, not planned for' })[swimmer.status] || 'Long-term Injury'}
                 </p>
+              )}
+              {swimmer.club_hub && (
+                <a href={swimmer.club_hub.url} target="_blank" rel="noopener noreferrer" className="block text-xs text-pool-400 mt-0.5">
+                  Club hub: {swimmer.club_hub.temporary ? `${swimmer.club_hub.hub_id}, no Tiref yet` : `Tiref ${swimmer.club_hub.hub_id}`} ›
+                </a>
               )}
             </div>
           </div>
@@ -2368,15 +2376,26 @@ export default function SwimmerDetail() {
               />
             </div>
 
+            {swimmer.club_hub && (
+              <p className="text-[11px] text-pool-400 leading-relaxed">
+                Name and date of birth are the club hub's: a correction here is sent there first. Squad and sabbatical
+                (a pause) are changed in the hub.{' '}
+                <a href={swimmer.club_hub.url} target="_blank" rel="noopener noreferrer" className="text-accent-400 underline">Open in the club hub</a>
+              </p>
+            )}
+
             <div>
               <label className="block text-xs text-pool-400 mb-2">Status</label>
               <select
                 value={editForm.status}
                 onChange={(e) => setEditForm({...editForm, status: e.target.value})}
-                className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
+                disabled={Boolean(swimmer.club_hub) && swimmer.status === 'sabbatical'}
+                className="w-full bg-pool-700 rounded-lg px-3 py-2 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none disabled:opacity-60"
               >
                 <option value="active">Active</option>
-                <option value="sabbatical">Sabbatical</option>
+                <option value="sabbatical" disabled={Boolean(swimmer.club_hub) && swimmer.status !== 'sabbatical'}>
+                  Sabbatical{swimmer.club_hub ? ' (pause them in the club hub)' : ''}
+                </option>
                 <option value="injury">Long-term Injury</option>
                 <option value="occasional">Uni / visiting (not planned for)</option>
               </select>

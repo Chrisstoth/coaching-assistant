@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, whenAwake } from '../api'
+import { clubHubCheck } from '../clubHubLinks'
 import VoiceInput from '../components/VoiceInput'
 import RegisterSavedOverlay from '../components/RegisterSavedOverlay'
 import RegisterTalk from '../components/RegisterTalk'
@@ -162,11 +163,12 @@ export default function Register() {
   useEffect(() => {
     let cancelled = false
     setLoadState('loading')
-    whenAwake(() => Promise.all([
+    // The club hub first (a few seconds at most), so the register has today's squad.
+    whenAwake(() => clubHubCheck(api.checkClubHub).then(() => Promise.all([
       api.getSession(id),
       api.getRegister(id),
       api.getCoachingNotes().catch(() => []),
-    ]), { onWaking: () => { if (!cancelled) setLoadState('waking') } }).then(([sess, reg, notes]) => {
+    ])), { onWaking: () => { if (!cancelled) setLoadState('waking') } }).then(([sess, reg, notes]) => {
       if (cancelled) return
       setSession(sess)
       setSessionNotes(notes.filter(note => note.date_from <= sess.date && note.date_to >= sess.date))

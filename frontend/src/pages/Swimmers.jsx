@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import { clubHubCheck } from '../clubHubLinks'
 import SquadGroups from '../components/SquadGroups'
 import SquadLoad from '../components/SquadLoad'
 import SquadSignIns from '../components/SquadSignIns'
@@ -33,6 +34,10 @@ export default function Swimmers() {
     api.getSwimmers({ active_only: false }).then(sw => {
       setSwimmers(sw)
       setLoading(false)
+    })
+    // A squad move, pause or new name made in the club hub: shown here once it is read.
+    clubHubCheck(api.checkClubHub, 15000).then(changed => {
+      if (changed) api.getSwimmers({ active_only: false }).then(setSwimmers).catch(() => {})
     })
   }, [])
 
