@@ -70,6 +70,11 @@ export function mountPlanner(root, opts){
   root.classList.add('sp')
   root.innerHTML = PLANNER_TEMPLATE
   { const h = root.querySelector('.title h1'); if (h) h.textContent = 'Season plan' }
+  // What the club calls squads and groups (levelNames.js), passed in by the page.
+  const W = opts.words || { squad: 'squad', Squad: 'Squad', group: 'group', groups: 'groups', Group: 'Group', Groups: 'Groups' }
+  { const tab = root.querySelector('.tab[data-v="squad"]'); if (tab) tab.textContent = W.Squad }
+  { const add = root.querySelector('[data-cmd="newgroup"]'); if (add) add.textContent = `+ New ${W.group}` }
+  { const all = root.querySelector('#focusSel option[value=""]'); if (all) all.textContent = `All ${W.groups} (no swimmer)` }
   const mark = root.querySelector('.mark'); if (mark) mark.textContent = opts.mark || 'PLAN'
   // A finger needs bigger rows, and taps that don't fire while scrolling.
   const COARSE = !!(globalThis.matchMedia && globalThis.matchMedia('(pointer: coarse)').matches);
@@ -498,7 +503,7 @@ function renderQStrip(){const el=$('#qstrip');if(!S.roster){el.innerHTML='';retu
   el.innerHTML=`<div class="card qstrip"><span class="label">Who's qualified</span>
     <button class="pillq" data-cmd="gosquad"><b style="color:var(--good)">${n.q.length}</b> Winter Nationals${n.near.length?` <span class="small muted">· ${n.near.length} close</span>`:''}</button>
     <button class="pillq" data-cmd="gosquad"><b style="color:var(--reg)">${r.q.length}</b> Regionals (East Region SC)${r.near.length?` <span class="small muted">· ${r.near.length} close</span>`:''}</button>
-    <span class="small muted">Names and events on the Squad tab</span></div>`;}
+    <span class="small muted">Names and events on the ${W.Squad} tab</span></div>`;}
 const curSwimmer=()=>S.roster&&S.focus?S.roster.swimmers.find(s=>s.id===S.focus):null;
 function focusSwimmer(id,openPanel){
   S.focus=id||'';S.adding=false;const sw=curSwimmer();
@@ -731,7 +736,7 @@ function renderDetail(){
     <div class="tools"><div class="tool"><b>Move a boundary</b><span class="small muted">Drag the grip between two blocks (taller grips also move a macro boundary). Tapers re-shape themselves so race week stays the lightest.</span></div>
     <div class="tool"><b>Set the load</b><span class="small muted">Grab a bar's top edge and drag up or down; keep dragging sideways to draw a curve. Double-click a week to open it. 100% = ${(peakVol()/1000).toFixed(1)} km, a full week of your sessions.</span></div>
     <div class="tool"><b>Load detail</b><span class="small muted">"Load detail" on a lane opens aerobic, anaerobic endurance and anaerobic speed charts. Each one can drop or rise on its own; by default it follows the overall load and the meso's template.</span></div>
-    <div class="tool"><b>Groups and swimmers</b><span class="small muted">A group copies its parent until you change something; so does each swimmer's line under their group. Hatched weeks match; weeks in colour are where they train differently. A swimmer can follow another group for a stretch of weeks.</span></div>
+    <div class="tool"><b>${W.Groups} and swimmers</b><span class="small muted">A ${W.group} copies its parent until you change something; so does each swimmer's line under their group. Hatched weeks match; weeks in colour are where they train differently. A swimmer can follow another group for a stretch of weeks.</span></div>
     <div class="tool"><b>Camps</b><span class="small muted">Click the camp bar under the meets to choose who's going. Attendees get the camp's load and schedule that week.</span></div></div>`;return;}
   if(s.type==='person')return detailPersonal(d,s);
   if(s.type==='branch'&&String(s.bid).startsWith('sw:'))return detailPersonal(d,{id:s.bid.slice(3)});
@@ -831,7 +836,7 @@ function detailPersonal(d,s){
           <label class="modl"><input type="checkbox" data-k="goaldone" ${at}${g.done?' checked':''}> Achieved</label></div>
         ${st?`<span class="small ${g.done||(x.gap!=null&&x.gap<=0)?'pos':'muted'}">${esc(st)}</span>`:''}</div>`;}).join('')||'<span class="small muted">No goals yet. A goal tied to a meet puts a star on their line that week. All goals go on their plan sheet.</span>'}
       <div class="row"><button class="btn sm edit" data-cmd="addgoal" data-id="${esc(sw.id)}">+ Add goal</button></div></div>
-    <div class="tool"><b>Group over the season</b>
+    <div class="tool"><b>${W.Group} over the season</b>
       <div class="gtrack">${gr.map(r=>{const gb=BR(r.g);return `<span style="--b:${esc(gb.color)};flex:${r.b-r.a+1}" title="${esc(gName(gb))} · ${range(wkS(r.a),wkE(r.b))}"><b>${esc(gb.name)}</b><i>${fd(wkS(r.a))}</i></span>`;}).join('')}</div>
       <div class="row"><span class="mvl">Starts in</span>${gsel(sw.branch,`data-k="swbranch" data-id="${esc(sw.id)}"`)}</div>
       ${mv.map((m,n)=>`<div class="row"><span class="mvl">From w/c</span><select class="inp" data-k="mvw" data-id="${esc(sw.id)}" data-n="${n}" style="width:auto">${wk.map(i=>opt(i,m.w,fd(wkS(i)))).join('')}</select><span>→</span>${gsel(m.to,`data-k="mvto" data-id="${esc(sw.id)}" data-n="${n}"`)}<button class="btn sm danger edit" data-cmd="delmove" data-id="${esc(sw.id)}" data-n="${n}">Remove</button></div>`).join('')}
@@ -851,7 +856,7 @@ function detailPersonal(d,s){
       <label class="small muted" style="display:grid;gap:4px">Notes<textarea class="inp" data-k="swnote" data-id="${esc(sw.id)}">${esc(sw.note||'')}</textarea></label></div>
   </div>
   <div class="d-head" style="margin:16px 0 0"><div><span class="label">Meet targets for ${esc(first)}</span><div class="small muted">Leave "as group" unless ${esc(first)} is aiming at a meet differently. The group is whichever one they're in that week. A personal A puts a target flag on their line and plan sheet.</div></div></div>
-  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Meet</th><th>Dates</th><th>Group</th><th>${esc(first)}</th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Meet</th><th>Dates</th><th>${W.Group}</th><th>${esc(first)}</th></tr></thead><tbody>
   ${cal.map(c=>{const gm=BR(groupAt(sw,meetWk(c)))||g;const gp=(c.prio||{})[gm.id]||'—',own=ownPrio(sw,c);return `<tr><td>${esc(c.name)}</td><td style="white-space:nowrap">${range(iso(c.start),iso(c.end))}</td><td>${esc(gp)} <span class="small muted">${esc(gm.name)}</span></td><td><select class="inp" data-k="pprio" data-id="${esc(sw.id)}" data-c="${esc(c.id)}"${own&&own!==gp?' style="border-color:'+esc(gm.color)+';font-weight:600"':''}>${opt('',own,'As group ('+gp+')')}${['A','B','C','—'].map(p=>opt(p,own,p)).join('')}</select></td></tr>`;}).join('')}</tbody></table></div>`;
 }
 /* the week a group's "who's in" ticks act from: this week, or the first week of a short-term group not started yet */
@@ -866,7 +871,7 @@ function detailBranch(d,s){
   const b=BR(s.bid);if(!b){S.sel=null;return renderDetail();}const dr=diffRanges(b.id);const me=macroEnds(b.id);const kids=S.plan.branches.filter(x=>x.parent===b.id);const sp=spanOf(b),refW=memberWk(b),over=!!(sp&&nowWk()>sp.b);
   const desc=new Set();(function walk(id){S.plan.branches.filter(x=>x.parent===id).forEach(x=>{desc.add(x.id);walk(x.id);});})(b.id);
   const all=S.roster?S.roster.swimmers.filter(planned).sort((a,c)=>a.name.localeCompare(c.name)):[];
-  d.innerHTML=`<div class="d-head"><div><span class="label">Group${b.parent?' · follows '+esc(BR(b.parent).name):' · root plan'}</span><h2 style="color:${esc(b.color)}">${esc(b.name)}</h2>
+  d.innerHTML=`<div class="d-head"><div><span class="label">${W.Group}${b.parent?' · follows '+esc(BR(b.parent).name):' · root plan'}</span><h2 style="color:${esc(b.color)}">${esc(b.name)}</h2>
     <div class="chips">${['1','2','3'].map(m=>`<span class="chip">Macro ${m}: ${me[m]?range(wkS(me[m].a),wkE(me[m].b)):'—'}</span>`).join('')}</div></div>
     <div class="chips"><button class="btn sm" data-cmd="hidelane" data-id="${esc(b.id)}">Hide lane</button><button class="btn sm" data-cmd="closesel">Close</button></div></div>
   <div class="form"><label>Name<input class="inp" data-k="br" data-id="${esc(b.id)}" data-f="name" value="${esc(b.name)}"></label>
@@ -879,7 +884,7 @@ function detailBranch(d,s){
     ${b.parent?spanTool(b):''}
     ${b.parent?copyTool(b.id):''}
     ${b.parent?`<div class="tool"><b>Where it differs from ${esc(BR(b.parent).name)}</b>${dr.length?dr.map(r=>`<div class="row"><span>${range(wkS(r.a),wkE(r.b))} · ${r.b-r.a+1} wk</span><button class="btn sm edit" data-cmd="resetrange" data-bid="${esc(b.id)}" data-a="${r.a}" data-b="${r.b}">Reset</button></div>`).join(''):'<span class="small muted">Identical to its parent. Drag a boundary or the bars in this lane to fork it.</span>'}</div>`:''}
-    <div class="tool"><b>Group actions</b><div class="row"><button class="btn sm edit" data-cmd="addbranch" data-id="${esc(b.id)}">New group that follows ${esc(b.name)}</button><button class="btn sm edit" data-cmd="addshort" data-id="${esc(b.id)}" title="A group that follows ${esc(b.name)} for a few weeks only">New short-term group</button></div>
+    <div class="tool"><b>${W.Group} actions</b><div class="row"><button class="btn sm edit" data-cmd="addbranch" data-id="${esc(b.id)}">New ${W.group} that follows ${esc(b.name)}</button><button class="btn sm edit" data-cmd="addshort" data-id="${esc(b.id)}" title="A group that follows ${esc(b.name)} for a few weeks only">New short-term group</button></div>
       ${b.parent?`<div class="row"><button class="btn sm danger edit" data-cmd="delbranch" data-id="${esc(b.id)}" ${kids.length?'disabled title="Delete the groups that follow it first"':''}>Delete group</button></div><span class="small muted">Deleting moves its swimmers to ${esc(BR(b.parent).name)}; their personal changes stay.</span>`:''}</div>
   </div>`;
 }
@@ -906,7 +911,7 @@ function renderSquad(){
   const v=$('#v-squad');if(!S.roster){v.innerHTML='<div class="card empty"><h2>No squad loaded</h2></div>';return;}
   const sw=curSwimmer();
   v.innerHTML=`<div class="qboard">${qualCard('nats')}${qualCard('er')}</div>
-  <div class="toolbar"><span class="label">Groups</span><span class="small muted">Drag a swimmer onto a group, or open one and change their group. Their plan follows the group, plus any personal changes.</span><div class="grow"></div><button class="btn sm edit" data-cmd="addswimmer">+ Add swimmer</button><button class="btn sm edit" data-cmd="newgroup">+ New group</button></div>
+  <div class="toolbar"><span class="label">${W.Groups}</span><span class="small muted">Drag a swimmer onto a ${W.group}, or open one and change their ${W.group}. Their plan follows the group, plus any personal changes.</span><div class="grow"></div><button class="btn sm edit" data-cmd="addswimmer">+ Add swimmer</button><button class="btn sm edit" data-cmd="newgroup">+ New group</button></div>
   <div class="split"><div class="squad-cols">${lanes().map(b=>`<div class="card scol" style="--b:${esc(b.color)}" data-drop="${esc(b.id)}"><h3>${esc(b.name)}<span>${members(b.id).length}</span></h3><div class="swl">${members(b.id).map(m=>chip(m)).join('')||'<span class="small muted">Drop swimmers here</span>'}</div></div>`).join('')}
     <div class="card scol" style="--b:var(--line)" data-drop=""><h3>Not planned<span>${unplanned().length}</span></h3><div class="small muted" style="margin:-4px 0 8px">Uniboard / visiting: listed for qualifying, no training plan</div><div class="swl">${unplanned().map(m=>chip(m)).join('')||'<span class="small muted">Drop swimmers here to take them off the plan</span>'}</div></div></div>
   <div class="card detail" id="swDetail">${S.adding?addForm():sw?swDetail(sw):'<span class="label">Swimmer</span><h2>Pick a swimmer</h2><p class="muted">Their details, events, qualifying status and plan sheet open here. Use "+ Add swimmer" for someone new.</p>'}</div></div>`;
@@ -926,7 +931,7 @@ function addForm(){const evs=allEvents();
     <label>Sex<select class="inp" id="nsG"><option value="M">M</option><option value="F">F</option></select></label>
     <label>Date of birth<input class="inp" type="date" id="nsDob"></label>
     <label>Swim England number<input class="inp" id="nsId" inputmode="numeric" placeholder="Optional" autocomplete="off"></label>
-    <label>Group<select class="inp" id="nsGrp">${lanes().map(b=>opt(b.id,rootId(),b.name)).join('')}${opt('','x','Not planned (Uniboard / visiting)')}</select></label>
+    <label>${W.Group}<select class="inp" id="nsGrp">${lanes().map(b=>opt(b.id,rootId(),b.name)).join('')}${opt('','x','Not planned (Uniboard / visiting)')}</select></label>
     <label class="wide">Events<span class="chips" style="margin-top:2px">${evs.map(e=>`<label class="chip" style="cursor:pointer"><input type="checkbox" class="nsEv" value="${esc(e)}"> ${esc(e)}</label>`).join('')}</span></label></div>
   <div class="toolbar" style="margin-top:12px"><button class="btn primary sm edit" data-cmd="createswimmer">Add swimmer</button><span class="small muted" id="nsMsg">Date of birth sets their Winter Nats age band. Times can be typed in once they're added.</span></div>`;}
 function swDetail(sw){const st=stats(sw);const y=yob(sw);const have=new Set((sw.events||[]).map(x=>x.e));const free=allEvents().filter(e=>!have.has(e));const id=esc(sw.id);
@@ -937,7 +942,7 @@ function swDetail(sw){const st=stats(sw);const y=yob(sw);const have=new Set((sw.
     <label>Name<input class="inp" data-k="swf" data-f="name" data-id="${id}" value="${esc(sw.name)}"></label>
     <label>Sex<select class="inp" data-k="swf" data-f="g" data-id="${id}">${['M','F'].map(g=>opt(g,sw.g)).join('')}</select></label>
     <label>Date of birth<input class="inp" type="date" data-k="swf" data-f="dob" data-id="${id}" value="${esc(sw.dob||'')}"></label>
-    <label>Group from this week<select class="inp" data-k="swnow" data-id="${id}">${lanes().map(b=>opt(b.id,planned(sw)?curGroup(sw):'',b.name)).join('')}${opt('',planned(sw)?curGroup(sw):'','Not planned (Uniboard / visiting)')}</select></label>
+    <label>${W.Group} from this week<select class="inp" data-k="swnow" data-id="${id}">${lanes().map(b=>opt(b.id,planned(sw)?curGroup(sw):'',b.name)).join('')}${opt('',planned(sw)?curGroup(sw):'','Not planned (Uniboard / visiting)')}</select></label>
     ${planned(sw)&&groupRuns(sw).length>1?`<label class="wide">Season<span class="small" style="font-weight:400">${esc(groupStory(sw))}</span></label>`:''}
     <label class="wide">Notes<textarea class="inp" data-k="swnote" data-id="${id}">${esc(sw.note||'')}</textarea></label>
     <label class="modl wide"><input type="checkbox" data-k="swqual" data-id="${id}"${sw.noQual?'':' checked'}> Show qualifying times on the plan sheet <span class="small muted" style="font-weight:400">(untick for para swimmers or anyone the Winter Nats / Regionals times don't apply to)</span></label></div>
@@ -1228,7 +1233,7 @@ function setMicros(list){const oldS=grid().slice(),oldN=oldS.length,oldOcc=oldS.
 /* the sessions part of a week, on the Season tab's week panel: one plan line editable, with every version the squad has */
 function weekSessions(i,bsel,inline){const w=TL(bsel)[i];const b=BR(bsel);const os=occs(i);
   const vsAll=os.map(o=>sessVersions(i,o.key));const multi=vsAll.filter(v=>v.length>1).length;
-  const plans=`<optgroup label="Groups">${lanes().map(x=>opt(x.id,bsel,x.name)).join('')}</optgroup><optgroup label="Swimmers">${allSw().filter(planned).sort((a,c)=>a.name.localeCompare(c.name)).map(s=>opt(swBid(s),bsel,s.name)).join('')}</optgroup>`;
+  const plans=`<optgroup label="${W.Groups}">${lanes().map(x=>opt(x.id,bsel,x.name)).join('')}</optgroup><optgroup label="Swimmers">${allSw().filter(planned).sort((a,c)=>a.name.localeCompare(c.name)).map(s=>opt(swBid(s),bsel,s.name)).join('')}</optgroup>`;
   return `<div class="d-head" style="margin-top:16px;margin-bottom:6px"><div><span class="label">Sessions this ${isMicro()?'micro':'week'}</span><div class="small muted">${multi?`${multi} of ${os.length} sessions have more than one version across the squad.`:'Everyone has the same target for every session.'} Plan the ${isMicro()?'micro':'week'} on the Weeks tab.</div></div>
     ${inline?'':`<label class="small muted">Plan <select class="inp" id="weekBranch">${plans}</select></label>`}</div>
   ${w.camp?(()=>{const ce=S.plan.events.find(x=>x.id===w.camp)||{};const cs=(ce.camp||{}).schedule||[];return `<p class="small muted" style="margin:4px 0">${esc(ce.name||'Camp')}: the camp schedule replaces the home sessions for ${esc(b.name)}.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Session</th><th>Focus</th></tr></thead><tbody>${cs.map(r=>`<tr><td><b>${esc(r.s)}</b></td><td>${esc(r.f)}</td></tr>`).join('')||'<tr><td colspan="2" class="small muted">No camp sessions entered yet.</td></tr>'}</tbody></table></div>`;})():''}

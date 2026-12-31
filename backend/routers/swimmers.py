@@ -41,6 +41,8 @@ class SwimmerCreate(BaseModel):
     weaknesses: Optional[str] = None
     profile_notes: Optional[str] = None
     historical_background: Optional[str] = None
+    # Coached here outside the club (their own coach relationship): kept here only, never sent to the club hub.
+    private_swimmer: bool = False
 
 
 class SwimmerUpdate(BaseModel):
@@ -52,6 +54,7 @@ class SwimmerUpdate(BaseModel):
     status: Optional[str] = None  # active / sabbatical / injury
     target_events: Optional[list[dict]] = None
     course_bias: Optional[str] = None
+    private_swimmer: Optional[bool] = None
     strengths: Optional[str] = None
     weaknesses: Optional[str] = None
     profile_notes: Optional[str] = None
@@ -283,7 +286,7 @@ def get_squad_load(weeks: int = 8, db: DBSession = Depends(get_db)):
 @router.post("", status_code=201)
 def create_swimmer(body: SwimmerCreate, db: DBSession = Depends(get_db)):
     club_hub_result = None
-    if club_hub.in_use(db):
+    if club_hub.in_use(db) and not body.private_swimmer:
         # The club hub owns the club list: they go in there first (or are paired, if already in the club).
         try:
             swimmer, club_hub_result = club_hub.add_swimmer(db, body.name, body.dob, body.gender, body.squad, body.swimrankings_id)
@@ -308,6 +311,7 @@ def create_swimmer(body: SwimmerCreate, db: DBSession = Depends(get_db)):
             strengths=body.strengths,
             weaknesses=body.weaknesses,
             profile_notes=body.profile_notes,
+            private_swimmer=bool(body.private_swimmer),
         )
         db.add(swimmer)
     db.commit()
@@ -414,7 +418,11 @@ def get_swimmer(swimmer_id: int, db: DBSession = Depends(get_db)):
 def update_swimmer(swimmer_id: int, body: SwimmerUpdate, db: DBSession = Depends(get_db)):
     swimmer = _get_or_404(swimmer_id, db)
     fields = body.model_dump(exclude_unset=True)
+    if fields.get("private_swimmer") is None:
+        fields.pop("private_swimmer", None)
     if club_hub.link_for(db, swimmer.id):
+        if fields.get("private_swimmer"):
+            raise HTTPException(409, "They are paired with the club hub, so they are a club swimmer. Unpair them first.")
         # The club hub owns a paired swimmer's squad and pause; corrections to name, date of birth and F/M go there first.
         if "squad" in fields and fields["squad"] != swimmer.squad:
             raise HTTPException(409, "Their squad comes from the club hub. Move them there, as a squad move.")
@@ -1650,6 +1658,7 @@ def _swimmer_summary(s: models.Swimmer, profile_types=(), freshness=None) -> dic
         "has_profile": profile_status["has_profile"],
         "profile_status": profile_status,
         "planning_cohort_id": s.planning_cohort_id,
+        "private_swimmer": bool(s.private_swimmer),
     }
 
 
@@ -1729,6 +1738,7 @@ def _swimmer_detail(s: models.Swimmer, db: DBSession) -> dict:
             s, profile_types, claude_service.unified_profile_freshness(s.id, db),
         ),
         "club_hub": _club_hub_out(s, db),
+        "private_swimmer": bool(s.private_swimmer),
     }
 
 

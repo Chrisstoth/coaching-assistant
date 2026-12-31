@@ -6,6 +6,7 @@ import {
   PERIODS, dayLabel, filterRows, isMoved, isUnfinished, movesFor, needsChecking, periodRange, slotNote, sortRows, squadsOf,
   withSuggestions,
 } from '../sessionMoves'
+import { useLevelWords } from '../components/SessionPresentationProvider'
 
 /* Every session the coach has written, in one table. Edit mode sends plans to other
    timetable sessions: pick as many as you like, see exactly what will happen, then move
@@ -148,6 +149,7 @@ function Review({ steps, error, busy, onRegister, onApply, onClose }) {
 }
 
 export default function WrittenSessions() {
+  const lw = useLevelWords()
   const [params] = useSearchParams()
   const wanted = Number(params.get('move')) || null        // opened from a session, to move that one
   const [rows, setRows] = useState(null)
@@ -278,7 +280,7 @@ export default function WrittenSessions() {
             </select>
             {squads.length > 1 && (
               <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad" className={field}>
-                <option value="">All squads</option>
+                <option value="">All {lw.squads}</option>
                 {squads.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             )}

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.database import get_db
-from backend.services import openai_service
+from backend.services import club_hub, club_hub_qualifying, openai_service
 from backend.services.claude_service import MODEL
 from backend.services.qualification_service import (
     assessment_summary, expand_tables, normalize_standard, recalculate_standard_set,
@@ -42,7 +42,7 @@ def _set_out(row, detail=False):
         "extraction_notes": row.extraction_notes or [],
         "standard_count": len(row.standards), "standard_type_counts": counts,
         "assessment_count": len(row.assessments), "created_at": row.created_at,
-        "confirmed_at": row.confirmed_at,
+        "confirmed_at": row.confirmed_at, "from_hub": club_hub.hub_copy(row, "hub_key"),
     }
     if detail:
         result["standards"] = [_standard_out(s) for s in sorted(
@@ -58,8 +58,23 @@ def _get_or_404(set_id: int, db: Session):
     return row
 
 
+HUB_OWNS = "Qualifying times come from the club hub. Add or change them on the hub's Qualifying page."
+
+
+def _not_from_hub(row):
+    if club_hub.hub_copy(row, "hub_key"):
+        raise HTTPException(409, HUB_OWNS)
+
+
+@router.get("/ownership")
+def ownership(db: Session = Depends(get_db)):
+    """Whether qualifying times are added here or in the club hub (linked)."""
+    return {"from_hub": club_hub_qualifying.owned_by_hub(db)}
+
+
 @router.get("")
 def list_sets(meet_id: Optional[int] = None, db: Session = Depends(get_db)):
+    club_hub_qualifying.check(db)               # linked: the hub's times, read when they matter
     query = db.query(models.QualificationStandardSet)
     if meet_id is not None:
         query = query.filter(models.QualificationStandardSet.meet_id == meet_id)
@@ -77,6 +92,8 @@ async def extract_document(
     meet_id: Optional[int] = Form(default=None),
     db: Session = Depends(get_db),
 ):
+    # Linked or not, the coach can upload their own times (for private swimmers, or a meet the hub doesn't hold):
+    # they are the coach's own set, next to the hub's.
     if meet_id and not db.query(models.Meet).filter(models.Meet.id == meet_id).first():
         raise HTTPException(404, "Meet not found")
     content = await document.read()
@@ -140,6 +157,16 @@ async def extract_document(
 @router.patch("/{set_id}")
 def update_set(set_id: int, body: dict = Body(...), db: Session = Depends(get_db)):
     row = _get_or_404(set_id, db)
+    if club_hub.hub_copy(row, "hub_key"):
+        # The hub's times: the coach can only choose which meet they belong to here.
+        if set(body) - {"meet_id"}:
+            raise HTTPException(409, HUB_OWNS)
+        if body.get("meet_id") and not db.query(models.Meet).filter(models.Meet.id == body["meet_id"]).first():
+            raise HTTPException(404, "Meet not found")
+        row.meet_id = body.get("meet_id")
+        db.commit()
+        db.refresh(row)
+        return _set_out(row, detail=True)
     if row.status == "confirmed" and body.get("status") != "draft":
         raise HTTPException(409, "Return this set to draft before editing it")
     for key in {"name", "organiser", "season_label", "meet_id", "rules", "extraction_notes", "status"}:
@@ -153,6 +180,7 @@ def update_set(set_id: int, body: dict = Body(...), db: Session = Depends(get_db
 @router.put("/{set_id}/standards")
 def replace_standards(set_id: int, body: list[dict] = Body(...), db: Session = Depends(get_db)):
     row = _get_or_404(set_id, db)
+    _not_from_hub(row)
     if row.status == "confirmed":
         raise HTTPException(409, "Return this set to draft before editing standards")
     normalized_rows = []
@@ -174,6 +202,7 @@ def replace_standards(set_id: int, body: list[dict] = Body(...), db: Session = D
 @router.post("/{set_id}/confirm")
 def confirm_set(set_id: int, db: Session = Depends(get_db)):
     row = _get_or_404(set_id, db)
+    _not_from_hub(row)
     if not row.standards:
         raise HTTPException(422, "No standards have been extracted")
     row.status = "confirmed"
@@ -205,5 +234,6 @@ def get_assessments(set_id: int, db: Session = Depends(get_db)):
 @router.delete("/{set_id}", status_code=204)
 def delete_set(set_id: int, db: Session = Depends(get_db)):
     row = _get_or_404(set_id, db)
+    _not_from_hub(row)
     db.delete(row)
     db.commit()

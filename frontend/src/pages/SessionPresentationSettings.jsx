@@ -4,6 +4,7 @@ import { api } from '../api'
 import { DEFAULT_PRESENTATION, normalisePresentation } from '../sessionPresentation'
 import { useSessionPresentation } from '../components/SessionPresentationProvider'
 import { CLUB_PRESETS, LANEWATCH_BLUE, normaliseHex, paperColours } from '../clubTheme'
+import LevelNamesCard from '../components/LevelNamesCard'
 
 
 function imageDataUrl(file) {
@@ -140,7 +141,7 @@ export default function SessionPresentationSettings() {
         <Link to="/settings" aria-label="Back to settings" className="text-pool-400 text-2xl">‹</Link>
         <div>
           <h1 className="text-lg font-bold">Club look</h1>
-          <p className="text-xs text-pool-400 mt-0.5">Your club's name, logo and colour across the app and its printouts. Your intensity scale and zone names are yours, in Your intensity system.</p>
+          <p className="text-xs text-pool-400 mt-0.5">Your club's name, logo and colour across the app and its printouts, and what you call squads and groups. Your intensity scale and zone names are yours, in Your intensity system.</p>
         </div>
       </header>
 
@@ -190,6 +191,8 @@ export default function SessionPresentationSettings() {
         className="w-full bg-accent-600 text-on-accent disabled:opacity-40 rounded-xl py-3 font-semibold text-sm">
         {saving ? 'Saving…' : 'Save club look'}
       </button>
+
+      <LevelNamesCard />
     </div>
   )
 }

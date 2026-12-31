@@ -110,6 +110,7 @@ function EditSheet({ slot, swimmers, onClose, onSaved, onDeleted }) {
     time: slot.time || '06:00',
     end_time: slot.end_time || '',
     label: slot.label || '',
+    squad: slot.squad || null,      // kept as it is: the form has no squad box, and leaving it out cleared it
     course: slot.course || 'SCM',
     lanes: slot.lanes != null ? String(slot.lanes) : '',
     has_blocks: slot.has_blocks || false,
@@ -168,7 +169,22 @@ function EditSheet({ slot, swimmers, onClose, onSaved, onDeleted }) {
         </div>
 
         <div className="p-4 space-y-4">
-          <SlotForm form={form} setForm={setForm} />
+          {slot.from_hub ? (
+            <div className="space-y-3">
+              <p className="text-xs text-pool-400">
+                From the club hub's Timetable builder: {slot.day_name} {slot.time}{slot.end_time ? `–${slot.end_time}` : ''}
+                {slot.venue ? ` · ${slot.venue}` : ''}{slot.lanes ? ` · ${slot.lanes} lanes` : ''}. Leadership changes it there.
+              </p>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.has_blocks} onChange={e => setForm({ ...form, has_blocks: e.target.checked })} />
+                Starting blocks
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.alternate_ends} onChange={e => setForm({ ...form, alternate_ends: e.target.checked })} />
+                Deep and shallow ends swap each week
+              </label>
+            </div>
+          ) : <SlotForm form={form} setForm={setForm} />}
 
           {/* Swimmers list (read-only here — edit on swimmer profiles) */}
           {swimmers?.length > 0 && (
@@ -191,7 +207,7 @@ function EditSheet({ slot, swimmers, onClose, onSaved, onDeleted }) {
             {saving ? 'Saving…' : 'Save Changes'}
           </button>
 
-          {!confirmDelete ? (
+          {slot.from_hub ? null : !confirmDelete ? (
             <button
               onClick={() => setConfirmDelete(true)}
               className="w-full bg-pool-800 border border-red-900 rounded-xl py-3 text-sm font-semibold text-red-400"
@@ -305,6 +321,7 @@ export default function Schedule() {
     setSlots(prev => prev.filter(s => s.id !== slotId))
   }
 
+  const fromHub = slots.some(s => s.from_hub)
   const byDay = DAYS.map((day, i) => ({
     day,
     slots: slots.filter(s => s.day_of_week === i),
@@ -324,6 +341,13 @@ export default function Schedule() {
           {showAdd ? 'Cancel' : '+ Add slot'}
         </button>
       </div>
+      {fromHub && (
+        <p className="text-xs text-pool-400">
+          Your club squads' slots come from the club hub's Timetable builder, so they are added and changed there.
+          Starting blocks and swapping ends are still set here. Slots for squads the hub has none for (private swimmers,
+          say) are yours to add here.
+        </p>
+      )}
 
       {/* Add slot form */}
       {showAdd && (

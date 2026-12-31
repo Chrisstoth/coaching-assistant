@@ -35,6 +35,7 @@ yet, they are left for the coach to pair instead, so nobody is in twice.
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import threading
@@ -44,12 +45,15 @@ from urllib.parse import quote
 from typing import Optional
 
 import httpx
-from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.orm import Session as DBSession, object_session
 
 from backend import models
+from backend.services import level_names
 from backend.services.club_organiser_links import _close, norm
 
 HUB_URL = os.getenv("CLUB_HUB_URL", "https://bast.lanewatch.app").rstrip("/")
+# Services that read something else the hub owns, each with a refresh(db), run in the daily backstop too.
+LINKED_READS = ("club_hub_meets", "club_hub_qualifying", "club_hub_timetable")
 COACH_HEADER = "X-LaneWatch-Coach"
 TIMEOUT_SECONDS = 60      # the hub is always on, but allow for a restart after a deploy
 MIN_KEY_LENGTH = 32
@@ -111,11 +115,13 @@ def _request(method: str, path: str, body: Optional[dict] = None) -> dict:
 
 
 def read_swimmers() -> dict:
-    """Every swimmer the hub knows and the IDs it has changed ({old: new})."""
+    """Every swimmer the hub knows, the IDs it has changed ({old: new}) and what the club calls squads and groups."""
     data = _request("GET", "/api/app/swimmers")
     swimmers = [s for s in data.get("swimmers") or [] if isinstance(s, dict) and HUB_ID.match(str(s.get("id") or ""))]
     changes = data.get("id_changes") or {}
-    return {"swimmers": swimmers, "id_changes": changes if isinstance(changes, dict) else {}}
+    names = data.get("level_names")
+    return {"swimmers": swimmers, "id_changes": changes if isinstance(changes, dict) else {},
+            "level_names": names if isinstance(names, dict) else None}
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +255,7 @@ def suggest(db: DBSession, hub: dict) -> dict:
     here = db.query(models.Swimmer).order_by(models.Swimmer.name).all()
     free_here = [
         {"id": s.id, "name": s.name, "dob": s.dob, "tiref": s.swimrankings_id}
-        for s in here if s.id not in linked_swimmers
+        for s in here if s.id not in linked_swimmers and not s.private_swimmer     # private: not the club's
     ]
     free_hub = [h for h in hub_swimmers if str(h["id"]) not in linked_ids]
     suggestions, unmatched = match(free_hub, free_here)
@@ -299,6 +305,8 @@ def save_links(db: DBSession, pairs: list[dict]) -> int:
         ).delete(synchronize_session=False)
         db.flush()
         db.add(models.ClubHubLink(swimmer_id=swimmer_id, hub_id=hub_id, hub_name=name))
+        db.query(models.Swimmer).filter(models.Swimmer.id == swimmer_id).update(
+            {"private_swimmer": False}, synchronize_session=False)      # paired: a club swimmer now
     db.commit()
     return len(checked)
 
@@ -388,6 +396,7 @@ def bring_in(db: DBSession, hub: dict) -> dict:
     changed.extend(take_club_organiser_numbers(db, by_id))
     added, to_pair = add_new_from_hub(db, hub["swimmers"])
     changed.extend(added)
+    level_names.take_from_hub(db, hub.get("level_names"))
     _prune(db)
     _last.update(read_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), error=None, read_clock=time.monotonic(),
                  to_pair=to_pair)
@@ -572,6 +581,12 @@ async def run_sync_loop() -> None:
         try:
             if configured() and db.query(models.ClubHubLink.id).first():
                 refresh(db)
+                for name in LINKED_READS:          # the other things the hub owns: qualifying times, meets, timetable
+                    module = importlib.import_module(f"backend.services.{name}")
+                    try:
+                        module.refresh(db)
+                    except HubError as exc:
+                        log.warning("Club hub read (%s) failed: %s", name, exc)
         except HubError as exc:
             log.warning("Club hub read failed: %s", exc)
         except Exception:
@@ -593,6 +608,15 @@ async def run_sync_loop() -> None:
 def in_use(db: DBSession) -> bool:
     """The club hub is connected and this app has been paired with it."""
     return configured() and db.query(models.ClubHubLink.id).first() is not None
+
+
+def hub_copy(row, field: str) -> bool:
+    """A copy of the hub's data that the hub still owns: it came from the hub (``field`` holds the hub's key) and
+    the link is live. Once unlinked, the copy is the coach's own: nothing is deleted, and nothing is locked."""
+    if not getattr(row, field, None):
+        return False
+    db = object_session(row)
+    return db is not None and in_use(db)
 
 
 def _find(hub_swimmers: list[dict], tiref: str, name: str, born: date) -> Optional[dict]:

@@ -21,6 +21,7 @@ from backend.services.qualification_service import recalculate_standard_set
 from backend.services.meet_links import FAR_DAYS, SLACK_DAYS, tie_named_swims, untied_swims_near
 from backend.services import relays as relay_svc
 from backend.services import meet_days
+from backend.services import club_hub, club_hub_meets
 from backend.services import meet_entry_rule
 from backend.services.results_page import ResultsPageError, course_from_title, parse_results_pages
 from backend.services.target_times import apply_meet_course, course_from_meet_name
@@ -247,9 +248,23 @@ def _extract_meet_workbook(content: bytes, db: DBSession) -> dict:
 
 
 @router.get("")
-def list_meets(db: DBSession = Depends(get_db)):
-    meets = db.query(models.Meet).order_by(models.Meet.date).all()
-    return [_meet_summary(m, db) for m in meets]
+def list_meets(include_hidden: bool = False, db: DBSession = Depends(get_db)):
+    club_hub_meets.check(db)                  # linked: the club hub's calendar, read when it matters
+    query = db.query(models.Meet)
+    if not include_hidden:
+        query = query.filter((models.Meet.hub_hidden.is_(None)) | (models.Meet.hub_hidden.is_(False)))
+    return [_meet_summary(m, db) for m in query.order_by(models.Meet.date).all()]
+
+
+@router.post("/{meet_id}/hide")
+def hide_meet(meet_id: int, body: dict = Body(...), db: DBSession = Depends(get_db)):
+    """A meet from the club hub's calendar that isn't for this coach's squads: hidden here, still in the hub."""
+    meet = _get_or_404(meet_id, db)
+    if not meet.hub_meet_id:
+        raise HTTPException(status_code=409, detail="Only meets from the club hub are hidden. Delete your own instead.")
+    meet.hub_hidden = bool(body.get("hidden", True))
+    db.commit()
+    return _meet_summary(meet, db)
 
 
 @router.post("", status_code=201)
@@ -347,6 +362,23 @@ def update_meet(meet_id: int, body: dict = Body(...), db: DBSession = Depends(ge
     meet = _get_or_404(meet_id, db)
     allowed = {"name", "date", "date_to", "location", "course", "level", "licence_level", "warm_up_time", "notes",
                "entry_rule", "entry_note"}
+    locked = club_hub_meets.locked_fields(meet)
+    if locked:
+        # The hub owns these: a form sending them back unchanged is fine, a change is made in the hub.
+        def same(field, value):
+            if field in {"date", "date_to"}:
+                return _parse_import_date(value) == getattr(meet, field)
+            if field == "entry_rule":
+                try:
+                    return meet_entry_rule.clean_rule(value) == meet.entry_rule
+                except ValueError:
+                    return False
+            return (value or None) == (getattr(meet, field) or None)
+        changed = [field for field in locked & set(body) if not same(field, body[field])]
+        if changed:
+            raise HTTPException(status_code=409, detail=(
+                "This meet comes from the club hub's calendar: its name, dates, venue, level and entry are changed "
+                "there by leadership."))
     for k, v in body.items():
         if k not in allowed:
             continue
@@ -377,6 +409,8 @@ def update_meet(meet_id: int, body: dict = Body(...), db: DBSession = Depends(ge
 @router.delete("/{meet_id}", status_code=204)
 def delete_meet(meet_id: int, db: DBSession = Depends(get_db)):
     meet = _get_or_404(meet_id, db)
+    if club_hub.hub_copy(meet, "hub_meet_id"):
+        raise HTTPException(status_code=409, detail="This meet is on the club hub's calendar. Hide it here if it isn't for your squads.")
     # The swims stay in each swimmer's history; they're just no longer tied to it.
     db.query(models.SwimTime).filter(models.SwimTime.meet_id == meet.id).update(
         {"meet_id": None}, synchronize_session=False)
@@ -1424,6 +1458,8 @@ def _meet_summary(m: models.Meet, db: DBSession) -> dict:
         # A gala over separate weekends: each weekend, so pages can show
         # "Weekend 1 · Weekend 2" rather than one long run of days.
         "parts": meet_days.parts_out(m),
+        "from_hub": club_hub.hub_copy(m, "hub_meet_id"),
+        "hub_hidden": bool(m.hub_hidden),
     }
 
 

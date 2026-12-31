@@ -34,6 +34,20 @@ def coach_terminology_context(db: DBSession) -> str:
     Canonical keys remain mandatory for structured output and persistence so a
     vocabulary change never splits training history.
     """
+    names = _level_names_note(db)
+    zones = _zone_terminology(db)
+    return "\n".join(part for part in (zones, names) if part)
+
+
+def _level_names_note(db: DBSession) -> str:
+    try:
+        from backend.services.level_names import staff_note
+        return staff_note(db)
+    except (AttributeError, TypeError):        # a test double without the database behind it
+        return ""
+
+
+def _zone_terminology(db: DBSession) -> str:
     settings = get_presentation_settings(db)
     if not settings or not settings.terminology_levels:
         return ""

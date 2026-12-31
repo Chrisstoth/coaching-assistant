@@ -6,6 +6,7 @@ import SquadGroups from '../components/SquadGroups'
 import SquadLoad from '../components/SquadLoad'
 import SquadSignIns from '../components/SquadSignIns'
 import TargetTimes from '../components/TargetTimes'
+import { useLevelWords } from '../components/SessionPresentationProvider'
 
 function profileStatusFor(swimmer) {
   return swimmer.profile_status || {
@@ -17,6 +18,7 @@ function profileStatusFor(swimmer) {
 }
 
 export default function Swimmers() {
+  const lw = useLevelWords()
   const [swimmers, setSwimmers] = useState([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -76,7 +78,7 @@ export default function Swimmers() {
   return (
     <div className="p-4 space-y-4">
       <div className="flex justify-between items-center pt-2">
-        <h1 className="text-xl font-bold">Squad</h1>
+        <h1 className="text-xl font-bold">{lw.Squad}</h1>
         {view !== 'swimmers' ? null : selecting ? (
           <button onClick={clearSelect} className="text-pool-400 text-sm font-medium">
             Cancel
@@ -100,7 +102,7 @@ export default function Swimmers() {
       </div>
 
       <div className="flex bg-pool-800 rounded-xl p-1 text-sm" role="tablist">
-        {[['swimmers', 'Swimmers'], ['groups', 'Groups'], ['targets', 'Targets'], ['distance', 'Distance'], ['signins', 'Sign-ins']].map(([key, label]) => (
+        {[['swimmers', 'Swimmers'], ['groups', lw.Groups], ['targets', 'Targets'], ['distance', 'Distance'], ['signins', 'Sign-ins']].map(([key, label]) => (
           <button key={key} role="tab" aria-selected={view === key} onClick={() => { clearSelect(); setView(key) }}
             className={`flex-1 rounded-lg py-1.5 font-medium transition-colors ${
               view === key ? 'bg-pool-600 text-pool-100' : 'text-pool-400'}`}>
@@ -111,8 +113,8 @@ export default function Swimmers() {
 
       {view === 'signins' ? <SquadSignIns /> : view === 'distance' ? <SquadLoad /> : view === 'targets' ? <TargetTimes /> : view === 'groups' ? (<>
         <Link to="/season" className="block mb-3 rounded-xl border border-accent-600/40 bg-accent-600/10 px-4 py-3">
-          <p className="text-sm font-semibold text-pool-100">Groups are set in the Season Planner ›</p>
-          <p className="text-xs text-pool-400 mt-0.5">Add swimmers, change groups or move someone from a set week on its Squad tab. This list follows it, so changes made here are replaced the next time the plan is saved.</p>
+          <p className="text-sm font-semibold text-pool-100">{lw.Groups} are set in the Season Planner ›</p>
+          <p className="text-xs text-pool-400 mt-0.5">Add swimmers, change {lw.groups} or move someone from a set week on its {lw.Squad} tab. This list follows it, so changes made here are replaced the next time the plan is saved.</p>
         </Link>
         <SquadGroups />
       </>) : (<>
@@ -246,6 +248,11 @@ export default function Swimmers() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 ml-2 shrink-0">
+                  {s.private_swimmer && (
+                    <span className="text-[10px] rounded px-2 py-0.5 bg-pool-700 text-pool-300" title="Coached outside the club: not in the club hub">
+                      Private
+                    </span>
+                  )}
                   {s.status && s.status !== 'active' && (
                     <span className={`text-xs rounded px-2 py-0.5 capitalize ${statusColor}`}>
                       {({ sabbatical: 'Sabbatical', occasional: 'Uni / visiting', visitor: `Visitor · ${s.squad || 'other squad'}` })[s.status] || 'Injury'}

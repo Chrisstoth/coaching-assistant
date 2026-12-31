@@ -543,6 +543,305 @@ class CheckTests(PairedSquad):
             read.assert_not_called()
 
 
+class LevelNamesTests(PairedSquad):
+    """On its own the coach names squads, groups and sub groups; linked, the hub's names win and can't be changed here."""
+
+    def test_the_coach_s_own_names_until_the_hub_sends_some(self):
+        from fastapi import HTTPException
+        from backend.routers import session_presentation as routes
+        from backend.services import level_names
+
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):
+            self.assertEqual(routes.get_settings(self.db)["level_names"], level_names.DEFAULTS)
+            out = routes.update_level_names({"squad": "group", "group": "Sub group", "sub_group": "Lane"}, self.db)
+            self.assertEqual(out["level_names"], {"squad": "Group", "group": "Sub group", "sub_group": "Lane"})
+            self.assertFalse(out["level_names_from_hub"])
+            self.assertTrue(out["terminology_levels"], "a new settings row keeps the usual zone names")
+            with self.assertRaises(HTTPException) as caught:
+                routes.update_level_names({"squad": "Squad", "group": "squad", "sub_group": "Lane"}, self.db)
+            self.assertEqual(caught.exception.status_code, 422)
+            self.assertIn("sub groups", level_names.staff_note(self.db).lower())
+
+        hub = self.hub()
+        hub["level_names"] = {"squad": "Squad", "group": "Pod", "sub_group": "Lane group"}
+        club_hub.bring_in(self.db, hub)
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}):
+            out = routes.get_settings(self.db)
+            self.assertEqual(out["level_names"]["group"], "Pod")
+            self.assertTrue(out["level_names_from_hub"])
+            with self.assertRaises(HTTPException) as caught:
+                routes.update_level_names({"squad": "Squad", "group": "Group", "sub_group": "Sub group"}, self.db)
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertIn('"pods"', level_names.staff_note(self.db))
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):
+            self.assertEqual(routes.get_settings(self.db)["level_names"]["squad"], "Group", "unlinked: the coach's own again")
+
+    def test_the_names_survive_reading_the_swimmer_list(self):
+        sent = {"ok": True, "swimmers": [], "id_changes": {}, "level_names": {"squad": "Group", "group": "Sub group", "sub_group": "Lane"}}
+        with mock.patch.object(club_hub, "_request", return_value=sent):
+            self.assertEqual(club_hub.read_swimmers()["level_names"]["squad"], "Group")
+        with mock.patch.object(club_hub, "_request", return_value={"swimmers": []}):
+            self.assertIsNone(club_hub.read_swimmers()["level_names"])
+
+    def test_an_old_hub_without_names_changes_nothing(self):
+        from backend.services import level_names
+        club_hub.bring_in(self.db, self.hub())
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}):
+            self.assertEqual(level_names.current(self.db), (level_names.DEFAULTS, False))
+            self.assertEqual(level_names.staff_note(self.db), "")
+
+
+class QualifyingFromTheHubTests(PairedSquad):
+    """Linked, the hub's Qualifying page is the club's qualifying times: read in, attached to the meet, never edited here."""
+
+    def payload(self, fifty_free=31.8):
+        return [{
+            "key": "regional", "name": "East Regionals 2027", "builtin": True, "kind": "qualifying",
+            "course": "LC", "long_course_converted": False, "year": 2027,
+            "window_from": "2026-04-06", "window_to": "2027-04-06", "entry_deadline": None, "source": "",
+            "columns": [{"label": "11/12", "age_min": 11, "age_max": 12}, {"label": "13", "age_min": 13, "age_max": 13},
+                        {"label": "17+", "age_min": 17, "age_max": None}],
+            "times": {"50 Freestyle": {"F": [fifty_free, 30.3, None], "M": [31.8, 30.0, 25.25]},
+                      "1500 Freestyle": {"F": [None, None, 1130.0], "M": [None, None, None]}},
+        }]
+
+    def test_the_hub_s_times_come_in_and_follow_the_hub(self):
+        from backend.services import club_hub_qualifying as qualifying
+        meet = models.Meet(name="East Regionals 2027")
+        self.db.add(meet)
+        self.db.commit()
+
+        self.assertEqual(qualifying.bring_in(self.db, self.payload()), {"added": 1, "updated": 0, "removed": 0})
+        row = self.db.query(models.QualificationStandardSet).one()
+        self.assertEqual((row.hub_key, row.status, row.meet_id), ("regional", "confirmed", meet.id))
+        self.assertEqual(row.rules["age_as_of_date"], "2027-12-31")
+        times = {(s.canonical_event, s.gender, s.age_label, s.course, s.age_max): s.time_display for s in row.standards}
+        self.assertEqual(len(times), 6, "a blank time is no standard")
+        self.assertEqual(times[("1500 freestyle", "female", "17+", "LCM", None)], "18:50.00")
+        self.assertEqual(times[("50 freestyle", "male_open", "13", "LCM", 13)], "30.00")
+
+        self.assertEqual(qualifying.bring_in(self.db, self.payload()), {"added": 0, "updated": 0, "removed": 0})
+        self.assertEqual(qualifying.bring_in(self.db, self.payload(31.5))["updated"], 1)
+        self.db.expire_all()
+        changed = self.db.query(models.QualificationStandard).filter_by(gender="female", age_label="11/12").one()
+        self.assertEqual(changed.time_display, "31.50")
+        self.assertEqual(qualifying.bring_in(self.db, [])["removed"], 1)
+        self.assertEqual(self.db.query(models.QualificationStandardSet).count(), 0)
+
+    def test_linked_the_times_are_changed_in_the_hub_only(self):
+        from fastapi import HTTPException
+        from backend.routers import qualification_standards as routes
+        from backend.services import club_hub_qualifying as qualifying
+        meet = models.Meet(name="Spring Open")
+        own = models.QualificationStandardSet(name="Our own", status="draft")
+        self.db.add_all([meet, own])
+        self.db.commit()
+        qualifying.bring_in(self.db, self.payload())
+        hub_set = self.db.query(models.QualificationStandardSet).filter_by(hub_key="regional").one()
+        self.assertIsNone(hub_set.meet_id, "no meet of that name here")
+
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), mock.patch.object(qualifying, "check"):
+            self.assertTrue(routes.ownership(self.db)["from_hub"])
+            self.assertEqual(routes.update_set(hub_set.id, {"meet_id": meet.id}, self.db)["meet_id"], meet.id)
+            for call in (lambda: routes.update_set(hub_set.id, {"rules": {}}, self.db),
+                         lambda: routes.replace_standards(hub_set.id, [], self.db),
+                         lambda: routes.confirm_set(hub_set.id, self.db),
+                         lambda: routes.delete_set(hub_set.id, self.db)):
+                with self.assertRaises(HTTPException) as caught:
+                    call()
+                self.assertEqual(caught.exception.status_code, 409)
+            self.assertTrue(routes.list_sets(None, self.db)[0]["name"])
+            routes.delete_set(own.id, self.db)          # the coach's own set is still theirs
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):
+            self.assertFalse(routes.ownership(self.db)["from_hub"])
+            # Unlinked, the hub's set is the coach's own: nothing locked, nothing deleted.
+            self.assertFalse(routes.get_set(hub_set.id, self.db)["from_hub"])
+            routes.update_set(hub_set.id, {"status": "draft"}, self.db)
+            routes.delete_set(hub_set.id, self.db)
+
+
+class MeetsFromTheHubTests(PairedSquad):
+    """Linked, the hub's competition calendar is the meets list: paired with the same meet here, read-only where the hub owns it."""
+
+    def calendar(self, name="Spring Open Meet", level="Regional", entry="qualifying"):
+        return [
+            {"id": "7", "name": name, "venue": "Marsh Pool", "level": level, "entry": entry, "league": False,
+             "date_from": "2027-03-06", "date_to": "2027-03-14",
+             "days": [{"date": d} for d in ("2027-03-06", "2027-03-07", "2027-03-13", "2027-03-14")]},
+            {"id": "8", "name": "Winter League Round 3", "venue": "", "level": "Club", "entry": "selected", "league": True,
+             "date_from": "2027-01-23", "date_to": "2027-01-23", "days": [{"date": "2027-01-23"}]},
+            {"id": "9", "name": "Long Gone Gala", "venue": "", "level": "Club", "entry": "open", "league": False,
+             "date_from": "2026-09-01", "date_to": "2026-09-01", "days": []},
+        ]
+
+    def test_the_calendar_comes_in_and_pairs_with_the_same_meet(self):
+        from backend.services import club_hub_meets, meet_days
+        mine = models.Meet(name="Spring Open", date=date(2027, 3, 6), course="SCM")
+        self.db.add(mine)
+        self.db.commit()
+        result = club_hub_meets.bring_in(self.db, self.calendar(), today=date(2026, 12, 31))
+        self.assertEqual(result["added"], 1, "the league round is new; the long-gone gala is not added")
+        self.db.refresh(mine)
+        self.assertEqual((mine.hub_meet_id, mine.name, mine.location, mine.level, mine.entry_rule, mine.course),
+                         ("7", "Spring Open Meet", "Marsh Pool", "regional", "qualifying", "SCM"))
+        self.assertEqual(len(meet_days.parts(mine)), 2, "two weekends, from the hub's days")
+        league = self.db.query(models.Meet).filter_by(hub_meet_id="8").one()
+        self.assertEqual((league.level, league.entry_rule), ("club", "selected"))
+        self.assertEqual(club_hub_meets.bring_in(self.db, self.calendar(), today=date(2026, 12, 31))["updated"], 0)
+        club_hub_meets.bring_in(self.db, self.calendar()[1:], today=date(2026, 12, 31))
+        self.db.refresh(mine)
+        self.assertIsNone(mine.hub_meet_id, "gone from the hub: it stays here as the coach's own")
+
+    def test_the_hub_s_fields_are_changed_there(self):
+        from fastapi import HTTPException
+        from backend.routers import meets as routes
+        from backend.services import club_hub_meets
+        club_hub_meets.bring_in(self.db, self.calendar(), today=date(2026, 12, 31))
+        meet = self.db.query(models.Meet).filter_by(hub_meet_id="7").one()
+        linked = mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40})
+        linked.start()
+        self.addCleanup(linked.stop)
+        same = {"name": meet.name, "date": "2027-03-06", "date_to": "2027-03-14", "location": "Marsh Pool",
+                "level": "regional", "entry_rule": "qualifying"}
+        out = routes.update_meet(meet.id, {**same, "course": "LCM", "notes": "Kit: club caps"}, self.db)
+        self.assertEqual((out["course"], out["notes"]), ("LCM", "Kit: club caps"), "the coach's own fields")
+        for change in ({"name": "Renamed"}, {"date": "2027-03-07"}, {"entry_rule": "open"}):
+            with self.assertRaises(HTTPException) as caught:
+                routes.update_meet(meet.id, {**same, **change}, self.db)
+            self.assertEqual(caught.exception.status_code, 409)
+        with self.assertRaises(HTTPException):
+            routes.delete_meet(meet.id, self.db)
+        with mock.patch.object(club_hub_meets, "check"):
+            routes.hide_meet(meet.id, {"hidden": True}, self.db)
+            self.assertNotIn(meet.id, [m["id"] for m in routes.list_meets(False, self.db)])
+            self.assertIn(meet.id, [m["id"] for m in routes.list_meets(True, self.db)])
+        own = models.Meet(name="Uni Gala", date=date(2027, 2, 2))
+        self.db.add(own)
+        self.db.commit()
+        with self.assertRaises(HTTPException):
+            routes.hide_meet(own.id, {"hidden": True}, self.db)
+        routes.update_meet(own.id, {"name": "Uni Gala 2"}, self.db)
+        linked.stop()
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):
+            # Unlinked, the hub's meet is the coach's own.
+            self.assertEqual(routes.update_meet(meet.id, {"name": "Renamed"}, self.db)["name"], "Renamed")
+            routes.delete_meet(meet.id, self.db)
+
+
+class TimetableFromTheHubTests(PairedSquad):
+    """Linked, the hub's Timetable builder is the timetable: slots for the coach's squads, paired with the ones here."""
+
+    def setUp(self):
+        super().setUp()
+        self.monday = models.PoolSlot(day_of_week=0, time="06:00", end_time="07:00", squad="Zeta", label="Mon AM", has_blocks=True, active=True)
+        self.tuesday = models.PoolSlot(day_of_week=1, time="18:00", squad="Zeta", label="Tue PM", active=True)
+        self.other = models.PoolSlot(day_of_week=4, time="17:00", squad="Theta", label="Theta Fri", active=True)
+        self.db.add_all([self.monday, self.tuesday, self.other])
+        self.db.commit()
+
+    def timetable(self, cancelled=True):
+        return {"slots": [
+            {"id": "61", "day": 0, "start": "05:30", "end": "07:00", "label": "Zeta Mon AM", "venue": "Marsh LC",
+             "course": "LC", "lanes": 3, "squads": ["Zeta"]},
+            {"id": "62", "day": 2, "start": "18:00", "end": "19:00", "label": "Zeta Wed PM", "venue": "Marsh SC Deep End",
+             "course": "SC", "lanes": 4, "squads": ["Eta", "Zeta"]},
+            {"id": "63", "day": 3, "start": "18:00", "end": "19:00", "label": "Eta Thu", "venue": "", "course": "SC",
+             "lanes": 4, "squads": ["Eta"]},
+        ], "changes": [{"slot": "61", "date": "2027-01-04", "cancelled": cancelled, "note": "Pool closed", "coach": None}]}
+
+    def test_the_hub_s_slots_come_in_and_dates_cancelled_there_are_cancelled_here(self):
+        from backend.services import club_hub_timetable as timetable
+        result = timetable.bring_in(self.db, self.timetable())
+        self.assertEqual((result["added"], result["retired"], result["cancelled"]), (1, 1, 1))
+        for slot in (self.monday, self.tuesday, self.other):
+            self.db.refresh(slot)
+        self.assertEqual((self.monday.hub_slot_id, self.monday.time, self.monday.label, self.monday.course, self.monday.lanes),
+                         ("61", "05:30", "Zeta Mon AM", "LCM", 3))
+        self.assertTrue(self.monday.has_blocks, "blocks are the coach's")
+        self.assertFalse(self.tuesday.active, "the hub's timetable replaces the coach's own slot for that squad")
+        self.assertTrue(self.other.active, "a squad the hub has no slots for keeps its own")
+        wed = self.db.query(models.PoolSlot).filter_by(hub_slot_id="62").one()
+        self.assertEqual((wed.squad, wed.pool_config), ("Zeta", "deep_end"))
+        self.assertFalse(self.db.query(models.PoolSlot).filter_by(hub_slot_id="63").first(), "not one of the coach's squads")
+        cancelled = self.db.query(models.Session).filter_by(pool_slot_id=self.monday.id, date=date(2027, 1, 4)).one()
+        self.assertEqual((cancelled.status, cancelled.cancel_reason), ("cancelled", "Club hub: Pool closed"))
+
+        again = timetable.bring_in(self.db, self.timetable())
+        self.assertEqual((again["added"], again["updated"], again["retired"], again["cancelled"]), (0, 0, 0, 0))
+        timetable.bring_in(self.db, self.timetable(cancelled=False))
+        self.db.refresh(cancelled)
+        self.assertEqual(cancelled.status, "active", "the hub took the cancellation back")
+
+    def test_linked_slots_are_changed_in_the_hub(self):
+        from fastapi import HTTPException
+        from backend.routers import schedule as routes
+        from backend.services import club_hub_timetable as timetable
+        timetable.bring_in(self.db, self.timetable())
+        self.db.refresh(self.monday)
+        linked = mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40})
+        linked.start()
+        self.addCleanup(linked.stop)
+        body = dict(day_of_week=0, time="05:30", end_time="07:00", squad="Zeta", label="Zeta Mon AM", course="LCM",
+                    lanes=3, has_blocks=False, pool_config="full_pool", alternate_ends=True)
+        out = routes.update_slot(self.monday.id, routes.PoolSlotCreate(**body), self.db)
+        self.assertEqual((out["has_blocks"], out["alternate_ends"], out["from_hub"]), (False, True, True))
+        for change in ({"time": "06:00"}, {"squad": None}, {"lanes": 8}):
+            with self.assertRaises(HTTPException) as caught:
+                routes.update_slot(self.monday.id, routes.PoolSlotCreate(**{**body, **change}), self.db)
+            self.assertEqual(caught.exception.status_code, 409)
+        with self.assertRaises(HTTPException):
+            routes.delete_slot(self.monday.id, self.db)
+        with self.assertRaises(HTTPException):
+            routes.create_slot(routes.PoolSlotCreate(day_of_week=5, time="08:00", squad="Zeta"), self.db)
+        routes.update_slot(self.other.id, routes.PoolSlotCreate(day_of_week=4, time="17:30", squad="Theta"), self.db)
+        # A squad the hub has no slots for (private swimmers, say) keeps its own timetable here.
+        own = routes.create_slot(routes.PoolSlotCreate(day_of_week=5, time="09:00", squad="Private 1:1"), self.db)
+        self.assertFalse(own["from_hub"])
+        with self.assertRaises(HTTPException):
+            routes.update_slot(own["id"], routes.PoolSlotCreate(day_of_week=5, time="09:00", squad="Zeta"), self.db)
+        linked.stop()
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):
+            # Unlinked, the hub's slots are the coach's own.
+            out = routes.update_slot(self.monday.id, routes.PoolSlotCreate(**{**body, "time": "06:15"}), self.db)
+            self.assertEqual((out["time"], out["from_hub"]), ("06:15", False))
+            routes.create_slot(routes.PoolSlotCreate(day_of_week=6, time="08:00", squad="Zeta"), self.db)
+
+    def test_bronze_covers_bronze_one_and_two(self):
+        from backend.services.club_hub_timetable import covers
+        self.assertTrue(covers("Bronze", "Bronze 1"))
+        self.assertTrue(covers("Junior Pathway", "Pathway"))
+        self.assertFalse(covers("Bronze 1", "Bronze"))
+        self.assertFalse(covers("Gold", "Gold Masters"))
+
+
+class PrivateSwimmerTests(PairedSquad):
+    """A coach can coach club swimmers (paired with the hub) and private ones (theirs alone) side by side."""
+
+    def test_a_private_swimmer_stays_here_and_out_of_pairing(self):
+        from backend.routers import swimmers as routes
+        with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "k" * 40}), mock.patch.object(club_hub, "add_swimmer") as to_hub:
+            out = routes.create_swimmer(routes.SwimmerCreate(name="Uma Private", squad="Private 1:1", private_swimmer=True), self.db)
+        to_hub.assert_not_called()
+        self.assertTrue(out["private_swimmer"])
+        self.assertIsNone(out["club_hub"])
+        hub = {"swimmers": [{"id": "105", "name": "Uma Private", "dob": None, "gender": "F", "squad": "Eta", "status": "active"}],
+               "id_changes": {}}
+        offered = club_hub.suggest(self.db, hub)
+        names = [s.get("swimmer_name") or s.get("name") for s in [*offered["suggestions"], *offered["unmatched"]]]
+        self.assertNotIn("Uma Private", names, "a private swimmer is not offered for pairing with the club")
+        club_hub.save_links(self.db, [{"swimmer_id": out["id"], "hub_id": "105"}])
+        self.assertFalse(self.db.get(models.Swimmer, out["id"]).private_swimmer, "paired by hand: a club swimmer now")
+
+    def test_a_paired_swimmer_cannot_be_made_private(self):
+        from fastapi import HTTPException
+        from backend.routers import swimmers as routes
+        with self.assertRaises(HTTPException) as caught:
+            routes.update_swimmer(self.pia.id, routes.SwimmerUpdate(private_swimmer=True), self.db)
+        self.assertEqual(caught.exception.status_code, 409)
+        out = routes.update_swimmer(self.free.id, routes.SwimmerUpdate(private_swimmer=True), self.db)
+        self.assertTrue(out["private_swimmer"])
+
+
 class KeyTests(unittest.TestCase):
     def test_nothing_is_sent_without_the_key(self):
         with mock.patch.dict(os.environ, {"CLUB_HUB_KEY": "", "BPSC_APP_KEY": ""}):

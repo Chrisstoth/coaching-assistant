@@ -329,6 +329,8 @@ def get_calendar(
     Merges pool slot recurring schedule with existing Session rows.
     Virtual 'planned'/'unlogged' items have no session_id.
     """
+    from backend.services import club_hub_timetable
+    club_hub_timetable.check(db)             # linked: the hub's timetable and its cancelled dates, read when it matters
     today = date.today()
     if week_start is None:
         dow = today.weekday()

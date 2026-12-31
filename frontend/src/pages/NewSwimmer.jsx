@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import VoiceInput from '../components/VoiceInput'
+import { useLevelWords } from '../components/SessionPresentationProvider'
 
 const EVENTS = [
   { stroke: 'Freestyle',        distances: [50, 100, 200, 400, 800, 1500] },
@@ -22,6 +23,7 @@ const BIAS_OPTIONS = [
 ]
 
 export default function NewSwimmer() {
+  const lw = useLevelWords()
   const navigate = useNavigate()
   const [form, setForm] = useState({
     name: '',
@@ -42,7 +44,10 @@ export default function NewSwimmer() {
   const [groups, setGroups] = useState([])
   const [group, setGroup] = useState('')
   // With the club hub connected, a new swimmer goes into the club list there first.
-  const [hub, setHub] = useState(false)
+  const [linked, setHub] = useState(false)
+  // A private swimmer is coached outside the club (their own coach relationship): kept here only, not sent to the hub.
+  const [privateSwimmer, setPrivateSwimmer] = useState(false)
+  const hub = linked && !privateSwimmer
   useEffect(() => {
     api.getClubHubStatus().then(st => setHub(Boolean(st?.configured && st.links?.length))).catch(() => setHub(false))
   }, [])
@@ -98,6 +103,7 @@ export default function NewSwimmer() {
         historical_background: form.historical_background || null,
         squad: squad || null,
         status: squad && group === '' ? 'occasional' : 'active',
+        private_swimmer: linked && privateSwimmer,
       }
       const swimmer = await api.createSwimmer(payload)
       if (swimmer.club_hub_result === 'paired') {
@@ -161,16 +167,29 @@ export default function NewSwimmer() {
         />
       </section>
 
+      {linked && (
+        <label className="flex items-start gap-3 text-sm -mt-2">
+          <input type="checkbox" checked={privateSwimmer} onChange={e => setPrivateSwimmer(e.target.checked)}
+            className="mt-1 accent-accent-500" />
+          <span>
+            Private swimmer
+            <span className="block text-xs text-pool-400">
+              Coached by you outside the club. They stay in this app only: not added to the club hub, and the club doesn't see them.
+            </span>
+          </span>
+        </label>
+      )}
+
       {hub && (
         <p className="text-xs text-pool-400 -mt-2 leading-relaxed">
           They go into the club hub's list first, with your name on it. No Tiref yet? Leave it empty: the hub gives a
-          temporary ID until the club adds it. Date of birth, F/M and squad are needed.
+          temporary ID until the club adds it. Date of birth, F/M and {lw.squad} are needed.
         </p>
       )}
 
       {/* Squad and group, from the season plan */}
       <section className="space-y-3">
-        <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wide">Squad and group</h2>
+        <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wide">{lw.Squad} and {lw.group}</h2>
         {squads.length === 0 ? (
           <p className="text-xs text-pool-400">There's no season plan yet. Once there is, you can put the swimmer in a group here and they'll get its plan straight away.</p>
         ) : (
@@ -178,12 +197,12 @@ export default function NewSwimmer() {
             <div className="flex gap-3">
               <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad"
                 className="flex-1 bg-pool-800 rounded-xl px-4 py-3 text-sm border border-pool-700 focus:border-accent-500 focus:outline-none">
-                {!hub && <option value="">No squad yet</option>}
+                {!hub && <option value="">No {lw.squad} yet</option>}
                 {hub && !squad && <option value="">Squad *</option>}
                 {squads.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
               {squad && (
-                <select value={group} onChange={e => setGroup(e.target.value)} aria-label="Group"
+                <select value={group} onChange={e => setGroup(e.target.value)} aria-label={lw.Group}
                   className="flex-1 bg-pool-800 rounded-xl px-4 py-3 text-sm border border-pool-700 focus:border-accent-500 focus:outline-none">
                   {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
                   <option value="">Not planned (uni / visiting)</option>
@@ -193,9 +212,9 @@ export default function NewSwimmer() {
             </div>
             <p className="text-xs text-pool-500">
               {!squad ? 'Pick a squad to put them in a group.'
-                : group === 'later' ? 'They join the squad but not the season plan yet. You can place them later from their page or the planner.'
+                : group === 'later' ? `They join the ${lw.squad} but not the season plan yet. You can place them later from their page or the planner.`
                 : group === '' ? "They'll be on the register when they come, but the staff won't plan for them."
-                : "They get this group's season plan straight away. You can change group any time from their page or the planner's Squad tab."}
+                : `They get this ${lw.group}'s season plan straight away. You can change ${lw.group} any time from their page or the planner's ${lw.Squad} tab.`}
             </p>
           </>
         )}

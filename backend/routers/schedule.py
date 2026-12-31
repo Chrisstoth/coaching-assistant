@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session as DBSession
 from backend.database import get_db
 from backend import models
 from backend.services.availability import availability_on_date, normalise_reason
+from backend.services import club_hub, club_hub_timetable
 
 router = APIRouter()
 
@@ -30,8 +31,25 @@ class PoolSlotCreate(BaseModel):
     alternate_ends: bool = False
 
 
+HUB_OWNS = ("This squad's timetable comes from the club hub: its slots are added and changed in the hub's Timetable "
+            "builder by leadership. Starting blocks and alternating ends are still set here; squads the hub has no "
+            "slots for (private swimmers, say) keep their own slots here.")
+
+
+def _hub_covers(db: DBSession, squad: Optional[str]) -> bool:
+    """Linked, and the hub's timetable has slots for this squad: its slots are made in the hub. A squad the hub
+    has none for (the coach's private swimmers, say) keeps its own slots here."""
+    if not squad or not club_hub.in_use(db):
+        return False
+    hub_squads = db.query(models.PoolSlot.squad).filter(models.PoolSlot.hub_slot_id.isnot(None),
+                                                        models.PoolSlot.active.is_(True)).all()
+    return any(club_hub_timetable.covers(hub_squad, squad) or club_hub_timetable.covers(squad, hub_squad)
+               for (hub_squad,) in hub_squads if hub_squad)
+
+
 @router.get("/slots")
 def list_slots(db: DBSession = Depends(get_db)):
+    club_hub_timetable.check(db)            # linked: the hub's timetable, read when it matters
     slots = (
         db.query(models.PoolSlot)
         .filter(models.PoolSlot.active == True)
@@ -43,6 +61,8 @@ def list_slots(db: DBSession = Depends(get_db)):
 
 @router.post("/slots", status_code=201)
 def create_slot(body: PoolSlotCreate, db: DBSession = Depends(get_db)):
+    if _hub_covers(db, body.squad):
+        raise HTTPException(status_code=409, detail=HUB_OWNS)
     time_range = f"{body.time}–{body.end_time}" if body.end_time else body.time
     slot = models.PoolSlot(
         day_of_week=body.day_of_week,
@@ -67,6 +87,19 @@ def update_slot(slot_id: int, body: PoolSlotCreate, db: DBSession = Depends(get_
     slot = db.query(models.PoolSlot).filter(models.PoolSlot.id == slot_id).first()
     if not slot:
         raise HTTPException(status_code=404, detail="Slot not found")
+    if club_hub.hub_copy(slot, "hub_slot_id"):
+        # The hub's slot: only what the hub doesn't hold changes here.
+        hub_owned = {"day_of_week": body.day_of_week, "time": body.time, "end_time": body.end_time, "squad": body.squad,
+                     "course": body.course, "lanes": body.lanes, "pool_config": body.pool_config}
+        if any((getattr(slot, k) or None) != (v or None) for k, v in hub_owned.items()) or (body.label and body.label != slot.label):
+            raise HTTPException(status_code=409, detail=HUB_OWNS)
+        slot.has_blocks = body.has_blocks
+        slot.alternate_ends = body.alternate_ends
+        db.commit()
+        db.refresh(slot)
+        return _slot_out(slot)
+    if body.squad != slot.squad and _hub_covers(db, body.squad):
+        raise HTTPException(status_code=409, detail=HUB_OWNS)
     time_range = f"{body.time}–{body.end_time}" if body.end_time else body.time
     slot.day_of_week = body.day_of_week
     slot.time = body.time
@@ -88,6 +121,8 @@ def delete_slot(slot_id: int, db: DBSession = Depends(get_db)):
     slot = db.query(models.PoolSlot).filter(models.PoolSlot.id == slot_id).first()
     if not slot:
         raise HTTPException(status_code=404, detail="Slot not found")
+    if club_hub.hub_copy(slot, "hub_slot_id"):
+        raise HTTPException(status_code=409, detail=HUB_OWNS)
     slot.active = False
     db.commit()
 
@@ -315,6 +350,8 @@ def _slot_out(s: models.PoolSlot) -> dict:
         "has_blocks": s.has_blocks,
         "pool_config": s.pool_config,
         "alternate_ends": s.alternate_ends,
+        "venue": s.venue,
+        "from_hub": club_hub.hub_copy(s, "hub_slot_id"),
     }
 
 

@@ -11,6 +11,7 @@ import { NoteComposer } from '../components/SessionNotes'
 import { queuedSessionNotes } from '../offlineQueue'
 import { noteSetOptions, setRefFor } from '../sessionNotes'
 import '../notation/builder.css'
+import { useLevelWords } from '../components/SessionPresentationProvider'
 
 const toIso = d => d.toISOString().slice(0, 10)
 const mondayOf = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return toIso(d) }
@@ -59,6 +60,7 @@ function SwimmerChips({ swimmers, picked, onToggle, field }) {
 }
 
 function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
+  const lw = useLevelWords()
   const a = payload.audience || { kind: 'squad' }
   const [kind, setKind] = useState(a.kind || 'squad')
   const [label, setLabel] = useState(a.label || '')
@@ -100,7 +102,7 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
       <p className="text-pool-400">Who the whole session is for.{hasGroups && <> To say who swims each of its groups, use{' '}
         <button type="button" onClick={onWho} className="text-accent-400 font-semibold">Who swims each group</button>.</>}</p>
       <div className="flex gap-1.5 flex-wrap">
-        {[['squad', 'Whole squad'], ['group', 'One training group'], ['camp', 'A camp or activity'], ['swimmer', 'Select swimmers']].map(([k, t]) => (
+        {[['squad', `Whole ${lw.squad}`], ['group', `One training ${lw.group}`], ['camp', 'A camp or activity'], ['swimmer', 'Select swimmers']].map(([k, t]) => (
           <button key={k} onClick={() => setKind(k)}
             className={`rounded px-3 py-1.5 font-semibold ${kind === k ? 'bg-accent-600 text-on-accent' : 'bg-pool-700 text-pool-300'}`}>{t}</button>
         ))}
@@ -127,7 +129,7 @@ function AudiencePicker({ payload, hasGroups, onSaved, onClose, onWho }) {
       {kind === 'camp' && (
         <div className="space-y-2">
           <p className="text-pool-300">
-            {chosen.length ? <><b className="text-pool-100">{chosen.length} in it:</b> {chosen.map(s => s.name).join(', ')}</> : 'Optional: tap anyone from the squad who is in it.'}
+            {chosen.length ? <><b className="text-pool-100">{chosen.length} in it:</b> {chosen.map(s => s.name).join(', ')}</> : `Optional: tap anyone from the ${lw.squad} who is in it.`}
           </p>
           <SwimmerChips swimmers={swimmers} picked={picked} onToggle={toggle} field={field} />
         </div>

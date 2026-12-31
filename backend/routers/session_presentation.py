@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from backend import models
 from backend.database import get_db
+from backend.services import level_names
 from backend.services.claude_service import FAST_MODEL, create_message, response_text
 from backend.services.terminology import CANONICAL_ZONES, DEFAULT_LEVELS
 
@@ -79,9 +80,25 @@ def _clean_levels(value) -> list[dict]:
     return cleaned
 
 
+def _with_names(db: DBSession, out: dict) -> dict:
+    names, from_hub = level_names.current(db)
+    return {**out, "level_names": names, "level_names_from_hub": from_hub}
+
+
 @router.get("")
 def get_settings(db: DBSession = Depends(get_db)):
-    return _settings_out(db.query(models.SessionPresentationSettings).first())
+    return _with_names(db, _settings_out(db.query(models.SessionPresentationSettings).first()))
+
+
+@router.put("/level-names")
+def update_level_names(body: dict = Body(...), db: DBSession = Depends(get_db)):
+    """What the coach calls squads, groups and sub groups. Refused when the club hub sets them."""
+    try:
+        level_names.save(db, body)
+    except level_names.NamesError as exc:
+        names, from_hub = level_names.current(db)
+        raise HTTPException(status_code=409 if from_hub else 422, detail=str(exc)) from exc
+    return _with_names(db, _settings_out(db.query(models.SessionPresentationSettings).first()))
 
 
 @router.put("")
@@ -118,7 +135,7 @@ def update_settings(body: dict = Body(...), db: DBSession = Depends(get_db)):
         row.terminology_levels = levels
     db.commit()
     db.refresh(row)
-    return _settings_out(row)
+    return _with_names(db, _settings_out(row))
 
 
 @router.post("/check-equivalencies")

@@ -103,6 +103,15 @@ def _apply_migrations():
             add_col("session_notes", "kind", "VARCHAR")
             add_col("session_notes", "tagged_by", "VARCHAR")
 
+        if "meets" in insp.get_table_names():
+            add_col("meets", "hub_meet_id", "VARCHAR")
+            add_col("meets", "hub_days", "JSON")
+            add_col("meets", "hub_hidden", "BOOLEAN DEFAULT 0")
+            add_col("swimmers", "private_swimmer", "BOOLEAN DEFAULT 0")
+
+        if "qualification_standard_sets" in insp.get_table_names():
+            add_col("qualification_standard_sets", "hub_key", "VARCHAR")
+
         if "session_entries" in insp.get_table_names():
             add_col("session_entries", "response", "VARCHAR")
 
@@ -112,6 +121,8 @@ def _apply_migrations():
             add_col("session_presentation_settings", "import_roots", "JSON")
             add_col("session_presentation_settings", "custom_scales", "JSON")
             add_col("session_presentation_settings", "hidden_scales", "JSON")
+            add_col("session_presentation_settings", "level_names", "JSON")
+            add_col("session_presentation_settings", "hub_level_names", "JSON")
             add_col("sessions", "pool_slot_id", "INTEGER")
             add_col("sessions", "cancel_reason", "TEXT")
             add_col("sessions", "course", "VARCHAR")
@@ -128,6 +139,8 @@ def _apply_migrations():
 
         if "pool_slots" in insp.get_table_names():
             add_col("pool_slots", "end_time", "VARCHAR")
+            add_col("pool_slots", "hub_slot_id", "VARCHAR")
+            add_col("pool_slots", "venue", "VARCHAR")
             add_col("pool_slots", "course", "VARCHAR")
             add_col("pool_slots", "lanes", "INTEGER")
             add_col("pool_slots", "has_blocks", "BOOLEAN")

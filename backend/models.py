@@ -88,6 +88,9 @@ class Swimmer(Base):
     active = Column(Boolean, default=True)
     status = Column(String, default="active")  # active / sabbatical / injury
     swimrankings_id = Column(String, nullable=True, index=True)
+    # A private swimmer: coached here outside the club (their own coach relationship), so never sent to the
+    # club hub or offered for pairing with it. Club swimmers are the ones paired with the hub.
+    private_swimmer = Column(Boolean, default=False)
 
     # Coaching profile
     # target_events format: [{"event": "100 Freestyle", "course": "SCM|LCM|Both"}, ...]
@@ -364,6 +367,11 @@ class Meet(Base):
     # 2026-27"), learnt when the coach adds those swims to it, so later
     # imports under the same name join it by themselves.
     results_names = Column(JSON, nullable=True)
+    # From the club hub's competition calendar (services/club_hub_meets.py): the hub's id, the days it races on
+    # (ISO dates) and whether the coach hid it as not for their squads. The hub owns name, dates, venue, level and entry.
+    hub_meet_id = Column(String, nullable=True, index=True)
+    hub_days = Column(JSON, nullable=True)
+    hub_hidden = Column(Boolean, default=False)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -469,6 +477,9 @@ class QualificationStandardSet(Base):
     name = Column(String, nullable=False)
     organiser = Column(String, nullable=True)
     season_label = Column(String, nullable=True)
+    # The club hub's key for this meet on its Qualifying page, when the times come from the hub
+    # (services/club_hub_qualifying.py). The hub owns them then: they can be attached to a meet, not edited.
+    hub_key = Column(String, nullable=True, index=True)
     status = Column(String, default="draft")       # draft / confirmed / archived
     rules = Column(JSON, default=dict)
     source_filename = Column(String, nullable=True)
@@ -553,6 +564,10 @@ class PoolSlot(Base):
     has_blocks = Column(Boolean, default=False)          # starting blocks available
     pool_config = Column(String, nullable=True)          # full_pool / deep_end / shallow_end
     alternate_ends = Column(Boolean, default=False)      # flips deep↔shallow each ISO week
+    # The club hub's id for this slot when the timetable comes from the hub (services/club_hub_timetable.py).
+    # The hub owns its day, times, name, venue, lanes and squads then; blocks and alternating ends stay the coach's.
+    hub_slot_id = Column(String, nullable=True, index=True)
+    venue = Column(String, nullable=True)
 
     swimmer_slots = relationship("SwimmerSlot", back_populates="pool_slot", cascade="all, delete-orphan")
 
@@ -1106,6 +1121,10 @@ class SessionPresentationSettings(Base):
     import_roots = Column(JSON, nullable=True)     # the folders the coach's old session files are in (Maggie's import)
     custom_scales = Column(JSON, nullable=True)    # the club's own intensity scales (session_builder.clean_scale)
     hidden_scales = Column(JSON, nullable=True)    # standard scales the club doesn't use
+    # What the coach calls squads, groups and sub groups: {"squad", "group", "sub_group"} (services/level_names.py).
+    # hub_level_names is the club hub's choice, kept from its last read; when linked, it is the one used.
+    level_names = Column(JSON, nullable=True)
+    hub_level_names = Column(JSON, nullable=True)
     terminology_name = Column(String, nullable=False, default="LaneWatch energy zones")
     terminology_levels = Column(JSON, nullable=False, default=list)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

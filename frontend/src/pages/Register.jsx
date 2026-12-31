@@ -10,7 +10,7 @@ import { applyRegisterTalk, buildVocabulary, namesPrompt, resolveHeard } from '.
 import ClubOrganiserSignIn from '../components/ClubOrganiserSignIn'
 import { applyClubOrganiser, autoReadPlan, differenceWords, importWords } from '../clubOrganiserImport'
 import { localDateKey } from '../sessionProximity'
-import { useSessionPresentation } from '../components/SessionPresentationProvider'
+import { useSessionPresentation, useLevelWords } from '../components/SessionPresentationProvider'
 
 // Names the spoken register has been taught, kept on the phone for when there's no signal.
 const ALIAS_CACHE = 'lanewatch_register_aliases'
@@ -120,6 +120,7 @@ function AssessmentCard({ assessment }) {
 }
 
 export default function Register() {
+  const lw = useLevelWords()
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -692,7 +693,7 @@ export default function Register() {
             <div>
               <p className="text-[10px] uppercase tracking-wide font-semibold text-pool-500">Session format</p>
               <p className="text-sm text-pool-200 mt-0.5">
-                {groupCount === 1 ? 'Whole squad · everyone did the same session' : `${groupCount} training groups`}
+                {groupCount === 1 ? `Whole ${lw.squad} · everyone did the same session` : `${groupCount} training ${lw.groups}`}
               </p>
               {groupCountPending && <p className="text-[10px] text-amber-300 mt-0.5">Will sync with the register save</p>}
             </div>
@@ -861,7 +862,7 @@ export default function Register() {
                 </div>
                 <p className="text-[11px] text-pool-500 truncate mt-0.5">
                   {groupCount === 1
-                    ? 'Whole squad session'
+                    ? `Whole ${lw.squad} session`
                     : entry.group_done
                     ? `${groupLabel(entry.group_done)}${entry.sub_group_done || ''}`
                     : entry.group_planned

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { DEFAULT_PRESENTATION, energyPresentation, normalisePresentation } from '../sessionPresentation'
 import { applyClubTheme } from '../clubTheme'
+import { levelWords } from '../levelNames'
 
 
 const SessionPresentationContext = createContext({
@@ -9,6 +10,7 @@ const SessionPresentationContext = createContext({
   energy: zone => energyPresentation(zone, DEFAULT_PRESENTATION),
   ready: false,
   refresh: () => Promise.resolve(DEFAULT_PRESENTATION),
+  words: levelWords(null),
 })
 
 export function SessionPresentationProvider({ children }) {
@@ -37,6 +39,7 @@ export function SessionPresentationProvider({ children }) {
     ready,
     refresh,
     energy: zone => energyPresentation(zone, settings),
+    words: levelWords(settings.level_names),
   }), [settings, ready])
 
   return <SessionPresentationContext.Provider value={value}>{children}</SessionPresentationContext.Provider>
@@ -44,4 +47,9 @@ export function SessionPresentationProvider({ children }) {
 
 export function useSessionPresentation() {
   return useContext(SessionPresentationContext)
+}
+
+/** What this club calls squads, groups and sub groups: w.Squad, w.squads, w.Group, w.sub_groups ... (levelNames.js) */
+export function useLevelWords() {
+  return useContext(SessionPresentationContext).words
 }

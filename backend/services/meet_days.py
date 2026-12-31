@@ -33,6 +33,8 @@ def race_days(meet: "models.Meet") -> list:
     one stretch of racing (the weeks between weekends). A timetable still
     being filled in loses no days at either end."""
     timetabled = sorted({s.date for s in (meet.timetable_sessions or []) if s.date})
+    if not timetabled:              # no timetable here yet: the club hub's calendar days, when the meet came from there
+        timetabled = sorted({date.fromisoformat(d) for d in (getattr(meet, "hub_days", None) or []) if isinstance(d, str)})
     if not meet.date:
         return timetabled
     last = meet.date_to if meet.date_to and meet.date_to >= meet.date else meet.date

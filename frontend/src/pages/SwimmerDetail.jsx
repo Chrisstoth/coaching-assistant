@@ -24,7 +24,7 @@ import { LaneWatchMark } from '../components/LaneWatchBrand'
 import TargetTable from '../components/TargetTable'
 import TimesHistory from '../components/TimesHistory'
 import { groupLine, todayIso } from '../squadGroups'
-import { useSessionPresentation } from '../components/SessionPresentationProvider'
+import { useSessionPresentation, useLevelWords } from '../components/SessionPresentationProvider'
 import { LOAD_KEYS } from '../loadZones'
 
 // Five tabs, each made of the page's sections (shown in page order).
@@ -205,6 +205,7 @@ function BlockStatusCard({ status }) {
 
 // This week of the season plan for the swimmer, and their group, changeable here.
 function SeasonPlanCard({ swimmer, onChanged }) {
+  const lw = useLevelWords()
   const [week, setWeek] = useState(null)
   const [squads, setSquads] = useState([])
   const [squad, setSquad] = useState(swimmer.squad || '')
@@ -260,13 +261,13 @@ function SeasonPlanCard({ swimmer, onChanged }) {
         ) : (
           <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad" disabled={busy}
             className="flex-1 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-sm text-pool-100">
-            <option value="">Squad…</option>
+            <option value="">{lw.Squad}…</option>
             {squads.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
         <select value={squad === week?.squad ? current : '__'} onChange={e => place(e.target.value)} aria-label="Group from this week" disabled={busy || !squad}
           className="flex-1 bg-pool-700 border border-pool-600 rounded-lg px-2 py-1.5 text-sm text-pool-100">
-          <option value="__" disabled>Group from this week…</option>
+          <option value="__" disabled>{lw.Group} from this week…</option>
           {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
           <option value="">Not planned (uni / visiting)</option>
         </select>
@@ -382,6 +383,7 @@ function ProfileProgressCard({ status, physicalProfile, psychologicalProfile, on
 }
 
 export default function SwimmerDetail() {
+  const lw = useLevelWords()
   const { energy } = useSessionPresentation()
   const { id } = useParams()
   const navigate = useNavigate()
@@ -435,6 +437,8 @@ export default function SwimmerDetail() {
   const [savingSlots, setSavingSlots] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [editForm, setEditForm] = useState(null)
+  // Linked to a club hub: a swimmer not paired with it can be marked private (coached outside the club).
+  const [hubLinked, setHubLinked] = useState(false)
   const [savingEdit, setSavingEdit] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -480,8 +484,10 @@ export default function SwimmerDetail() {
         para_class: s.para_class || '',
         para_class_status: s.para_class_status || '',
         considerations: s.considerations || '',
+        private_swimmer: Boolean(s.private_swimmer),
       })
     })
+    api.getClubHubStatus().then(st => setHubLinked(Boolean(st?.configured && st.links?.length))).catch(() => setHubLinked(false))
     api.getGroupHistory(id).then(setGroupHistory).catch(() => setGroupHistory(null))
   }, [id])
 
@@ -653,6 +659,9 @@ export default function SwimmerDetail() {
                 }`}>
                   {({ sabbatical: 'On Sabbatical', occasional: 'Uni / visiting · comes out of term, not planned for', visitor: `Visitor from ${swimmer.squad || 'another squad'} · on a register when added to it` })[swimmer.status] || 'Long-term Injury'}
                 </p>
+              )}
+              {swimmer.private_swimmer && (
+                <p className="text-xs text-pool-400 mt-0.5">Private swimmer · coached outside the club</p>
               )}
               {swimmer.club_hub && (
                 <a href={swimmer.club_hub.url} target="_blank" rel="noopener noreferrer" className="block text-xs text-pool-400 mt-0.5">
@@ -2381,9 +2390,22 @@ export default function SwimmerDetail() {
               />
             </div>
 
+            {!swimmer.club_hub && (hubLinked || swimmer.private_swimmer) && (
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" checked={Boolean(editForm.private_swimmer)} className="mt-1 accent-accent-500"
+                  onChange={(e) => setEditForm({...editForm, private_swimmer: e.target.checked})} />
+                <span>
+                  Private swimmer
+                  <span className="block text-[11px] text-pool-400">
+                    Coached by you outside the club: kept in this app only and not offered for pairing with the club hub.
+                  </span>
+                </span>
+              </label>
+            )}
+
             {swimmer.club_hub && (
               <p className="text-[11px] text-pool-400 leading-relaxed">
-                Name and date of birth are the club hub's: a correction here is sent there first. Squad and sabbatical
+                Name and date of birth are the club hub's: a correction here is sent there first. {lw.Squad} and sabbatical
                 (a pause) are changed in the hub.{' '}
                 <a href={swimmer.club_hub.url} target="_blank" rel="noopener noreferrer" className="text-accent-400 underline">Open in the club hub</a>
               </p>
@@ -2402,10 +2424,10 @@ export default function SwimmerDetail() {
                   Sabbatical{swimmer.club_hub ? ' (pause them in the club hub)' : ''}
                 </option>
                 <option value="injury">Long-term Injury</option>
-                {swimmer.status === 'visitor' && <option value="visitor">Visitor from another squad</option>}
+                {swimmer.status === 'visitor' && <option value="visitor">Visitor from another {lw.squad}</option>}
                 <option value="occasional">Uni / visiting (not planned for)</option>
               </select>
-              <p className="text-[11px] text-pool-500 mt-1">Groups, and who is planned for, are set on the Season Planner's Squad tab; the app follows it.</p>
+              <p className="text-[11px] text-pool-500 mt-1">{lw.Groups}, and who is planned for, are set on the Season Planner's {lw.Squad} tab; the app follows it.</p>
             </div>
 
             <div className="space-y-3 pt-3 border-t border-pool-700">

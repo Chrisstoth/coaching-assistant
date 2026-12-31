@@ -94,7 +94,7 @@ assert.match(api, /moveToGroup: \(data\) => request\('POST', '\/groups\/move', d
 assert.match(api, /getGroupHistory: \(swimmerId\) => request\('GET', `\/groups\/history\/\$\{swimmerId\}`\)/)
 const swimmers = await read('../src/pages/Swimmers.jsx')
 assert.match(swimmers, /<SquadGroups \/>/, 'Groups live on the Swimmers page.')
-assert.match(swimmers, /\['groups', 'Groups'\]/)
+assert.match(swimmers, /\['groups', lw\.Groups\]/, 'The Groups tab uses the club\'s word for groups.')
 const groups = await read('../src/components/SquadGroups.jsx')
 assert.match(groups, /roles: \['manager'\]/, 'The Swimmer Manager reviews the groups.')
 assert.match(groups, /type="date"/, 'Every move has a date.')

@@ -32,6 +32,14 @@ export default function Meets() {
 
   const loadMeets = () => api.getMeets().then(setMeets)
   useEffect(() => { loadMeets() }, [])
+  // Club hub meets the coach hid as not for their squads, shown again on request.
+  const [hidden, setHidden] = useState(null)
+  const showHidden = async () => setHidden((await api.getMeets(true)).filter(m => m.hub_hidden))
+  const unhide = async meet => {
+    await api.hideMeet(meet.id, false)
+    setHidden(list => list.filter(m => m.id !== meet.id))
+    await loadMeets()
+  }
 
   const save = async () => {
     setSaving(true)
@@ -157,6 +165,22 @@ export default function Meets() {
         <section className="space-y-2">
           <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wide">Past</h2>
           {past.map(m => <MeetCard key={m.id} meet={m} />)}
+        </section>
+      )}
+
+      {meets.some(m => m.from_hub) && hidden === null && (
+        <button type="button" onClick={showHidden} className="w-full text-xs text-pool-500 py-2">Show club hub meets you hid</button>
+      )}
+      {hidden && (
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wide">Hidden</h2>
+          {!hidden.length && <p className="text-xs text-pool-500">None hidden.</p>}
+          {hidden.map(m => (
+            <div key={m.id} className="bg-pool-800 rounded-xl px-4 py-3 flex items-center justify-between gap-2">
+              <span className="text-sm text-pool-300 truncate">{m.name} · {fmtDateRange(m.date, m.date_to)}</span>
+              <button type="button" onClick={() => unhide(m)} className="text-xs text-accent-400 shrink-0">Show again</button>
+            </div>
+          ))}
         </section>
       )}
     </div>
@@ -318,7 +342,7 @@ function MeetCard({ meet }) {
             {dateStr}{meet.location ? ` · ${meet.location}` : ''}
           </p>
           <p className="text-pool-500 text-xs mt-0.5">
-            {[meet.course, meet.swimmer_count > 0 && `${meet.swimmer_count} swimmers`].filter(Boolean).join(' · ')}
+            {[meet.course, meet.swimmer_count > 0 && `${meet.swimmer_count} swimmers`, meet.from_hub && 'club hub calendar'].filter(Boolean).join(' · ')}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1 shrink-0">

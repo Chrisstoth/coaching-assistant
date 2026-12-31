@@ -6,6 +6,7 @@ import { deskWeekStarts, earlierSessions, isSessionNear, localDateKey, sessionEn
 import SessionCancellationDialog from '../components/SessionCancellationDialog'
 import ThisWeekCard from '../components/ThisWeekCard'
 import ClubHubNotices from '../components/ClubHubNotices'
+import { useLevelWords } from '../components/SessionPresentationProvider'
 
 const DESK_ICON_PATHS = {
   open: <path d="M5 12h14M13 6l6 6-6 6" />,
@@ -824,6 +825,7 @@ function PulseChevron({ up }) {
 }
 
 function SquadPulse({ pulse, unwell, away }) {
+  const lw = useLevelWords()
   const bands = pulseBands(pulse)
   const out = outItems(unwell, away)
   if (out.length) bands.unshift({ key: 'out', label: 'Out', dot: 'bg-red-500', out: true, swimmers: out, none: '' })
@@ -866,8 +868,8 @@ function SquadPulse({ pulse, unwell, away }) {
   return (
     <section>
       <div className="flex items-center justify-between mb-2">
-        <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wider">Squad Pulse</h2>
-        <Link to="/swimmers" className="text-xs text-pool-500 hover:text-pool-300">Full squad →</Link>
+        <h2 className="text-xs font-semibold text-pool-400 uppercase tracking-wider">{lw.Squad} Pulse</h2>
+        <Link to="/swimmers" className="text-xs text-pool-500 hover:text-pool-300">Full {lw.squad} →</Link>
       </div>
 
       <div className="flex gap-1.5 mb-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }} role="tablist" aria-label="Squad pulse">
@@ -915,6 +917,7 @@ function SquadPulse({ pulse, unwell, away }) {
 }
 
 function SeasonStartCard({ onStarted }) {
+  const lw = useLevelWords()
   const now = new Date()
   const year = now.getFullYear()
   const seasonEndYear = now.getMonth() >= 6 ? year + 1 : year
@@ -982,7 +985,7 @@ function SeasonStartCard({ onStarted }) {
               className="mt-1 w-full bg-pool-900 border border-pool-600 rounded-lg px-3 py-2.5 text-sm text-pool-100" />
           </label>
           <label className="block text-xs text-pool-400">
-            Squad
+            {lw.Squad}
             <input value={form.squad} onChange={e => setForm({ ...form, squad: e.target.value })}
               className="mt-1 w-full bg-pool-900 border border-pool-600 rounded-lg px-3 py-2.5 text-sm text-pool-100" />
           </label>
@@ -1403,6 +1406,7 @@ function CoachCheckInPrompts({ items, onStart, onSkip, busyKey }) {
 }
 
 function CoachingWatchpoints({ notes, onDismiss }) {
+  const lw = useLevelWords()
   const [open, setOpen] = useState(false)
   const [openNoteId, setOpenNoteId] = useState(null)
   if (notes.length === 0) return null
@@ -1442,7 +1446,7 @@ function CoachingWatchpoints({ notes, onDismiss }) {
                   <button type="button" onClick={() => setOpenNoteId(noteOpen ? null : note.id)} className="min-w-0 flex-1 text-left">
                     <p className="text-sm font-medium text-pool-200">{note.title}</p>
                     <p className="text-[11px] text-pool-500 mt-0.5">
-                      {note.swimmer_names?.join(', ') || 'Squad'} · until {note.date_to}
+                      {note.swimmer_names?.join(', ') || lw.Squad} · until {note.date_to}
                     </p>
                   </button>
                   <button

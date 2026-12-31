@@ -4,6 +4,7 @@ import { api } from '../api'
 import {
   STEPS, defaultSeasonWindow, nextStep, outlineRequest, planningStage, seasonMeets, weeklySchedule,
 } from '../planningStart'
+import { useLevelWords } from './SessionPresentationProvider'
 
 // Where the coach is in planning: outline the year, plan each macrocycle,
 // plan the weeks. Shown at the top of the plan so there is always a next step.
@@ -53,6 +54,7 @@ export function NextStepCard({ macros, macro, onAsk, busy }) {
 // Step one, from nothing: set the season's dates, tick the meets to build
 // towards, and ask for an outline. Everything it needs is already in the app.
 export default function SeasonStarter({ onAsk, busy }) {
+  const lw = useLevelWords()
   const [meets, setMeets] = useState(null)
   const [slots, setSlots] = useState([])
   const [swimmers, setSwimmers] = useState([])
@@ -116,10 +118,10 @@ export default function SeasonStarter({ onAsk, busy }) {
 
         {squads.length > 1 && (
           <div className="space-y-1.5">
-            <p className="text-[11px] uppercase tracking-wide text-pool-500">Which squad?</p>
+            <p className="text-[11px] uppercase tracking-wide text-pool-500">Which {lw.squad}?</p>
             <select value={squad} onChange={e => setSquad(e.target.value)}
               className="w-full bg-pool-700 border border-pool-600 rounded-lg px-2 py-2 text-sm text-pool-100">
-              <option value="">Whole squad</option>
+              <option value="">Whole {lw.squad}</option>
               {squads.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>

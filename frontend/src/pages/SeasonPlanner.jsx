@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import HelpLink from '../components/HelpLink'
 import { api } from '../api'
 import { mountPlanner } from '../planner/plannerApp'
+import { useLevelWords } from '../components/SessionPresentationProvider'
 import '../planner/planner.css'
 
 /* The coach's Season Planner, running inside the app (frontend/src/planner).
@@ -17,6 +18,8 @@ export default function SeasonPlanner() {
   nav.current = navigate
   const host = useRef(null)
   const [squads, setSquads] = useState(null)
+  const words = useLevelWords()
+  const wordsKey = JSON.stringify(words)     // the planner restarts only when the words themselves change
   const [club, setClub] = useState(null)
   const [scales, setScales] = useState(null)
   const squad = params.squad || (squads && squads[0]) || 'Silver 1'
@@ -50,7 +53,7 @@ export default function SeasonPlanner() {
     }
     const mark = (club.club_name || 'Plan').split(/\s+/).map(w => w[0]).join('').slice(0, 5).toUpperCase()
     const planner = mountPlanner(host.current, {
-      store, squad, mark, view: startView,
+      store, squad, mark, view: startView, words,
       scales: { usual: scales.effort_scale || 'effort20', standard: scales.standard || [], custom: scales.custom || [] },
       navigate: to => nav.current(to),
       // a session written for a week opens as its PDF, in a window of its own
@@ -65,7 +68,7 @@ export default function SeasonPlanner() {
       },
     })
     return () => planner.destroy()
-  }, [squads, club, scales, squad])
+  }, [squads, club, scales, squad, wordsKey])  // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="min-h-full">

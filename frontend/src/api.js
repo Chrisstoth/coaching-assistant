@@ -560,7 +560,8 @@ export const api = {
   },
 
   // Meets
-  getMeets: () => request('GET', '/meets'),
+  getMeets: (includeHidden = false) => request('GET', `/meets${includeHidden ? '?include_hidden=true' : ''}`),
+  hideMeet: (id, hidden) => request('POST', `/meets/${id}/hide`, { hidden }),
   createMeet: (data) => request('POST', '/meets', data),
   previewMeetExcelImport: (file) => {
     const fd = new FormData()
@@ -613,6 +614,7 @@ export const api = {
   // Qualification standards and deterministic comparisons
   getQualificationSets: (meetId = null) => request('GET', `/qualification-standards${meetId ? `?meet_id=${meetId}` : ''}`),
   getQualificationSet: (id) => request('GET', `/qualification-standards/${id}`),
+  getQualificationOwnership: () => request('GET', '/qualification-standards/ownership'),
   extractQualificationStandards: (document, meetId = null) => {
     const fd = new FormData()
     fd.append('document', document)
@@ -769,6 +771,7 @@ export const api = {
   // Session print, club branding and coach terminology
   getSessionPresentation: () => request('GET', '/session-presentation'),
   updateSessionPresentation: (data) => request('PUT', '/session-presentation', data),
+  updateLevelNames: (names) => request('PUT', '/session-presentation/level-names', names),
   checkEnergyEquivalencies: (data) => request('POST', '/session-presentation/check-equivalencies', data),
 
   // AI

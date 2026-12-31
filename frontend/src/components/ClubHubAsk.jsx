@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { askWords } from '../clubHubLinks'
+import { useLevelWords } from './SessionPresentationProvider'
 
 // For a swimmer linked to the club hub: they are not removed or moved here. The coach asks,
 // and a senior leader approves (or declines) it in the hub, which then changes the club list.
 export default function ClubHubAsk({ swimmer, onChanged }) {
+  const lw = useLevelWords()
   const pending = swimmer.club_hub?.pending_request
   const [kind, setKind] = useState(null)
   const [squads, setSquads] = useState(null)
@@ -47,7 +49,7 @@ export default function ClubHubAsk({ swimmer, onChanged }) {
   return (
     <div className="space-y-2 pt-3 border-t border-pool-700">
       <p className="text-xs text-pool-400">
-        {swimmer.name} is in the club hub's list, so leaving the club or moving squad is asked for there: a senior leader approves it.
+        {swimmer.name} is in the club hub's list, so leaving the club or moving {lw.squad} is asked for there: a senior leader approves it.
       </p>
       {pending ? (
         <div className="rounded-lg bg-pool-900/40 border border-pool-700 p-3 space-y-1">
@@ -58,13 +60,13 @@ export default function ClubHubAsk({ swimmer, onChanged }) {
       ) : !kind ? (
         <div className="flex gap-2">
           <button type="button" onClick={() => start('leave')} className="flex-1 bg-pool-700 rounded-lg py-2.5 text-sm font-semibold text-pool-100">Left the club…</button>
-          <button type="button" onClick={() => start('move')} className="flex-1 bg-pool-700 rounded-lg py-2.5 text-sm font-semibold text-pool-100">Move squad…</button>
+          <button type="button" onClick={() => start('move')} className="flex-1 bg-pool-700 rounded-lg py-2.5 text-sm font-semibold text-pool-100">Move {lw.squad}…</button>
         </div>
       ) : (
         <div className="space-y-2">
           {kind === 'move' && (
             <select value={squad} onChange={e => setSquad(e.target.value)} aria-label="Squad to move to" className={box}>
-              <option value="">{squads ? 'Move to which squad?' : 'Reading the club’s squads…'}</option>
+              <option value="">{squads ? `Move to which ${lw.squad}?` : `Reading the club’s ${lw.squads}…`}</option>
               {(squads || []).map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           )}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { bandRuns, phaseBar, weekLabel } from '../seasonTimeline'
 import { MARK_TONES, attendanceShare, cellDetail, cellMarks, initialOpenGroups } from '../seasonGrid'
+import { useLevelWords } from './SessionPresentationProvider'
 
 // The squad on one screen: weeks across, then the squad, its groups, and each
 // group's swimmers. Open a group to see its swimmers; a swimmer's row only
@@ -22,6 +23,7 @@ function Row({ weeks, label, children, className = '' }) {
 }
 
 export default function SeasonGrid({ macroId }) {
+  const lw = useLevelWords()
   const [grid, setGrid] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState({})
@@ -49,7 +51,7 @@ export default function SeasonGrid({ macroId }) {
   return (
     <section className="space-y-2">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-pool-300 uppercase tracking-wide">Squad, groups and swimmers</h2>
+        <h2 className="text-sm font-semibold text-pool-300 uppercase tracking-wide">{lw.Squad}, {lw.groups} and swimmers</h2>
         <span className="text-[11px] text-pool-500">
           {swimmerCount} swimmers · <Link to="/swimmers?view=groups" className="text-accent-400">Edit groups ›</Link>
         </span>
@@ -57,8 +59,8 @@ export default function SeasonGrid({ macroId }) {
 
       {grid.groups.length === 1 && grid.groups[0].name === 'Not in a group' && (
         <p className="text-xs text-pool-400 bg-pool-800 rounded-xl px-3 py-2">
-          Nobody is in a training group yet. <Link to="/swimmers?view=groups" className="text-accent-400">Set up
-          your groups</Link> and the squad will split into them here.
+          Nobody is in a training {lw.group} yet. <Link to="/swimmers?view=groups" className="text-accent-400">Set up
+          your {lw.groups}</Link> and the {lw.squad} will split into them here.
         </p>
       )}
 

@@ -43,9 +43,24 @@ function QualificationPanel({ meetId }) {
   const [busy, setBusy] = useState(false)
   const [review, setReview] = useState(null)
   const [assessments, setAssessments] = useState(null)
+  // Linked to a club hub: the hub owns the qualifying times, so this meet picks from them instead of reading a PDF.
+  const [fromHub, setFromHub] = useState(false)
+  const [hubSets, setHubSets] = useState([])
 
-  const load = async () => setSets(await api.getQualificationSets(meetId))
+  const load = async () => {
+    const [own, everything] = await Promise.all([api.getQualificationOwnership(), api.getQualificationSets()])
+    setFromHub(!!own.from_hub)
+    setHubSets(everything.filter(row => row.from_hub && !row.meet_id))
+    setSets(everything.filter(row => row.meet_id === meetId))
+  }
   useEffect(() => { load().catch(() => {}) }, [meetId])
+
+  const attach = async (setId, value) => {
+    setBusy(true)
+    try { await api.updateQualificationSet(setId, { meet_id: value }); await load() }
+    catch (e) { alert(e.message) }
+    setBusy(false)
+  }
 
   const extract = async () => {
     if (!file) return
@@ -112,8 +127,18 @@ function QualificationPanel({ meetId }) {
     <section className="bg-pool-800 rounded-xl p-4 space-y-3">
       <div>
         <h2 className="text-sm font-semibold text-pool-200">Qualification standards</h2>
-        <p className="text-xs text-pool-500 mt-0.5">The PDF is extracted once; later swimmer comparisons run locally.</p>
+        <p className="text-xs text-pool-500 mt-0.5">{fromHub
+          ? "The club's qualifying times come from the club hub: change them on the hub's Qualifying page. For private swimmers, or a meet the hub doesn't hold, you can still upload your own."
+          : 'The PDF is extracted once; later swimmer comparisons run locally.'}</p>
       </div>
+      {fromHub && (
+        <select value="" disabled={busy || !hubSets.length} onChange={e => e.target.value && attach(Number(e.target.value), meetId)}
+          className="w-full bg-pool-700 border border-pool-600 rounded-lg p-2 text-xs text-pool-200">
+          <option value="">{hubSets.length ? "Use the club hub's times for this meet…" : "No other qualifying times in the club hub"}</option>
+          {hubSets.map(row => <option key={row.id} value={row.id}>{row.name}{row.season_label ? ` (${row.season_label})` : ''}</option>)}
+        </select>
+      )}
+      {fromHub && <p className="text-[11px] text-pool-500">Or upload your own times:</p>}
       <div className="flex gap-2">
         <input type="file" accept=".pdf,image/*" onChange={e => setFile(e.target.files?.[0] || null)}
           className="min-w-0 flex-1 block text-xs text-pool-400 border border-pool-600 rounded-lg p-2 bg-pool-700" />
@@ -126,9 +151,10 @@ function QualificationPanel({ meetId }) {
         <div key={row.id} className="border border-pool-700 rounded-xl p-3 flex items-center gap-3">
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-pool-200 truncate">{row.name}</p>
-            <p className="text-xs text-pool-500">{row.standard_count} standards · {row.status}</p>
+            <p className="text-xs text-pool-500">{row.standard_count} standards · {row.from_hub ? 'from the club hub' : fromHub ? `my own · ${row.status}` : row.status}</p>
           </div>
-          <button onClick={() => openReview(row.id)} className="text-xs text-accent-400">Review</button>
+          {row.from_hub && <button onClick={() => attach(row.id, null)} disabled={busy} className="text-xs text-pool-400">Remove</button>}
+          <button onClick={() => openReview(row.id)} className="text-xs text-accent-400">{row.from_hub ? 'View' : 'Review'}</button>
           {row.status === 'confirmed' && <button onClick={() => compare(row.id)} className="text-xs text-teal-400">Compare</button>}
         </div>
       ))}
@@ -138,7 +164,7 @@ function QualificationPanel({ meetId }) {
           <div className="flex justify-between gap-2">
             <div>
               <p className="text-sm font-semibold">{review.name}</p>
-              <p className="text-xs text-pool-500">{review.source_filename} · {review.extraction_model}</p>
+              <p className="text-xs text-pool-500">{review.from_hub ? "From the club hub's Qualifying page" : `${review.source_filename} · ${review.extraction_model}`}</p>
             </div>
             <button onClick={() => { setReview(null); setAssessments(null) }} className="text-xs text-pool-500">Close</button>
           </div>
@@ -917,6 +943,13 @@ export default function MeetDetail() {
   }
 
   const deleteMeet = async () => {
+    if (meet.from_hub) {
+      // On the club hub's calendar: hidden here, still the hub's.
+      if (!window.confirm(`Hide "${meet.name}"? It stays on the club hub's calendar; you can show it again from the meets list.`)) return
+      setDeleting(true)
+      try { await api.hideMeet(id, true); navigate('/meets') } catch (e) { alert(e.message); setDeleting(false) }
+      return
+    }
     if (!window.confirm(`Delete "${meet.name}"? This cannot be undone.`)) return
     setDeleting(true)
     await api.deleteMeet(id)
@@ -1080,6 +1113,7 @@ export default function MeetDetail() {
           <p className="text-pool-400 text-xs mt-0.5">
             {fmtDateRange(meet.date, meet.date_to)}
             {meet.location ? ` · ${meet.location}` : ''}
+            {meet.from_hub ? ' · club hub calendar' : ''}
           </p>
           {!meet.course && !editingDetails && (
             <div className="mt-2 rounded-lg border border-amber-800/50 bg-amber-900/15 px-3 py-2 space-y-1.5">
@@ -1164,8 +1198,12 @@ export default function MeetDetail() {
       {editingDetails && detailsForm && (
         <div className="bg-pool-800 rounded-xl p-4 space-y-3">
           <p className="text-xs font-semibold text-pool-400 uppercase tracking-wide">Meet details</p>
+          {meet.from_hub && (
+            <p className="text-xs text-pool-400">From the club hub's calendar: its name, dates, venue, level and entry are changed there by leadership. The rest is yours.</p>
+          )}
           <input
             placeholder="Meet name *"
+            disabled={meet.from_hub}
             value={detailsForm.name}
             onChange={e => setDetailsForm({ ...detailsForm, name: e.target.value })}
             className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
@@ -1173,19 +1211,20 @@ export default function MeetDetail() {
           <div className="flex gap-2">
             <div className="flex-1">
               <p className="text-xs text-pool-400 mb-1">Start date</p>
-              <input type="date" value={detailsForm.date}
+              <input type="date" value={detailsForm.date} disabled={meet.from_hub}
                 onChange={e => setDetailsForm({ ...detailsForm, date: e.target.value })}
                 className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none" />
             </div>
             <div className="flex-1">
               <p className="text-xs text-pool-400 mb-1">End date</p>
-              <input type="date" value={detailsForm.date_to}
+              <input type="date" value={detailsForm.date_to} disabled={meet.from_hub}
                 onChange={e => setDetailsForm({ ...detailsForm, date_to: e.target.value })}
                 className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none" />
             </div>
           </div>
           <input
             placeholder="Location"
+            disabled={meet.from_hub}
             value={detailsForm.location}
             onChange={e => setDetailsForm({ ...detailsForm, location: e.target.value })}
             className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none"
@@ -1202,7 +1241,7 @@ export default function MeetDetail() {
                   </button>
                 ))}
               </div>
-              <select value={detailsForm.level}
+              <select value={detailsForm.level} disabled={meet.from_hub}
                 onChange={e => setDetailsForm({ ...detailsForm, level: e.target.value })}
                 className="flex-1 bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none">
                 <option value="">Level</option>
@@ -1222,8 +1261,10 @@ export default function MeetDetail() {
               className="w-32 bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none" />
             <span className="text-pool-400 text-sm">warm-up start</span>
           </div>
-          <EntryRulePicker rule={detailsForm.entry_rule} note={detailsForm.entry_note}
-            onChange={({ rule, note }) => setDetailsForm({ ...detailsForm, entry_rule: rule, entry_note: note })} />
+          <fieldset disabled={meet.from_hub} className="contents">
+            <EntryRulePicker rule={detailsForm.entry_rule} note={detailsForm.entry_note}
+              onChange={({ rule, note }) => setDetailsForm({ ...detailsForm, entry_rule: rule, entry_note: note })} />
+          </fieldset>
           <textarea placeholder="Notes (optional)" value={detailsForm.notes} rows={2}
             onChange={e => setDetailsForm({ ...detailsForm, notes: e.target.value })}
             className="w-full bg-pool-700 rounded-lg px-3 py-2.5 text-sm border border-pool-600 focus:border-accent-500 focus:outline-none resize-none" />
@@ -1659,7 +1700,7 @@ export default function MeetDetail() {
         disabled={deleting}
         className="w-full text-xs text-red-400 py-3 disabled:opacity-40"
       >
-        Delete meet
+        {meet.from_hub ? 'Hide this meet (not for my squads)' : 'Delete meet'}
       </button>
 
       {/* Add/edit swimmer bottom sheet */}

@@ -1,6 +1,6 @@
 # LaneWatch shared data and terms
 
-Draft, 2026-12-30. Not agreed yet: the decisions still open are marked **Decide**.
+Drafted 2026-12-30. The open decisions were settled on 2026-12-31 (marked **Agreed**).
 
 The club hub (`<code>.lanewatch.app`, repo `BPSC Local`) and the coaching assistant (`coach.lanewatch.app`) are to share one club's data. This page sets out what is shared, which app owns each piece, and the one word both apps use for each thing.
 
@@ -25,10 +25,39 @@ The club hub (`<code>.lanewatch.app`, repo `BPSC Local`) and the coaching assist
 | Session content, groups, sub groups, debriefs | Coach | Hub may show a "session planned" mark later |
 | Register: Here / Away / Extra | Club Organiser (master), taken in either app | Each app reads Club Organiser on open |
 | Who did which group on the day | Coach | Not sent |
-| Meet calendar: name, venue, dates, days | Club hub | Coach reads it |
+| Meet calendar: name, venue, dates, days, level, entry | Club hub (Coaching organiser) | Coach reads it, pairs it with the same meet, can hide one that isn't for their squads. A meet the coach adds stays theirs |
 | Meet entries, target meets, entry rule | Coach | Not sent |
-| Qualifying times (Counties, Regionals, …) | **Decide**: both apps hold a set today | |
+| Qualifying times (Counties, Regionals, …) | Club hub (Qualifying page) when linked. **Agreed** | Coach reads them as confirmed sets, attaches one to a meet, can't edit them. The coach can still upload their own (private swimmers, a meet the hub doesn't hold). On its own the coaching assistant keeps its own |
 | Results and times | Club hub (it imports results) | Coach reads them; LaneWatch race analysis stays a live read |
+
+## Club and private: the owner depends on the relationship
+
+Agreed 2026-12-31. Swimmers and coaches can each have **club** and **private** relationships, side by side, as LaneWatch already has them (a club coach, or a private coach the swimmer joined with an invite code). The table above is for a **club** relationship in a club that runs a club hub. The rule for every setup:
+
+- **Club relationship:** the club hub owns the club's data (squads, names, timetable, meets, qualifying times), if the club has one.
+- **Private relationship, or a club with no hub:** the coach owns it.
+- **Always:** coaching work (sessions, plans, observations) is the coach's; swims, race data and the land log are the swimmer's, shared by context.
+
+| Setup | Squads, names, timetable, meets, qualifying times | Sessions, plans, observations | Swims, race data, land log |
+|---|---|---|---|
+| Club hub only | Club hub | (not used) | (not used) |
+| Club hub + coaches | Club hub | Coach | (not used) |
+| Club hub + swimmers | Club hub; swimmers read it directly | (not used) | Swimmer, shared with the club |
+| Club hub + coaches + swimmers | Club hub | Coach | Swimmer, shared by context |
+| Coach + swimmers, no club hub | Coach | Coach | Swimmer, shared with that coach |
+| Coach alone | Coach | Coach | (not used) |
+
+**Mixed cases.** A coach with club squads and private swimmers: the club squads follow the hub, the private swimmers follow the coach, and neither side sees the other's. A swimmer in a club who also has a private coach: each swim belongs to one relationship (LaneWatch's per-swim context), so the club never sees private sessions and the private coach never sees club training.
+
+**In the coaching assistant (built 2026-12-31):**
+- Linking is per squad and per swimmer, not a switch for the whole app.
+- A swimmer is **club** (paired with the hub) or **private** (marked private: kept in the coaching assistant only, never sent to the hub or offered for pairing). Pairing one by hand makes them a club swimmer.
+- Timetable: slots for a squad the hub has slots for are made in the hub; any other squad keeps its own slots.
+- Qualifying times: the hub's sets are read-only; the coach can upload their own next to them.
+- Meets: the hub's meets are locked where the hub owns them; meets the coach adds are theirs.
+- **Unlinking:** what came from the hub is locked only while the link is live. Unlinked, it stays as the coach's own: nothing is deleted.
+
+Later, Sign in with LaneWatch sets club or private for each swimmer from how they joined (club membership or a coach's invite code); the app key stands in for that today.
 
 ## Three databases, linked rather than merged
 
@@ -68,10 +97,10 @@ Race data is still read live from LaneWatch and never copied. When a swimmer sto
 | Register mark: came | "Here" ("Everyone here") | "In" | **In** (agreed; hub renamed 2026-12-31, button "Everyone in") |
 | Register mark: didn't come | "Away" | "Out" | **Out** (agreed) |
 | Turned up from another squad | "Someone else turned up" (saved, never counts against their own squad) | no separate mark | **Visitor** (agreed; hub renamed 2026-12-31; the coaching assistant gets Visitors once it reads the hub's full roster, since today it lists only its own squad) |
-| Sets of squads (e.g. academy) | squad "groups" (Settings → Squads) | not held | **Decide**, see below |
+| Sets of squads (e.g. academy) | squad "groups" (Settings → Squads) | not held | **Squad sets** (agreed) |
 | Split of a squad in a session | not held | group 1/2/3, sub group A/B | **Group, sub group** |
 | Meet location | `venue` | `location` | **Venue** |
-| Meet kind | `type` | `level`, plus licence level | **Decide**: they hold different things |
+| Meet kind | `type` | `level`, plus licence level, and `entry_rule` | **Level** (Club / County / Regional / National / International) and **Entry** (Open / Qualifying times / Selected / Para), kept separate (agreed). The hub keeps a "League gala" tick for team sheets, and still saves the old `type`, worked out from them |
 
 ### Race and course
 
@@ -83,7 +112,14 @@ A timetable slot has one name everywhere, e.g. "Silver 1 Mon PM", set in the hub
 
 ### The word "group"
 
-The hub uses "groups" for sets of squads (e.g. which squads make the academy). The coaching assistant uses "group" for a split of swimmers within a session. Both meanings can't keep the bare word. Proposal: the coaching assistant keeps **group / sub group**, which is the training meaning coaches use every day. The hub's become **squad sets**. **Decide.**
+The hub used "groups" for sets of squads (e.g. which squads make the academy). The coaching assistant uses "group" for a split of swimmers within a squad. **Agreed:** the hub's are **squad sets**.
+
+### Names are the club's to choose
+
+Clubs have squads, squads can have groups, and groups can have sub groups. Some clubs call their squads "groups"; then their groups are "sub groups". So the three words are a setting (**Agreed** 2026-12-31):
+- The coaching assistant on its own: the coach sets them (Settings → Club look → Names).
+- Linked: leadership sets them in the hub (Settings → Names). They come with every read of the hub's swimmer list and show read-only in the coaching assistant.
+- Both apps show them on screen ("{Squad} sets", the Season Planner's tabs and labels, the register, the swimmer pages). The AI staff are told the club's words. Data keeps squad / group / sub group underneath.
 
 ### "Bronze" covers Bronze 1 and Bronze 2
 
@@ -129,5 +165,7 @@ The hub is on Render's always-on plan, so the coaching assistant can rely on it 
 2. **Hub:** app key, then list / add / edit swimmers, plus temporary IDs and the Tiref swap.
 3. **Coach:** store the hub ID and link existing swimmers once; read identity, squad, status and Club Organiser pairing from the hub; "Add swimmer" goes to the hub.
 4. **Terms:** rename to the shared words on screen in both apps (SC/LC, Paused, Left, the register marks, Venue, squad sets).
-5. **Coach:** read the timetable (slots, date changes, venues) from the hub, replacing PoolSlot setup.
-6. **Coach:** read the meet calendar and results from the hub.
+5. **Coach:** read the timetable (slots, date changes, venues) from the hub, replacing PoolSlot setup. *Built 2026-12-31:* slots for the coach's squads are paired with theirs (same squad and day, within an hour), the coach's leftover slots for those squads are retired, and a date cancelled in the hub is a cancelled session ("Club hub: …"). Starting blocks and swapping ends stay the coach's.
+6. **Coach:** read the meet calendar and results from the hub. *Calendar and qualifying times built 2026-12-31; results still to do.*
+
+All of these are read when they matter (the page that shows them opens, at most every two minutes) and once a day.
