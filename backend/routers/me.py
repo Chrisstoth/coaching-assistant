@@ -335,6 +335,16 @@ def attendance(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
     return build_attendance_stats(me.swimmer.id, db)
 
 
+@router.get("/attendance-timeline")
+def attendance_timeline(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
+    """Their season day by day: the pool register, all of their own land log, and their galas with the
+    grade they gave each. A coach's preview sees no land, as everywhere else on the land side."""
+    from backend.services import attendance_timeline as timeline
+    land = None if me.preview else [{"date": r.date, "part": r.part, "kind": r.kind, "minutes": r.minutes}
+                                    for r in swimmer_land.rows_for(db, me.swimmer.id)]
+    return timeline.build(db, me.swimmer.id, land=land, own_plans=meet_plans(db, me.swimmer.id))
+
+
 @router.get("/sheet-style")
 def sheet_style(me: Me = Depends(ready), db: DBSession = Depends(get_db)):
     """The club's branding and intensity names, so the sheet looks as the coach's does."""

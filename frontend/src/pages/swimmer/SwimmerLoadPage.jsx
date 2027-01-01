@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import AttendanceStats from '../../components/AttendanceStats'
+import SeasonAttendance from '../../components/SeasonAttendance'
 import LoadExplorer from '../../components/LoadExplorer'
 import { me } from '../../swimmerApi'
 import { km } from '../../swimmerView'
@@ -50,6 +51,7 @@ export default function SwimmerLoadPage({ embedded = false }) {
           )} />
       </Card>
 
+      <SeasonAttendance swimmerId="me" fetcher={me.attendanceTimeline} own />
       {!embedded && attendance?.overall_total > 0 && (
         <Card title="Attendance">
           <AttendanceStats stats={attendance} title={null} bare />

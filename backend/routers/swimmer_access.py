@@ -11,6 +11,7 @@ from backend import models
 from backend.auth_dep import preview_token
 from backend.database import get_db
 from backend.routers.me import meet_plans, own_goals
+from backend.services import attendance_timeline as attendance_timeline_service
 from backend.services import land_coaches, swimmer_land
 from backend.services import swimmer_notes as notes
 from backend.services import swimmer_side as side
@@ -136,6 +137,19 @@ def their_land_training(swimmer_id: int, db: DBSession = Depends(get_db)):
     return {"active": sharing["land"]["active"], "staff_active": sharing["land_ai"]["active"],
             "overview": swimmer_land.coach_overview(db, swimmer_id, date.today()) if sharing["land"]["active"] else None,
             "sessions": swimmer_land.shared_with_coach(db, swimmer_id), "options": swimmer_land.options()}
+
+
+@router.get("/{swimmer_id}/attendance-timeline")
+def attendance_timeline(swimmer_id: int, date_from: Optional[date] = None, date_to: Optional[date] = None,
+                        db: DBSession = Depends(get_db)):
+    """The swimmer's season day by day: pool register, land training and their galas. Land is
+    only what the swimmer shared with the coach (and only while that sharing is on)."""
+    sw = _swimmer(db, swimmer_id)
+    shared = notes.sharing_state(db, sw)["land"]["active"]
+    land = [{"date": date.fromisoformat(c["date"]), "part": c.get("part"), "kind": c.get("kind"),
+             "minutes": c.get("minutes")}
+            for c in swimmer_land.shared_with_coach(db, swimmer_id, limit=None)] if shared else None
+    return attendance_timeline_service.build(db, swimmer_id, land=land, date_from=date_from, date_to=date_to)
 
 
 @router.post("/{swimmer_id}/invite")

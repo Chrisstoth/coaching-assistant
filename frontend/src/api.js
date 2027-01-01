@@ -810,6 +810,7 @@ export const api = {
   revokeSwimmerAccess: (id) => request('POST', `/swimmer-access/${id}/revoke`),
   previewSwimmer: (id) => request('POST', `/swimmer-access/${id}/preview`),
   getSwimmerLand: (id) => request('GET', `/swimmer-access/${id}/land`),
+  getAttendanceTimeline: (id) => request('GET', `/swimmer-access/${id}/attendance-timeline`),
   getLandCoaches: () => request('GET', '/land-coaches'),
   addLandCoach: (name) => request('POST', '/land-coaches', { name }),
   newLandCoachLink: (id) => request('POST', `/land-coaches/${id}/new-link`),

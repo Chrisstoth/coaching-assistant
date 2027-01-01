@@ -177,6 +177,36 @@ class LandTests(unittest.TestCase):
         self.assertEqual([(s["title"], s["notes"]) for s in self.coach_sees()], [("Legs", "felt strong")])
         self.assertEqual(self.staff_copies(), [])                         # the staff weren't agreed to
 
+    def test_the_season_chart_shows_only_shared_land(self):
+        def chart():
+            r = self.http.get(f"/swimmer-access/{self.sam_id}/attendance-timeline", headers=self.coach)
+            self.assertEqual(r.status_code, 200, r.text)
+            return r.json()
+        self.add(title="Before", minutes=30, part="am")
+        self.assertIsNone(chart()["land"])                                # not shared: the chart has no land at all
+        self.agree("land")
+        self.add(title="Legs", minutes=30, part="pm")
+        self.add(title="Mine", minutes=30, private=True)
+        self.assertEqual([(m["date"], m["part"], m["minutes"]) for m in chart()["land"]], [(str(TODAY), "pm", 30)])
+
+    def test_their_own_season_chart_has_all_their_land_and_their_own_gala_grade(self):
+        self.add(title="Mine", minutes=30, private=True, part="am")          # private still shows to them
+        self.add(title="Legs", minutes=30, part="pm")
+        with SessionLocal() as db:
+            db.add(models.Season(name="This season", date_from=TODAY - timedelta(days=100), date_to=TODAY + timedelta(days=100), is_current=True))
+            meet = models.Meet(name="Open Meet", date=TODAY + timedelta(days=10))
+            db.add(meet)
+            db.flush()
+            db.add(models.MeetTarget(meet_id=meet.id, swimmer_id=self.sam_id, priority="C"))
+            db.add(models.SwimmerMeetPlan(swimmer_id=self.sam_id, meet_id=meet.id, going=True, priority="A"))
+            db.commit()
+        got = self.http.get("/me/attendance-timeline", headers=self.sam).json()
+        self.assertEqual(sorted((m["part"], m["minutes"]) for m in got["land"]), [("am", 30), ("pm", 30)])
+        self.assertEqual([(m["name"], m["priority"]) for m in got["meets"]], [("Open Meet", "A")])   # theirs, not the coach's C
+        preview = self.http.post(f"/swimmer-access/{self.sam_id}/preview", headers=self.coach).json()["token"]
+        seen = self.http.get("/me/attendance-timeline", headers={"Authorization": f"Bearer {preview}"}).json()
+        self.assertIsNone(seen["land"])                                       # a coach's preview never sees land
+
     def test_staff_get_the_facts_and_never_the_words(self):
         r = self.http.post("/me/sharing/land_ai", headers=self.sam, json={"on": True})
         self.assertEqual(r.status_code, 409)                              # it builds on sharing with the coach

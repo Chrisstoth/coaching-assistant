@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import SwimmerLoad from '../components/SwimmerLoad'
 import AttendanceStats from '../components/AttendanceStats'
+import SeasonAttendance from '../components/SeasonAttendance'
 import UsualSessions from '../components/UsualSessions'
 import WeekKey from '../components/WeekKey'
 import MeetCalendar, { EntriesByDay, meetDates } from '../components/MeetCalendar'
@@ -758,6 +759,7 @@ export default function SwimmerDetail() {
 
         {show('AttendanceFull') && (
           <div className="space-y-3">
+            <SeasonAttendance swimmerId={Number(id)} />
             <AttendanceStats stats={attendanceStats} />
             <UsualSessions slots={allSlots} attending={attendingIds} onToggle={toggleSlot} saving={savingSlots} squad={swimmer.squad} />
           </div>
