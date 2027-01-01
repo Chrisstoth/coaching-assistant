@@ -603,8 +603,8 @@ function PlanGuide({ squad, g }) {
   return (
     <div data-tone="teal" className="desk-card p-4 space-y-3">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-teal-300 uppercase tracking-wider">{squad} · this {unit}</p>
+        <Link to={`/season/${encodeURIComponent(squad)}?tab=weeks`} className="min-w-0 block" aria-label={`Open ${squad} this ${unit} to edit it`}>
+          <p className="text-xs font-semibold text-teal-300 uppercase tracking-wider">{squad} · this {unit} <span aria-hidden="true">›</span></p>
           <h2 className="font-semibold text-pool-100 mt-0.5">
             {b ? `${b.name}, ${unit} ${b.n} of ${b.of}` : `This ${unit}`}
           </h2>
@@ -612,7 +612,7 @@ function PlanGuide({ squad, g }) {
             {shortDate(g.week_start)} – {shortDate(g.week_end)}{g.micro ? ` · ${g.days} days` : ''}
             {b?.next && b.n === b.of ? ` · then ${b.next}` : ''}
           </p>
-        </div>
+        </Link>
         <button type="button" onClick={() => hide(true)} title={`Hide until next ${unit}'s guide`}
           className="shrink-0 text-xs font-semibold text-pool-300 border border-pool-600 rounded px-2.5 py-1" style={{ minHeight: 0 }}>
           Got it ✕
