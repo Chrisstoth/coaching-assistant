@@ -21,8 +21,9 @@ the hub's name, date of birth, F/M, squad and status are brought in over the
 swimmer's own (bring_in). The hub is read when it matters: when the coach opens
 the register, the swimmer list or a swimmer (check, at most every couple of
 minutes), after pairing, on request, and once a day in the background as a backstop.
-Status here keeps what the hub does not know: a long-term injury, or a uni /
-visiting swimmer. Paused in the hub is On Sabbatical here; Left takes them off
+Status here keeps what the hub does not know: a long-term injury, or a visiting
+swimmer. A uni / boarding swimmer the hub flags (board) is kept as uni / visiting
+(occasional): on the register, not planned for. Paused in the hub is On Sabbatical here; Left takes them off
 the squad. Each change is recorded so the coach can see why something moved. The hub's
 Club Organiser pairing comes too, so registers sent from here reach the right
 person without pairing them again in this app.
@@ -353,9 +354,19 @@ def wanted_from_hub(h: dict, current_status: Optional[str]) -> dict:
     wanted["active"] = hub_status != "left"
     if hub_status == "paused":
         wanted["status"] = "sabbatical"
+    elif hub_status == "active" and h.get("board") is True and current_status in (None, "active"):
+        wanted["status"] = "occasional"    # uni / boarding: sits in the squad, trains with it now and then
     elif hub_status == "active" and current_status == "sabbatical":
         wanted["status"] = "active"        # back from a pause; an injury or uni / visiting is kept
     return wanted
+
+
+def _made_occasional_by_hub(db: DBSession, swimmer_id: int) -> bool:
+    """The last status change the hub made here was to uni / visiting (so the hub, not the coach, put them there)."""
+    last = (db.query(models.ClubHubChange)
+            .filter(models.ClubHubChange.swimmer_id == swimmer_id, models.ClubHubChange.field == "status")
+            .order_by(models.ClubHubChange.id.desc()).first())
+    return bool(last and last.new_value == "occasional")
 
 
 def _text(value) -> Optional[str]:
@@ -375,6 +386,9 @@ def bring_in(db: DBSession, hub: dict) -> dict:
         if not h or not swimmer:
             continue
         wanted = wanted_from_hub(h, swimmer.status)
+        if (h.get("board") is False and swimmer.status == "occasional" and "status" not in wanted
+                and (h.get("status") or "active") == "active" and _made_occasional_by_hub(db, swimmer.id)):
+            wanted["status"] = "active"                     # no longer uni / boarding in the hub (one the coach set is kept)
         if swimmer.status == "visitor" and wanted.get("squad") in squads and "status" not in wanted:
             wanted["status"] = "active"                     # moved into the coach's squad in the hub
         elif (swimmer.squad in squads and wanted.get("squad") and wanted["squad"] not in squads
@@ -442,12 +456,15 @@ def add_new_from_hub(db: DBSession, hub_swimmers: list[dict]) -> tuple[list[dict
             continue
         swimmer = models.Swimmer(
             name=wanted["name"], dob=wanted.get("dob"), gender=wanted.get("gender"), squad=wanted.get("squad"),
-            active=True, status="active", swimrankings_id=hub_id if hub_id.isdigit() else None, target_events=[],
+            active=True, status=wanted.get("status", "active"), swimrankings_id=hub_id if hub_id.isdigit() else None,
+            target_events=[],
         )
         db.add(swimmer)
         db.flush()
         db.add(models.ClubHubLink(swimmer_id=swimmer.id, hub_id=hub_id, hub_name=wanted["name"]))
         db.add(models.ClubHubChange(swimmer_id=swimmer.id, field="added", old_value=None, new_value=swimmer.squad))
+        if swimmer.status != "active":
+            db.add(models.ClubHubChange(swimmer_id=swimmer.id, field="status", old_value=None, new_value=swimmer.status))
         added.append({"swimmer_id": swimmer.id, "swimmer_name": swimmer.name, "field": "added", "old": None, "new": swimmer.squad})
     db.commit()
     if added:

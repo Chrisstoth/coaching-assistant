@@ -506,6 +506,40 @@ class NoticeTests(PairedSquad):
         with mock.patch.object(season_planner, "swimmer_week", return_value=None):      # no groups: nothing to do
             self.assertFalse([n for n in club_hub.notices(self.db) if n["type"] == "new_swimmer"])
 
+    def test_a_uni_boarding_swimmer_from_the_hub_is_added_as_uni_not_as_a_new_squad_member(self):
+        from backend.services import season_planner
+        self.db.add(models.PoolSlot(day_of_week=0, time="18:00", squad="Zeta", active=True))
+        self.db.commit()
+        hub = self.hub()
+        hub["swimmers"].append({"id": "2000001", "name": "Term Away", "dob": None, "gender": "F", "squad": "Zeta",
+                                "status": "active", "board": True})
+        club_hub.bring_in(self.db, hub)
+        away = self.db.query(models.Swimmer).filter_by(name="Term Away").one()
+        self.assertEqual((away.squad, away.status, away.active), ("Zeta", "occasional", True))
+        with mock.patch.object(season_planner, "swimmer_week", return_value={"on_plan": False, "groups": [{"id": "A"}]}):
+            self.assertFalse([n for n in club_hub.notices(self.db) if n["type"] == "new_swimmer"], "not planned for: no group to pick")
+
+    def test_board_follows_the_hub_both_ways_but_never_overrides_the_coach(self):
+        self.zed.status = "active"
+        self.db.commit()
+        hub = self.hub()
+        zed, anna = hub["swimmers"][1], hub["swimmers"][0]
+        zed["board"] = anna["board"] = True
+        club_hub.bring_in(self.db, hub)
+        for s in (self.zed, self.anna):
+            self.db.refresh(s)
+        self.assertEqual(self.zed.status, "occasional")
+        self.assertEqual(self.anna.status, "injury", "the coach's own status is kept")
+        zed["board"] = False                                # back in the squad
+        club_hub.bring_in(self.db, hub)
+        self.db.refresh(self.zed)
+        self.assertEqual(self.zed.status, "active")
+        self.zed.status = "occasional"                      # set by the coach, not the hub: board false leaves it
+        self.db.commit()
+        club_hub.bring_in(self.db, hub)
+        self.db.refresh(self.zed)
+        self.assertEqual(self.zed.status, "occasional")
+
 
 class CheckTests(PairedSquad):
     """Opening the register or the swimmers reads the hub, but not again moments later, and never gets in the way."""
